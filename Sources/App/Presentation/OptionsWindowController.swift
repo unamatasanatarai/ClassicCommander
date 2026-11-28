@@ -37,7 +37,8 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
                                             target: nil, action: nil)
     private let functionBarCheckbox = NSButton(checkboxWithTitle: "Show function key buttons (Copy, Move, NewFolder, Delete)",
                                                target: nil, action: nil)
-    private let statusIconCheckbox = NSButton(checkboxWithTitle: "Show icon in the menu bar", target: nil, action: nil)
+    /// "Show \(app) in:" Dock and menu bar / Dock only / Menu bar only.
+    var presenceRadios: [NSButton] = []
     let hiddenFilesCheckbox = NSButton(checkboxWithTitle: "Show hidden files (names starting with a dot)  ⌘⇧.", target: nil, action: nil)
     /// Sizes in the Copy / Move dialogs and the queue: bytes or readable.
     let sizeBytesCheckbox = NSButton(checkboxWithTitle: "Show exact byte counts in copy dialogs and the queue (off: readable, e.g. 1,9 MB)", target: nil, action: nil)
@@ -286,11 +287,24 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
     private func buildDisplayPage() -> NSView {
         let title = NSTextField(labelWithString: "Display")
         title.font = .boldSystemFont(ofSize: 15)
-        for box in [bracketsCheckbox, functionBarCheckbox, statusIconCheckbox, hiddenFilesCheckbox, sizeBytesCheckbox, tabBarAlwaysCheckbox] {
+        for box in [bracketsCheckbox, functionBarCheckbox, hiddenFilesCheckbox, sizeBytesCheckbox, tabBarAlwaysCheckbox] {
             box.target = self
             box.action = #selector(displayToggled)
         }
-        let stack = NSStackView(views: [title, bracketsCheckbox, functionBarCheckbox, statusIconCheckbox, hiddenFilesCheckbox, sizeBytesCheckbox, tabBarAlwaysCheckbox])
+        let presenceHeading = NSTextField(labelWithString: "Show \(AppConfig.appName) in:")
+        presenceRadios = AppPresence.allCases.enumerated().map { i, mode in
+            let r = NSButton(radioButtonWithTitle: mode.label, target: self, action: #selector(presenceChosen(_:)))
+            r.tag = i
+            return r
+        }
+        let presenceHint = NSTextField(labelWithString: "Menu bar only hides the Dock icon; click the menu bar icon to bring the window back.")
+        presenceHint.font = .systemFont(ofSize: 11)
+        presenceHint.textColor = .secondaryLabelColor
+        let presenceGroup = NSStackView(views: [presenceHeading] + presenceRadios + [presenceHint])
+        presenceGroup.orientation = .vertical
+        presenceGroup.alignment = .leading
+        presenceGroup.spacing = 4
+        let stack = NSStackView(views: [title, presenceGroup, bracketsCheckbox, functionBarCheckbox, hiddenFilesCheckbox, sizeBytesCheckbox, tabBarAlwaysCheckbox])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
@@ -568,7 +582,6 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         let checkboxes: [(NSButton, Bool)] = [
             (bracketsCheckbox, working.display.showFolderBrackets),
             (functionBarCheckbox, working.display.showFunctionKeyBar),
-            (statusIconCheckbox, working.display.showStatusBarIcon),
             (hiddenFilesCheckbox, working.display.showHiddenFiles),
             (sizeBytesCheckbox, working.display.sizeFormat == .bytes),
             (tabBarAlwaysCheckbox, working.display.tabBar == .always),
@@ -580,6 +593,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
             (renameExtensionCheckbox, working.operation.renameSelectsExtension),
         ]
         for (box, on) in checkboxes { box.state = on ? .on : .off }
+        Self.selectRadio(presenceRadios, at: AppPresence.allCases.firstIndex(of: working.display.presence) ?? 0)
         syncOperationControls()
         shortcutsPage.bindings = working.keys
     }
@@ -690,7 +704,6 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
     @objc private func displayToggled() {
         working.display.showFolderBrackets = bracketsCheckbox.state == .on
         working.display.showFunctionKeyBar = functionBarCheckbox.state == .on
-        working.display.showStatusBarIcon = statusIconCheckbox.state == .on
         working.display.showHiddenFiles = hiddenFilesCheckbox.state == .on
         working.display.tabBar = tabBarAlwaysCheckbox.state == .on ? .always : .whenSeveral
         working.display.sizeFormat = sizeBytesCheckbox.state == .on ? .bytes : .readable
@@ -765,6 +778,13 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         working.operation.selectionHidesOthers = hideOthersCheckbox.state == .on
         working.operation.maskSelectsFolders = maskFoldersCheckbox.state == .on
         working.operation.renameSelectsExtension = renameExtensionCheckbox.state == .on
+    }
+
+    @objc func presenceChosen(_ sender: NSButton? = nil) {
+        let i = sender?.tag ?? presenceRadios.firstIndex { $0.state == .on } ?? 0
+        Self.selectRadio(presenceRadios, at: i)
+        working.display.presence = AppPresence.allCases.indices.contains(i) ? AppPresence.allCases[i] : .both
+        displayToggled()
     }
 
     @objc func autoRefreshChosen(_ sender: NSButton? = nil) {

@@ -25,7 +25,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
-        if activatesApp { NSApp.setActivationPolicy(.regular) }
+        applyDockPolicy()
         // No "Show Tab Bar / Show All Tabs" (macOS adds them to a menu named View).
         NSWindow.allowsAutomaticWindowTabbing = false
         ComboHover.install()
@@ -243,6 +243,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         let openWindowItem = NSMenuItem(title: "Open Window", action: #selector(openWindowFromMenu), keyEquivalent: "o")
         openWindowItem.target = self
         windowMenu.addItem(openWindowItem)
+        // The copy / move queue is about every copy, local or remote, so it lives here (like Safari's Downloads).
+        let queueItem = NSMenuItem(title: Self.menuTitles[.ftpTransfers] ?? "Queue…", action: #selector(netCommand(_:)), keyEquivalent: "")
+        queueItem.target = self
+        queueItem.representedObject = CommandAction.ftpTransfers.rawValue
+        windowMenu.addItem(queueItem)
         windowMenu.addItem(NSMenuItem.separator())
 
         let closeItem = NSMenuItem(title: "Close Window", action: #selector(closeWindowOrTab(_:)), keyEquivalent: "w")
@@ -414,6 +419,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         applySettings()
     }
 
+    /// Options → Display: the app has a Dock icon (and its menu bar), or runs from the menu bar icon only.
+    private func applyDockPolicy() {
+        guard activatesApp else { return }
+        let policy: NSApplication.ActivationPolicy = settings.display.showDockIcon ? .regular : .accessory
+        guard NSApp.activationPolicy() != policy else { return }
+        NSApp.setActivationPolicy(policy)
+        if policy == .regular { NSApp.activate(ignoringOtherApps: true) }
+    }
+
     /// Shows or removes the floppy icon in the menu bar (Options → Display).
     private func updateStatusBarIcon() {
         if settings.display.showStatusBarIcon {
@@ -429,6 +443,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     private func applySettings() {
+        applyDockPolicy()
         updateStatusBarIcon()
         commanderView?.settings = settings.settings
         // Every window (dialogs, alerts and menus too) follows the theme of the panels.
@@ -478,8 +493,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         netMenu.delegate = self
         for (title, action) in [("FTP Connect…", CommandAction.ftpConnect),
                                 ("FTP New Connection…", .ftpNewConnection),
-                                ("FTP Disconnect", .ftpDisconnect),
-                                ("Queue…", .ftpTransfers)] {
+                                ("FTP Disconnect", .ftpDisconnect)] {
             let item = NSMenuItem(title: title, action: #selector(netCommand(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = action.rawValue

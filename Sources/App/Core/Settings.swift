@@ -10,6 +10,19 @@ public enum SizeFormat: String, Codable, CaseIterable {
     public var label: String { self == .bytes ? "Bytes (2.042.908 bytes)" : "Readable (1,9 MB)" }
 }
 
+/// Where the app shows up: the Dock, the menu bar, or both (never neither: the app would be unreachable).
+public enum AppPresence: CaseIterable {
+    case both, dock, menuBar
+
+    public var label: String {
+        switch self {
+        case .both: return "Dock and menu bar"
+        case .dock: return "Dock only"
+        case .menuBar: return "Menu bar only"
+        }
+    }
+}
+
 /// Options from the Display page.
 public struct DisplayOptions: Equatable, Codable {
     /// Show folders as "[name]", Total Commander's "Show square brackets around directory names".
@@ -18,6 +31,8 @@ public struct DisplayOptions: Equatable, Codable {
     public var showFunctionKeyBar: Bool
     /// The floppy icon in the menu bar.
     public var showStatusBarIcon: Bool
+    /// The app's icon in the Dock (off: it runs from the menu bar only).
+    public var showDockIcon: Bool = true
     /// View → Hidden files: list dotfiles (".git", ".zshrc").
     public var showHiddenFiles: Bool = false
     /// Sizes in the Copy / Move dialogs, "target file exists" and the queue.
@@ -34,12 +49,23 @@ public struct DisplayOptions: Equatable, Codable {
         self.showStatusBarIcon = showStatusBarIcon
     }
 
+    /// The Dock / menu bar choice as one setting. At least one of the two always stays on.
+    public var presence: AppPresence {
+        get { showDockIcon ? (showStatusBarIcon ? .both : .dock) : .menuBar }
+        set {
+            showDockIcon = newValue != .menuBar
+            showStatusBarIcon = newValue != .dock
+        }
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         showFolderBrackets = try Self.decodeBool(c, .showFolderBrackets, default: true)
         showFunctionKeyBar = try Self.decodeBool(c, .showFunctionKeyBar, default: true)
         showStatusBarIcon = try Self.decodeBool(c, .showStatusBarIcon, default: true)
         showHiddenFiles = try Self.decodeBool(c, .showHiddenFiles, default: false)
+        showDockIcon = try Self.decodeBool(c, .showDockIcon, default: true)
+        if !showDockIcon && !showStatusBarIcon { showDockIcon = true }
         sizeFormat = (try? c.decodeIfPresent(SizeFormat.self, forKey: .sizeFormat)) ?? .readable
         tabBar = (try? c.decodeIfPresent(TabBarMode.self, forKey: .tabBar)) ?? .whenSeveral
     }

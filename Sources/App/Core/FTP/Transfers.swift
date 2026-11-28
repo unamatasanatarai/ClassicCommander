@@ -193,10 +193,12 @@ public final class TransferJob {
         self.isMove = isMove
         self.sourceFoldersToRemove = sourceFoldersToRemove
         self.resume = resume
+        bytesTotal = items.reduce(0) { $0.addingSaturated($1.size) }
         live = Live(results: Array(repeating: .pending, count: items.count))
     }
 
-    public var bytesTotal: Int64 { items.reduce(0) { $0.addingSaturated($1.size) } }
+    /// Sum of all item sizes, worked out once: the windows ask for it on every progress update.
+    public let bytesTotal: Int64
     public var failedCount: Int { results.filter { if case .failed = $0 { return true } else { return false } }.count }
     public var doneCount: Int { results.filter { $0 == .done }.count }
     public var skippedCount: Int { results.filter { if case .skipped = $0 { return true } else { return false } }.count }

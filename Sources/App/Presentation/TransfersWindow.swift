@@ -4,7 +4,7 @@ import AppKit
 /// and each file as pending, copying, copied, skipped or failed. Cancel stops a job (nothing
 /// unfinished is reported as done); Retry re-runs the failed files, resuming partial ones where
 /// the server allows. "Remove completed" takes finished files and jobs off the lists at once.
-public final class TransfersWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate, NSSplitViewDelegate {
+public final class TransfersWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate {
     private let manager: TransferManager
     let table = NSTableView()
     /// The files of the selected job.
@@ -16,23 +16,23 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
     /// Rows of `files`: indexes into the selected job's items (completed ones left out when removing them).
     private(set) var fileRows: [Int] = []
     private let allDoneBadge = NSTextField(labelWithString: "")
-    private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
-    private let retryButton = NSButton(title: "Retry failed", target: nil, action: nil)
-    private let clearButton = NSButton(title: "Clear finished", target: nil, action: nil)
+    private let clearButton = NSButton(title: "Clear Finished", target: nil, action: nil)
     private var monitor: Any?
+    private let closeButton = NSButton(title: "Close", target: nil, action: nil)
 
     init(manager: TransferManager, defaults: UserDefaults = .standard) {
         self.manager = manager
         self.defaults = defaults
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 320), styleMask: [.titled, .closable, .resizable, .miniaturizable],
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 480), styleMask: [.titled, .closable, .resizable, .miniaturizable],
                               backing: .buffered, defer: true)
         window.title = AppWindows.title("Queue")
         AppWindows.style(window)
-        window.minSize = NSSize(width: 580, height: 240)
+        window.minSize = NSSize(width: 720, height: 300)
         window.isReleasedWhenClosed = false
         super.init(window: window)
+        window.delegate = self
         window.contentView = build()
-        window.setFrameAutosaveName("Transfers")
+        window.setFrameAutosaveName("TransfersWindow2")
         setupKeyMonitor()
     }
 
@@ -69,128 +69,109 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
         window?.orderFront(nil)
     }
 
+    /// Jobs on the left (one card each), the files of the selected job on the right, buttons below.
     private func build() -> NSView {
-        for (id, title, width) in [("job", "Transfer", 380), ("status", "Status", 170), ("progress", "Progress", 150), ("speed", "Speed · Time", 130)] {
-            let c = NSTableColumn(identifier: .init(id))
-            c.title = title
-            c.width = CGFloat(width)
-            table.addTableColumn(c)
-        }
+        let jobColumn = NSTableColumn(identifier: .init("job"))
+        jobColumn.resizingMask = .autoresizingMask
+        table.addTableColumn(jobColumn)
+        table.headerView = nil
+        table.style = .inset
+        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         table.dataSource = self
         table.delegate = self
-        table.rowHeight = 22
-        table.usesAlternatingRowBackgroundColors = true
+        table.rowHeight = 68
+        table.allowsEmptySelection = false   // a click beside the cards must not drop the selection (and flicker)
+        table.intercellSpacing = NSSize(width: 0, height: 4)
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
+        scroll.drawsBackground = false
+        table.backgroundColor = .clear
 
-        for (id, title, width) in [("state", "Status", 175), ("file", "File", 530), ("size", "Size", 110)] {
+        for (id, title, width) in [("state", "Status", 130), ("file", "File", 360), ("size", "Size", 110)] {
             let c = NSTableColumn(identifier: .init(id))
             c.title = title
             c.width = CGFloat(width)
+            c.minWidth = 70
+            c.resizingMask = id == "file" ? [.autoresizingMask, .userResizingMask] : .userResizingMask
+            c.sortDescriptorPrototype = NSSortDescriptor(key: id, ascending: true)
+            if id == "size" { c.headerCell.alignment = .right }
             files.addTableColumn(c)
         }
+        files.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         files.dataSource = self
         files.delegate = self
-        files.rowHeight = 20
+        files.rowHeight = 26
+        files.intercellSpacing = NSSize(width: 6, height: 0)
         files.usesAlternatingRowBackgroundColors = true
         let detailScroll = NSScrollView()
         detailScroll.documentView = files
         detailScroll.hasVerticalScroller = true
-        detailScroll.borderType = .bezelBorder
+        detailScroll.borderType = .noBorder
         removeCompletedBox.target = self
         removeCompletedBox.action = #selector(removeCompletedToggled)
         removeCompletedBox.state = defaults.bool(forKey: "queue.removeCompleted") ? .on : .off
 
-        allDoneBadge.font = .systemFont(ofSize: 11, weight: .semibold)
-        allDoneBadge.textColor = .systemGreen
-        allDoneBadge.alignment = .left
+        allDoneBadge.font = .systemFont(ofSize: 13)
+        allDoneBadge.lineBreakMode = .byTruncatingTail
+        allDoneBadge.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        for (b, sel) in [(cancelButton, #selector(cancelSelected)), (retryButton, #selector(retrySelected)), (clearButton, #selector(clearFinished))] {
+        for (b, sel) in [(clearButton, #selector(clearFinished)), (closeButton, #selector(closeWindow))] {
             b.bezelStyle = .rounded
             b.target = self
             b.action = sel
         }
-        let buttons = NSStackView(views: [cancelButton, retryButton, allDoneBadge, NSView(), removeCompletedBox, clearButton])
-
-        let topContainer = NSView()
-        topContainer.addSubview(scroll)
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-
-        let detailLabel = NSTextField(labelWithString: "Files of the selected job:")
-        detailLabel.font = .systemFont(ofSize: 11, weight: .medium)
-        detailLabel.textColor = .secondaryLabelColor
-
-        let bottomContainer = NSView()
-        let bottomStack = NSStackView(views: [detailLabel, detailScroll])
-        bottomStack.orientation = .vertical
-        bottomStack.alignment = .leading
-        bottomStack.spacing = 4
-        bottomStack.translatesAutoresizingMaskIntoConstraints = false
-        bottomContainer.addSubview(bottomStack)
+        let buttons = NSStackView(views: [allDoneBadge, NSView(), removeCompletedBox, closeButton])
+        buttons.spacing = 10
 
         let splitView = NSSplitView()
-        splitView.isVertical = false
+        splitView.isVertical = true
         splitView.dividerStyle = .thin
-        splitView.delegate = self
-        splitView.autosaveName = NSSplitView.AutosaveName("QueueSplitView")
+        splitView.autosaveName = NSSplitView.AutosaveName("QueueSplitView2")
         splitView.translatesAutoresizingMaskIntoConstraints = false
-        splitView.addSubview(topContainer)
-        splitView.addSubview(bottomContainer)
-        splitView.setHoldingPriority(.defaultLow - 1, forSubviewAt: 0)
-        splitView.setHoldingPriority(.defaultLow, forSubviewAt: 1)
+        // "Clear Finished" empties the job list, so it sits under that list, not with the window's buttons.
+        let jobsPane = NSView()
+        clearButton.translatesAutoresizingMaskIntoConstraints = false
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        jobsPane.addSubview(scroll)
+        jobsPane.addSubview(clearButton)
+        NSLayoutConstraint.activate([
+            scroll.leadingAnchor.constraint(equalTo: jobsPane.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: jobsPane.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: jobsPane.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: clearButton.topAnchor, constant: -8),
+            clearButton.leadingAnchor.constraint(equalTo: jobsPane.leadingAnchor, constant: 16),
+            clearButton.bottomAnchor.constraint(equalTo: jobsPane.bottomAnchor, constant: -8),
+        ])
+        splitView.addSubview(jobsPane)
+        splitView.addSubview(detailScroll)
+        splitView.setHoldingPriority(.defaultLow + 1, forSubviewAt: 0)
 
+        let separator = NSBox()
+        separator.boxType = .separator
+        separator.translatesAutoresizingMaskIntoConstraints = false
         let root = NSView()
         buttons.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(splitView)
+        root.addSubview(separator)
         root.addSubview(buttons)
 
         NSLayoutConstraint.activate([
-            scroll.leadingAnchor.constraint(equalTo: topContainer.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: topContainer.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: topContainer.topAnchor),
-            scroll.bottomAnchor.constraint(equalTo: topContainer.bottomAnchor),
-
-            bottomStack.leadingAnchor.constraint(equalTo: bottomContainer.leadingAnchor),
-            bottomStack.trailingAnchor.constraint(equalTo: bottomContainer.trailingAnchor),
-            bottomStack.topAnchor.constraint(equalTo: bottomContainer.topAnchor, constant: 4),
-            bottomStack.bottomAnchor.constraint(equalTo: bottomContainer.bottomAnchor),
-            detailLabel.widthAnchor.constraint(equalTo: bottomStack.widthAnchor),
-            detailScroll.widthAnchor.constraint(equalTo: bottomStack.widthAnchor),
-
-            splitView.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
-            splitView.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
-            splitView.topAnchor.constraint(equalTo: root.topAnchor, constant: 10),
-            splitView.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -8),
-
-            buttons.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
-            buttons.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
-            buttons.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -10),
+            splitView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            splitView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            splitView.topAnchor.constraint(equalTo: root.topAnchor),
+            splitView.bottomAnchor.constraint(equalTo: separator.topAnchor),
+            separator.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            separator.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            separator.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -10),
+            buttons.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+            buttons.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
+            buttons.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -12),
             buttons.heightAnchor.constraint(equalToConstant: 24),
-
-            topContainer.heightAnchor.constraint(greaterThanOrEqualToConstant: 60),
-            bottomContainer.heightAnchor.constraint(greaterThanOrEqualToConstant: 60),
+            jobsPane.widthAnchor.constraint(greaterThanOrEqualToConstant: 300),
+            detailScroll.widthAnchor.constraint(greaterThanOrEqualToConstant: 260),
         ])
         return root
-    }
-
-    // MARK: NSSplitViewDelegate
-
-    public func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposedMinimumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
-        return 60
-    }
-
-    public func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposedMaximumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
-        return max(60, splitView.bounds.height - 70)
-    }
-
-    public func splitView(_ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect, forDrawnRect drawnRect: NSRect, ofDividerAt dividerIndex: Int) -> NSRect {
-        return drawnRect.insetBy(dx: 0, dy: -4)
-    }
-
-    public func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) {
-        splitView.adjustSubviews()
     }
 
     var selectedJob: TransferJob? {
@@ -212,22 +193,64 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
             table.selectRowIndexes(IndexSet(integer: defaultIdx), byExtendingSelection: false)
         }
         showDetails()
+        updateCloseAvailability()
+    }
+
+    /// While anything is copying the window can't be closed (hide it behind others instead): the
+    /// Close button goes away and so does the red window button. It closes again once all is done.
+    private func updateCloseAvailability() {
+        let busy = manager.jobs.contains { TransferManager.isUnfinished($0) }
+        closeButton.isHidden = busy
+        clearButton.isEnabled = manager.jobs.contains { !TransferManager.isUnfinished($0) }
+        window?.standardWindowButton(.closeButton)?.isEnabled = !busy
+    }
+
+    public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        !manager.jobs.contains { TransferManager.isUnfinished($0) }
     }
 
     private func showDetails() {
         guard let job = selectedJob else { clearDetails(); return }
         let hideDone = removeCompletedBox.state == .on
-        fileRows = job.items.indices.filter { !(hideDone && job.results[$0] == .done) }
+        fileRows = sortedFileRows(job.items.indices.filter { !(hideDone && job.results[$0] == .done) }, of: job)
         files.reloadData()
-        updateActionButtons(for: job)
         updateAllDoneStatus()
     }
 
-    private func updateActionButtons(for job: TransferJob) {
-        let cancelling = isCancelling(job)
-        cancelButton.isEnabled = TransferManager.isUnfinished(job) && !cancelling
-        cancelButton.title = cancelling ? "Cancelling…" : "Cancel"
-        retryButton.isEnabled = canRetry(job)
+    /// Sorted order of a job's files by a column that never changes while it runs (file, size):
+    /// worked out once, since a big job has tens of thousands of files and this runs several times a second.
+    private var staticOrder: (job: UUID, key: String, ascending: Bool, order: [Int])?
+
+    /// The files in the order of the clicked column header (job order when none is chosen).
+    private func sortedFileRows(_ rows: [Int], of job: TransferJob) -> [Int] {
+        guard let sort = files.sortDescriptors.first, let key = sort.key else { return rows }
+        if key == "state" {
+            // Rank by what happened (copying, pending, done, skipped, failed): integers, so it stays cheap.
+            let results = job.results, active = job.active
+            func rank(_ i: Int) -> Int {
+                switch results[i] {
+                case .pending: return active.contains(i) ? 0 : 1
+                case .done: return 2
+                case .skipped: return 3
+                case .failed: return 4
+                }
+            }
+            let ranked = rows.map { (rank($0), $0) }
+            return ranked.sorted { sort.ascending ? $0 < $1 : ($0.0, $1.1) > ($1.0, $0.1) }.map { $0.1 }
+        }
+        if staticOrder?.job != job.id || staticOrder?.key != key || staticOrder?.ascending != sort.ascending {
+            let all = Array(job.items.indices)
+            let sorted: [Int]
+            if key == "size" {
+                sorted = all.sorted { (job.items[$0].size, $0) < (job.items[$1].size, $1) }
+            } else {
+                let paths = job.items.map { $0.destination.displayPath }
+                sorted = all.sorted { paths[$0].localizedStandardCompare(paths[$1]) == .orderedAscending }
+            }
+            staticOrder = (job.id, key, sort.ascending, sort.ascending ? sorted : Array(sorted.reversed()))
+        }
+        let wanted = Set(rows)
+        return staticOrder?.order.filter { wanted.contains($0) } ?? rows
     }
 
     private func isCancelling(_ job: TransferJob) -> Bool {
@@ -241,30 +264,19 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
     private func clearDetails() {
         fileRows = []
         files.reloadData()
-        cancelButton.isEnabled = false
-        cancelButton.title = "Cancel"
-        retryButton.isEnabled = false
         updateAllDoneStatus()
     }
 
     private func updateAllDoneStatus() {
-        if manager.jobs.isEmpty {
+        guard !manager.jobs.isEmpty, !manager.jobs.contains(where: { TransferManager.isUnfinished($0) }) else {
             allDoneBadge.stringValue = ""
             return
         }
-        let hasUnfinished = manager.jobs.contains { TransferManager.isUnfinished($0) }
-        if !hasUnfinished {
-            let totalFailed = manager.jobs.reduce(0) { $0 + $1.failedCount }
-            if totalFailed > 0 {
-                allDoneBadge.textColor = .systemOrange
-                allDoneBadge.stringValue = "● Finished (\(totalFailed) failed) — Press Esc to close"
-            } else {
-                allDoneBadge.textColor = .systemGreen
-                allDoneBadge.stringValue = "● All transfers done — Press Esc to close"
-            }
-        } else {
-            allDoneBadge.stringValue = ""
-        }
+        let totalFailed = manager.jobs.reduce(0) { $0 + $1.failedCount }
+        let text = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: totalFailed > 0 ? NSColor.systemOrange : NSColor.systemGreen])
+        text.append(NSAttributedString(string: totalFailed > 0 ? "Finished (\(totalFailed) failed)" : "All transfers done",
+                                       attributes: [.foregroundColor: NSColor.labelColor]))
+        allDoneBadge.attributedStringValue = text
     }
 
     /// "Pending", "Copying 45 %", "Copied", "Moved", "Skipped: …", "Failed: …", "Not done".
@@ -295,19 +307,22 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
         return ((job.isMove ? "Moving" : "Copying") + percent, .systemBlue)
     }
 
+    @objc private func closeWindow() { close() }
+
     @objc func removeCompletedToggled() {
         defaults.set(removeCompletedBox.state == .on, forKey: "queue.removeCompleted")
         refresh()
     }
 
-    @objc private func cancelSelected() {
-        guard let job = selectedJob else { return }
+    /// The ✕ on a job's card: stops that job (nothing unfinished is reported as done).
+    func cancel(_ job: TransferJob) {
         manager.cancel(job)
         refresh()
     }
 
-    @objc private func retrySelected() {
-        guard let job = selectedJob, let retry = job.retryJob() else { return NSSound.beep() }
+    /// The ↻ on a job's card: runs its failed files again.
+    func retry(_ job: TransferJob) {
+        guard let retry = job.retryJob() else { return NSSound.beep() }
         manager.enqueue(retry)
         refresh()
     }
@@ -325,49 +340,55 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
         if (notification.object as? NSTableView) !== files { showDetails() }
     }
 
+    public func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
+        if tableView === files { showDetails() }
+    }
+
     public func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         if tableView === files { return fileCell(column?.identifier.rawValue, row: row) }
-        return jobCell(for: manager.jobs[row], columnID: column?.identifier.rawValue)
+        return makeJobCell(for: manager.jobs[row])
     }
 
-    private static let jobCellBuilders: [String: (TransfersWindowController) -> (TransferJob) -> NSView] = [
-        "progress": { $0.makeProgressCell },
-        "status": { $0.makeStatusCell },
-        "speed": { $0.makeSpeedCell },
-    ]
-
-    private func jobCell(for job: TransferJob, columnID: String?) -> NSView {
-        if let id = columnID, let builder = Self.jobCellBuilders[id] { return builder(self)(job) }
-        return makeTitleCell(for: job)
-    }
-
-    private func makeStatusCell(for job: TransferJob) -> NSView {
-        let label = NSTextField(labelWithString: job.statusText)
-        if job.failedCount > 0 { label.textColor = .systemRed }
-        return AppWindows.centeredCell(label)
-    }
-
-    private func makeSpeedCell(for job: TransferJob) -> NSView {
-        let time = Int(job.elapsed)
-        let text = job.state == .queued ? "" : "\(EntryFormatter.shared.compact(Int64(job.speed)))/s · \(time / 60):\(String(format: "%02d", time % 60))"
-        return AppWindows.centeredCell(NSTextField(labelWithString: text))
-    }
-
-    private func makeTitleCell(for job: TransferJob) -> NSView {
+    private func makeJobCell(for job: TransferJob) -> NSView {
         let f = EntryFormatter.shared
-        let label = NSTextField(labelWithString: "\(job.title)   (\(f.size(job.bytesProcessed, as: sizeFormat)) of \(f.size(job.bytesTotal, as: sizeFormat)))")
-        label.lineBreakMode = .byTruncatingMiddle
-        return AppWindows.centeredCell(label)
+        let time = Int(job.elapsed)
+        let speed = job.state == .queued ? "" : "\(f.compact(Int64(job.speed)))/s · \(time / 60):\(String(format: "%02d", time % 60))"
+        let done = job.state == .finished && job.failedCount == 0
+        return QueueJobCell(title: job.title.isEmpty ? "Transfer" : job.title, status: job.statusText, failed: job.failedCount > 0,
+                            speed: speed, bytes: "\(f.size(job.bytesProcessed, as: sizeFormat)) of \(f.size(job.bytesTotal, as: sizeFormat))",
+                            progress: done ? 1 : Double(job.bytesProcessed) / Double(max(1, job.bytesTotal)),
+                            onCancel: TransferManager.isUnfinished(job) && !isCancelling(job) ? { [weak self] in self?.cancel(job) } : nil,
+                            onRetry: canRetry(job) ? { [weak self] in self?.retry(job) } : nil)
     }
 
-    private func makeProgressCell(for job: TransferJob) -> NSProgressIndicator {
-        let bar = NSProgressIndicator()
-        bar.isIndeterminate = false
-        bar.minValue = 0
-        bar.maxValue = Double(max(1, job.bytesTotal))
-        bar.doubleValue = job.state == .finished && job.failedCount == 0 ? bar.maxValue : Double(job.bytesProcessed)
-        bar.controlSize = .small
-        return bar
+    /// Status glyph of one file.
+    static func symbol(of job: TransferJob, at index: Int) -> String {
+        switch job.results[index] {
+        case .done: return "checkmark.circle.fill"
+        case .failed: return "exclamationmark.triangle.fill"
+        case .skipped: return "minus.circle.fill"
+        case .pending: return job.active.contains(index) ? "arrow.right.circle.fill" : "clock"
+        }
+    }
+
+    /// A cell with a tinted SF Symbol before its label.
+    static func iconCell(_ symbol: String, _ tint: NSColor, _ label: NSTextField) -> NSTableCellView {
+        let cell = NSTableCellView()
+        let icon = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
+        icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+        icon.contentTintColor = tint
+        cell.imageView = icon
+        cell.textField = label
+        for v in [icon, label] { v.translatesAutoresizingMaskIntoConstraints = false; cell.addSubview(v) }
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
+            icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 16),
+            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
+            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
+            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        ])
+        return cell
     }
 
     /// One file of the selected job: its status, where it goes, and its size.
@@ -381,7 +402,8 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
             let label = NSTextField(labelWithString: text)
             label.textColor = color
             label.toolTip = text
-            return AppWindows.centeredCell(label)
+            label.lineBreakMode = .byTruncatingTail
+            return Self.iconCell(Self.symbol(of: job, at: index), color, label)
         case "size":
             let label = NSTextField(labelWithString: item.isFolder ? "folder" : EntryFormatter.shared.size(item.size, as: sizeFormat))
             label.alignment = .right
@@ -392,5 +414,93 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
             label.toolTip = "From \(item.source.displayPath)"
             return AppWindows.centeredCell(label)
         }
+    }
+}
+
+/// One job in the list: title, status with progress bar and speed · time, and the bytes done.
+final class QueueJobCell: NSTableCellView {
+    private let statusLabel: NSTextField
+    private let speedLabel: NSTextField
+    private let bytesLabel: NSTextField
+    private let statusColor: NSColor
+    private let onCancel: (() -> Void)?
+    private let onRetry: (() -> Void)?
+    private var iconButtons: [NSButton] = []
+
+    init(title: String, status: String, failed: Bool, speed: String, bytes: String, progress: Double,
+         onCancel: (() -> Void)? = nil, onRetry: (() -> Void)? = nil) {
+        let titleLabel = NSTextField(labelWithString: title)
+        statusLabel = NSTextField(labelWithString: status)
+        speedLabel = NSTextField(labelWithString: speed)
+        bytesLabel = NSTextField(labelWithString: bytes)
+        statusColor = failed ? .systemRed : .labelColor
+        self.onCancel = onCancel
+        self.onRetry = onRetry
+        super.init(frame: .zero)
+        textField = titleLabel
+        titleLabel.lineBreakMode = .byTruncatingMiddle
+        titleLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        statusLabel.lineBreakMode = .byTruncatingTail
+        speedLabel.alignment = .right
+        speedLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        bytesLabel.font = .systemFont(ofSize: 11)
+        let bar = NSProgressIndicator()
+        bar.isIndeterminate = false
+        bar.minValue = 0
+        bar.maxValue = 1
+        bar.doubleValue = progress
+        bar.controlSize = .small
+        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let line = NSStackView(views: [statusLabel, bar, speedLabel])
+        line.spacing = 10
+        titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        var titleViews: [NSView] = [titleLabel]
+        // Per-job actions as icons on the card itself: they act on this job only, not on the whole queue.
+        for (symbol, tip, action, enabled) in [("arrow.clockwise.circle.fill", "Retry the failed files of this transfer", #selector(retryTapped), onRetry != nil),
+                                               ("xmark.circle.fill", "Cancel this transfer", #selector(cancelTapped), onCancel != nil)] where enabled {
+            let button = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage(), target: self, action: action)
+            button.isBordered = false
+            button.toolTip = tip
+            button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 16, weight: .regular)
+            iconButtons.append(button)
+            titleViews.append(button)
+        }
+        let titleRow = NSStackView(views: titleViews)
+        titleRow.spacing = 6
+        let stack = NSStackView(views: [titleRow, line, bytesLabel])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 3
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            line.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            titleRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            bar.widthAnchor.constraint(equalToConstant: 110),
+            speedLabel.widthAnchor.constraint(equalToConstant: 96),
+        ])
+        recolor()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    @objc private func cancelTapped() { onCancel?() }
+    @objc private func retryTapped() { onRetry?() }
+
+    /// On the blue selection everything turns white, as in any list.
+    override var backgroundStyle: NSView.BackgroundStyle { didSet { recolor() } }
+
+    private func recolor() {
+        let selected = backgroundStyle == .emphasized
+        textField?.textColor = selected ? .white : .labelColor
+        statusLabel.textColor = selected ? .white : statusColor
+        speedLabel.textColor = selected ? .white : .labelColor
+        bytesLabel.textColor = selected ? .white : .secondaryLabelColor
+        for b in iconButtons { b.contentTintColor = selected ? .white : .secondaryLabelColor }
     }
 }

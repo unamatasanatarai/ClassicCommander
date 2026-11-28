@@ -1202,8 +1202,9 @@ public enum CommanderTests {
             let root = options.window!.contentView!
             try expect(allViews(NSButton.self, in: root).contains { $0.title == "Export…" }
                        && allViews(NSButton.self, in: root).contains { $0.title == "Import…" }, "buttons present")
-            let icon = try findView(NSButton.self, in: root, where: { $0.title.contains("menu bar") })
-            try expect(icon.state == .on, "menu bar icon on by default")
+            let icon = try findView(NSButton.self, in: root, where: { $0.title == "Dock and menu bar" })
+            let dockOnly = try findView(NSButton.self, in: root, where: { $0.title == "Dock only" })
+            try expect(icon.state == .on && dockOnly.state == .off, "Dock and menu bar by default")
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("cc-\(UUID().uuidString).json")
             defer { try? FileManager.default.removeItem(at: file) }
             var other = Settings.standard
@@ -1211,7 +1212,7 @@ public enum CommanderTests {
             other.display.showStatusBarIcon = false
             try SettingsFile.export(other).write(to: file)
             try options.importSettings(from: file)
-            try expect(store.theme == .totalCommander && !store.display.showStatusBarIcon && icon.state == .off, "imported live")
+            try expect(store.theme == .totalCommander && !store.display.showStatusBarIcon && icon.state == .off && dockOnly.state == .on, "imported live")
             try press("Cancel", in: root)
             try expect(store.settings == .standard, "Cancel undoes the import")
             options.present()

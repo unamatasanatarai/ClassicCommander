@@ -552,6 +552,19 @@ public enum CoverageTests {
             for w in NSApp.windows where w.title.contains("index.html") { w.close() }
         }
 
+        testRunner("UI: progress reports are coalesced, so a huge copy cannot flood the main thread") {
+            let ftp = commander().ftp
+            let job = TransferJob(title: "big", items: [TransferItem(source: .local(URL(fileURLWithPath: "/a")),
+                                                                      destination: .local(URL(fileURLWithPath: "/b")), size: 7, isFolder: false)],
+                                  isMove: false)
+            job.state = .running
+            try expect(job.bytesTotal == 7, "total worked out once")
+            for _ in 0..<1000 { ftp.transfers.onChange?(job) }
+            ftp.flushChanges()
+            job.state = .finished
+            ftp.transfers.onChange?(job)
+        }
+
         testRunner("UI: Queue window — present, file statuses, remove completed, cancel, retry, clear") {
             let server = try FTPTests.TestServer()
             defer { server.stop() }
@@ -580,6 +593,42 @@ public enum CoverageTests {
             try expect(cellText(0, 0) == "Copied" && cellText(0, 1).hasPrefix("Failed") && cellText(1, 0).hasSuffix("ok.html"),
                        "statuses: \(cellText(0, 0)) / \(cellText(0, 1))")
             try expect(cellText(2, 0) == "18 B", "size: \(cellText(2, 0))")
+            for (key, ascending) in [("size", false), ("file", true), ("state", true), ("state", false)] {
+                window.files.sortDescriptors = [NSSortDescriptor(key: key, ascending: ascending)]
+                try expect(Set(window.fileRows) == [0, 1], "sorted by \(key): \(window.fileRows)")
+            }
+            window.files.sortDescriptors = [NSSortDescriptor(key: "size", ascending: false)]
+            try expect(window.fileRows == [0, 1], "bigger file first: \(window.fileRows)")
+            window.files.sortDescriptors = []
+            try expect(window.fileRows == [0, 1], "job order when unsorted")
+            var cardTaps = 0
+            guard let card = window.tableView(window.table, viewFor: nil, row: 0) as? QueueJobCell else {
+                throw Fail(description: "job card")
+            }
+            card.backgroundStyle = .emphasized
+            card.backgroundStyle = .normal
+            let failingCard = QueueJobCell(title: "t", status: "s", failed: true, speed: "", bytes: "", progress: 0.5, onCancel: { cardTaps += 1 }, onRetry: { cardTaps += 10 })
+            failingCard.backgroundStyle = .emphasized
+            for b in allButtons(in: failingCard) { b.performClick(nil) }
+            try expect(cardTaps == 11, "card icons call their actions: \(cardTaps)")
+            try expect(window.windowShouldClose(window.window!), "finished jobs: the window may close")
+            let busyManager = TransferManager()
+            let busyWindow = TransfersWindowController(manager: busyManager, defaults: defaults)
+            let busyJob = TransferJob(title: "busy", items: [], isMove: false)
+            busyManager.enqueue(busyJob, synchronously: true)
+            busyJob.state = .running
+            busyWindow.present()
+            try expect(!busyWindow.windowShouldClose(busyWindow.window!), "running job: the window stays")
+            if let busyCard = busyWindow.tableView(busyWindow.table, viewFor: nil, row: 0) {
+                for b in allButtons(in: busyCard) { b.performClick(nil) }   // the ✕ on the running job's card
+            }
+            busyJob.state = .finished
+            busyWindow.refresh()
+            try expect(busyWindow.windowShouldClose(busyWindow.window!), "done: it closes again")
+            busyWindow.close()
+            send(window, "closeWindow")
+            try expect(window.window?.isVisible != true, "Close button closes the window")
+            window.present()
 
             // Exercise TransferProgressWindowController.update(), formatting, and pausePressed()
             try expect(TransferProgressWindowController.formatSpeed(2_097_152).contains("MB/s"), "MB/s format")
@@ -641,13 +690,12 @@ public enum CoverageTests {
             try expect(TransfersWindowController.status(of: pending, at: 0).0 == "Not done", "cancelled")
             window.removeCompletedBox.state = .off
             window.removeCompletedToggled()
-            _ = window.tableView(window.table, viewFor: window.table.tableColumns[1], row: 0)
-            _ = window.tableView(window.table, viewFor: window.table.tableColumns[2], row: 0)
-            _ = window.tableView(window.table, viewFor: window.table.tableColumns[3], row: 0)
             _ = window.tableView(window.table, viewFor: window.table.tableColumns[0], row: 0)
-            send(window, "retrySelected")
+            if let failed = window.tableView(window.table, viewFor: nil, row: 0) as? NSView {
+                for b in allButtons(in: failed) { b.performClick(nil) }   // the ↻ on the failed job's card
+            }
             try expect(manager.jobs.count == 2, "retry queued")
-            send(window, "cancelSelected")
+            window.cancel(manager.jobs[0])
             let escEvent = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
                                            timestamp: 0, windowNumber: 0, context: nil,
                                            characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
@@ -995,6 +1043,18 @@ public enum CoverageTests {
             try expect(options.highlighted.isEmpty && OptionsWindowController.matches("Show Hidden", ["hidden", "show"]), "cleared")
             options.showPage(0)
             options.autoRefreshChosen(options.autoRefreshRadios[2])
+            options.presenceChosen(options.presenceRadios[2])
+            try expect(options.presenceRadios[2].state == .on && options.presenceRadios[0].state == .off, "menu bar only selected")
+            options.presenceChosen()
+            options.presenceChosen(options.presenceRadios[0])
+            var presence = DisplayOptions()
+            presence.presence = .menuBar
+            try expect(!presence.showDockIcon && presence.showStatusBarIcon && presence.presence == .menuBar, "menu bar only")
+            presence.presence = .dock
+            try expect(presence.showDockIcon && !presence.showStatusBarIcon && presence.presence == .dock, "dock only")
+            let neither = try JSONDecoder().decode(DisplayOptions.self, from: Data(#"{"showDockIcon":false,"showStatusBarIcon":false}"#.utf8))
+            try expect(neither.presence == .dock, "never neither")
+            try expect(AppPresence.allCases.map(\.label) == ["Dock and menu bar", "Dock only", "Menu bar only"], "labels")
             try expect(store.settings.operation.autoRefresh == .everything, "auto refresh saved")
             options.maskFoldersCheckbox.state = .off
             options.renameExtensionCheckbox.state = .on

@@ -50,20 +50,60 @@ public final class FTPController {
         self.commander = commander
         self.repository = repository
         Self.removeOldTemporaryCopies()
-        transfers.onChange = { [weak self] job in
-            self?.transfersWindow.refresh()
-            self?.progressWindows[job.id]?.update()
-            if job.state == .finished || job.state == .cancelled {
-                self?.progressWindows.removeValue(forKey: job.id)?.close()
-                self?.commander?.reloadPanels()
-                // Problems are never silent: the queue opens on a job with failures.
-                if job.failedCount > 0 && self?.runSynchronously == false { self?.transfersWindow.present() }
-            }
-        }
+        transfers.onChange = { [weak self] job in self?.jobChanged(job) }
         // "Target file exists": asked through the commander's prompts (the real dialog in the app).
         transfers.resolveConflict = { [weak self] conflict in
             self?.commander?.fileCommands.prompts.resolveConflict(conflict) ?? .skip
         }
+    }
+
+    /// Jobs with progress not shown yet. A big copy reports progress thousands of times a second;
+    /// redrawing the windows for each report would leave the main thread behind forever, so the
+    /// windows are refreshed at most every `refreshInterval` (start and end of a job show at once).
+    private var changedJobs: [UUID: TransferJob] = [:]
+    private var flushScheduled = false
+    static var refreshInterval: TimeInterval = 0.25
+
+    private func jobChanged(_ job: TransferJob) {
+        let ended = job.state == .finished || job.state == .cancelled
+        if runSynchronously || ended {
+            changedJobs.removeValue(forKey: job.id)
+            show(job)
+            return
+        }
+        changedJobs[job.id] = job
+        guard !flushScheduled else { return }
+        flushScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.refreshInterval) { [weak self] in self?.flushChanges() }
+    }
+
+    /// Redraws the windows once for everything that changed since the last time.
+    func flushChanges() {
+        flushScheduled = false
+        let jobs = Array(changedJobs.values)
+        changedJobs = [:]
+        if transfersWindow.window?.isVisible == true { transfersWindow.refresh() }
+        for job in jobs { progressWindows[job.id]?.update() }
+        updateDockBadge()
+    }
+
+    /// The Dock icon shows the progress of everything still copying ("35%"); nothing when all is done.
+    private func updateDockBadge() {
+        let active = transfers.jobs.filter { TransferManager.isUnfinished($0) }
+        let total = active.reduce(Int64(0)) { $0.addingSaturated($1.bytesTotal) }
+        let done = active.reduce(Int64(0)) { $0.addingSaturated($1.bytesProcessed) }
+        NSApp.dockTile.badgeLabel = active.isEmpty ? nil : "\(total > 0 ? Int(min(100, 100 * Double(done) / Double(total))) : 0)%"
+    }
+
+    private func show(_ job: TransferJob) {
+        transfersWindow.refresh()
+        progressWindows[job.id]?.update()
+        updateDockBadge()
+        guard job.state == .finished || job.state == .cancelled else { return }
+        progressWindows.removeValue(forKey: job.id)?.close()
+        commander?.reloadPanels()
+        // Problems are never silent: the queue opens on a job with failures.
+        if job.failedCount > 0 && !runSynchronously { transfersWindow.present() }
     }
 
     /// Runs a copy or move job. The queue window opens for queued jobs, and for any job still
