@@ -41,6 +41,8 @@ public final class PanelModel {
     public private(set) var folderSizes: [String: Int64] = [:] { didSet { revision &+= 1 } }
     /// Called after the panel moves to another directory (used to stop folder-size work).
     public var onDirectoryChange: (() -> Void)?
+    /// Called after the sort column or direction changes (the app remembers it for the next launch).
+    public var onSortChange: (() -> Void)?
 
     /// Where entries come from: the local file system, or a remote session's listings.
     public private(set) var lister: DirectoryListing
@@ -343,7 +345,6 @@ public final class PanelModel {
         entries = filtered(allEntries)
         marked = marked.intersection(entries.map(\.name))
         cursor = focused.flatMap { n in entries.firstIndex { $0.name == n } } ?? 0
-        ensureCursorVisible(visibleRows: visibleRows)
     }
 
     /// View → Sort by: sets the column (ascending), keeping the direction if it already sorts by it.
@@ -375,6 +376,18 @@ public final class PanelModel {
         } else {
             sortOrder = SortOrder(column: column, ascending: true)
         }
+        resort(visibleRows: visibleRows)
+        onSortChange?()
+    }
+
+    /// Applies a remembered sort order (at launch) without toggling it.
+    public func restoreSort(_ order: SortOrder, visibleRows: Int) {
+        guard order != sortOrder else { return }
+        sortOrder = order
+        resort(visibleRows: visibleRows)
+    }
+
+    private func resort(visibleRows: Int) {
         let focused = currentEntry?.name
         let parent = allEntries.first?.kind == .parent ? [allEntries[0]] : []
         allEntries = parent + EntrySorting.sorted(allEntries.filter { $0.kind != .parent }, by: sortOrder)
@@ -598,6 +611,8 @@ public final class PanelModel {
         // Work tied to the old side (folder sizing) stops, as on any change of folder.
         onDirectoryChange?()
         other.onDirectoryChange?()
+        onSortChange?()
+        other.onSortChange?()
     }
 
     /// Shows another source (an FTP session, or the local disk again) starting at `url`.

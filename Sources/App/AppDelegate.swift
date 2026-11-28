@@ -511,6 +511,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             }
         }
         commander.onTabsChange = { [weak self] side, tabs in self?.settings.saveTabs(tabs, side: side) }
+        for side in [CommanderModel.Side.left, .right] {
+            let panel = commander.view(for: side)
+            panel.model.restoreSort(settings.sortOrder(side), visibleRows: panel.visibleRows)
+            panel.model.onSortChange = { [weak self, weak panel] in
+                if let order = panel?.model.sortOrder { self?.settings.saveSortOrder(order, side: side) }
+            }
+        }
         commander.splitRatio = settings.splitRatio
         commander.onSplitChange = { [weak self] ratio in self?.settings.splitRatio = ratio }
         return commander

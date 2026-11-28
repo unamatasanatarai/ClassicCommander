@@ -588,6 +588,15 @@ enum Modal {
         HeldMenu(menu, at: screenPoint, appearance: view.effectiveAppearance).run()
     }
 
+    /// Shows a menu-bar icon's menu under it (the menu is only attached while it is open, so the next
+    /// left click reaches the icon's action again).
+    static func popUpStatusMenu(_ menu: NSMenu, from item: NSStatusItem) {
+        if let poppedUp = poppedUp { poppedUp(menu); return }
+        item.menu = menu
+        item.button?.performClick(nil)
+        item.menu = nil
+    }
+
     /// Tests: the items of a drag that would have started.
     static var dragged: (([NSDraggingItem]) -> Void)?
 

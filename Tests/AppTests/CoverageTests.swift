@@ -1058,6 +1058,16 @@ public enum CoverageTests {
             status.updateIcon()
             _ = StatusBarController.renderBadgeIcon(isDark: true)
             status.refreshMenu()
+            var shown = 0
+            Modal.poppedUp = { _ in shown += 1 }
+            defer { Modal.poppedUp = nil }
+            opened = false
+            status.handleClick(isRightClick: false)
+            try expect(opened && shown == 0, "left click opens the window")
+            opened = false
+            status.handleClick(isRightClick: true)
+            try expect(!opened && shown == 1, "right click shows the menu")
+            send(status, "statusItemClicked")
             send(status, "openWindowAction")
             send(status, "quitAction")
             try expect(opened && quit, "menu actions")

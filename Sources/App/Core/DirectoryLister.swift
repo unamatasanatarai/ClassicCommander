@@ -72,13 +72,13 @@ extension FileSystemLister {
     }
 }
 
-public enum SortColumn: Equatable, CaseIterable {
+public enum SortColumn: String, Codable, Equatable, CaseIterable {
     case name, ext, size, date
     /// The order the file system lists them in (folders still first), Total Commander's "Unsorted".
     case unsorted
 }
 
-public struct SortOrder: Equatable {
+public struct SortOrder: Equatable, Codable {
     public var column: SortColumn
     public var ascending: Bool
 

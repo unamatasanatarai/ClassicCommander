@@ -84,6 +84,26 @@ public enum CommanderTests {
             try expect(SettingsStore(defaults: defaults).theme.headerBackground == RGBColor(hex: "#0000A8"), "a header chosen later is respected")
         }
 
+        testRunner("Sort order is remembered per panel between launches") {
+            let suite = "CommanderTests-\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let store = SettingsStore(defaults: defaults)
+            try expect(store.sortOrder(.left) == SortOrder(), "default is name ascending")
+            store.saveSortOrder(SortOrder(column: .size, ascending: false), side: .right)
+            let again = SettingsStore(defaults: defaults)
+            try expect(again.sortOrder(.right) == SortOrder(column: .size, ascending: false), "right restored")
+            try expect(again.sortOrder(.left) == SortOrder(), "left untouched")
+            let model = PanelModel(directory: URL(fileURLWithPath: "/"))
+            var changes = 0
+            model.onSortChange = { changes += 1 }
+            model.restoreSort(SortOrder(column: .date, ascending: false), visibleRows: 10)
+            model.restoreSort(SortOrder(column: .date, ascending: false), visibleRows: 10)
+            try expect(model.sortOrder == SortOrder(column: .date, ascending: false) && changes == 0, "restore applies silently")
+            model.sort(by: .date, visibleRows: 10)
+            try expect(changes == 1 && model.sortOrder.ascending, "a header click reports")
+        }
+
         testRunner("Menus show real, aligned shortcuts but never take the keys (they keep reaching the panels)") {
             let delegate = AppDelegate()
             let ctrl3 = AppDelegate.keyEquivalent(for: KeyCombo(20, .control))

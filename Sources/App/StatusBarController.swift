@@ -74,8 +74,26 @@ public final class StatusBarController: NSObject {
         if let button = item.button {
             button.toolTip = "\(AppConfig.appName) — Running"
             button.image = Self.badgeIcon
+            button.target = self
+            button.action = #selector(statusItemClicked)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         self.statusItem = item
+    }
+
+    /// Left click opens the main window; right click (or Control-click) shows the menu.
+    func handleClick(isRightClick: Bool) {
+        if isRightClick {
+            if let item = statusItem { Modal.popUpStatusMenu(menu, from: item) }
+        } else {
+            onOpenWindow?()
+        }
+    }
+
+    @objc private func statusItemClicked() {
+        guard let event = NSApp.currentEvent else { return handleClick(isRightClick: false) }
+        handleClick(isRightClick: event.type == .rightMouseUp
+                    || (event.type == .leftMouseUp && event.modifierFlags.contains(.control)))
     }
 
     public func updateIcon() {
@@ -120,8 +138,6 @@ public final class StatusBarController: NSObject {
         quitItem.keyEquivalentModifierMask = [.command]
         quitItem.target = self
         menu.addItem(quitItem)
-
-        statusItem?.menu = menu
     }
 
     public func refreshMenu() {

@@ -287,6 +287,7 @@ public final class SettingsStore {
         static let quickLocations = "quickLocations"
         static let headerMigration = "migrations.totalCommanderHeader"
         static let holdMigration = "migrations.contextMenuHold1s"
+        static func sortOrder(_ side: CommanderModel.Side) -> String { side == .left ? "sortOrder.left" : "sortOrder.right" }
         static func lastFolder(_ side: CommanderModel.Side) -> String { side == .left ? "lastFolder.left" : "lastFolder.right" }
     }
 
@@ -351,6 +352,15 @@ public final class SettingsStore {
             return value > 0.05 && value < 0.95 ? CGFloat(value) : 0.5
         }
         set { defaults.set(Double(newValue), forKey: "panels.split") }
+    }
+
+    /// A panel's sort column and direction as last used (name, ascending when nothing was saved).
+    public func sortOrder(_ side: CommanderModel.Side) -> SortOrder {
+        Self.load(SortOrder.self, Key.sortOrder(side), defaults) ?? SortOrder()
+    }
+
+    public func saveSortOrder(_ order: SortOrder, side: CommanderModel.Side) {
+        store(order, Key.sortOrder(side))
     }
 
     /// A panel's tabs as saved (folders, and which one was active).
