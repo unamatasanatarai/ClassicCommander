@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup build run kill test coverage crap crap-baseline dmg release revoke clean
+.PHONY: help build run kill test coverage crap crap-baseline dmg release revoke clean
 
 APP_NAME  ?= $(shell bash -c 'source ./scripts/config.sh && echo "$$APP_NAME"')
 BUNDLE_ID ?= $(shell bash -c 'source ./scripts/config.sh && echo "$$BUNDLE_ID"')
@@ -11,10 +11,6 @@ help:
 	@echo ""
 	@echo "Targets:"
 	@awk '/^##/ { printf "  \033[36m%-20s\033[0m %s\n", substr($$2, 1, length($$2)-1), substr($$0, index($$0, $$3)) }' $(MAKEFILE_LIST)
-
-## setup: Configure app ID and app name
-setup:
-	@./scripts/setup.sh
 
 ## build: Compile application bundle (.app), incrementing BUILD_NUMBER
 build:
