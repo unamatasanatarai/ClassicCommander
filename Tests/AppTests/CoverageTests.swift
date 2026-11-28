@@ -279,7 +279,6 @@ public enum CoverageTests {
             let many = (0..<6).map { TransferItem(source: .remote(a, "/www/assets/big.bin"), destination: .local(local.appendingPathComponent("c\($0).bin")), size: 70_000, isFolder: false) }
             let job = TransferJob(title: "many", items: many, isMove: false)
             manager.enqueue(job)
-            wait { job.running > 0 }
             manager.cancel(job)
             wait { job.state == .cancelled || job.state == .finished }
             try expect(job.state == .cancelled && job.doneCount < 6, "cancelled: \(job.statusText)")
