@@ -144,6 +144,25 @@ public enum FileCommandsCore {
         return report
     }
 
+    /// ⇧4: creates an empty file in `directory` and returns its URL. An existing file is kept as it is
+    /// (it is simply edited); a name with a "/" is refused.
+    public static func makeEmptyFile(named name: String, in directory: URL) throws -> URL {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, trimmed != ".", trimmed != "..", !trimmed.contains("/") else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        let url = directory.appendingPathComponent(trimmed)
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) {
+            if isDirectory.boolValue { throw CocoaError(.fileWriteFileExists) }
+            return url
+        }
+        guard FileManager.default.createFile(atPath: url.path, contents: Data()) else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        return url
+    }
+
     /// F7: creates a folder (a path like "a/b/c" creates all of them). Returns the first new component's name.
     public static func makeFolder(named name: String, in directory: URL) throws -> String {
         let trimmed = name.trimmingCharacters(in: .whitespaces)

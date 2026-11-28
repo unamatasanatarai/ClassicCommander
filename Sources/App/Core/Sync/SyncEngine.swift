@@ -59,13 +59,14 @@ public enum SyncAction: Equatable {
     case copyToLeft
     case deleteRight
     case deleteLeft
+    case deleteBoth
 
     public var symbol: String {
         switch self {
         case .none: return ""
         case .copyToRight: return "→"
         case .copyToLeft: return "←"
-        case .deleteRight, .deleteLeft: return "✕"
+        case .deleteRight, .deleteLeft, .deleteBoth: return "✕"
         }
     }
 }
@@ -79,6 +80,8 @@ public struct SyncRow: Equatable {
     /// What will happen; starts as the recommendation, the user may change it.
     public var action: SyncAction
     public let recommended: SyncAction
+    /// Where the click / Space rotation stands (an index into `SyncEngine.rotation`), so the default step is told apart.
+    public var rotationStep: Int?
 
     public var isDirectory: Bool { (left ?? right)?.isDirectory ?? false }
     public var onBothSides: Bool { left != nil && right != nil }
@@ -127,7 +130,7 @@ public struct SyncShowFilter: Equatable {
         switch action {
         case .copyToRight: return copyRight
         case .copyToLeft: return copyLeft
-        case .deleteRight, .deleteLeft: return copyRight || copyLeft
+        case .deleteRight, .deleteLeft, .deleteBoth: return copyRight || copyLeft
         case .none: return showsUnchangedOrDifferent(state)
         }
     }
@@ -506,18 +509,51 @@ public enum SyncEngine {
         var list: [SyncAction] = []
         if row.left != nil { list.append(.copyToRight) }
         if row.right != nil { list.append(.copyToLeft) }
-        if row.left == nil, row.right != nil { list.append(.deleteRight) }
-        if row.right == nil, row.left != nil { list.append(.deleteLeft) }
+        if row.left != nil { list.append(.deleteLeft) }
+        if row.right != nil { list.append(.deleteRight) }
+        if row.onBothSides { list.append(.deleteBoth) }
         list.append(.none)
         return list
     }
 
-    /// Space in the list: ← , = (nothing), delete, → — only those possible for the row.
-    public static func spaceCycle(_ row: SyncRow) -> SyncAction {
-        let possible = choices(for: row)
-        let order = [SyncAction.copyToLeft, .none, .deleteLeft, .deleteRight, .copyToRight].filter { possible.contains($0) }
-        guard let i = order.firstIndex(of: row.action) else { return order.first ?? .none }
-        return order[(i + 1) % order.count]
+    /// Whether the user may set this action on the row (deleting is allowed on any side that exists).
+    public static func allows(_ action: SyncAction, for row: SyncRow) -> Bool {
+        choices(for: row).contains(action)
+    }
+
+    /// Copies the modification date and permissions of `source` onto `target` (both on this Mac).
+    public static func copyProperties(from source: URL, to target: URL) throws {
+        let fm = FileManager.default
+        let attrs = try fm.attributesOfItem(atPath: source.path)
+        var wanted: [FileAttributeKey: Any] = [:]
+        if let date = attrs[.modificationDate] { wanted[.modificationDate] = date }
+        if let mode = attrs[.posixPermissions] { wanted[.posixPermissions] = mode }
+        try fm.setAttributes(wanted, ofItemAtPath: target.path)
+    }
+
+    /// The fixed rotation of a click on <=> or Space: copy ←, copy →, delete left, delete right,
+    /// delete both, then the default (recommended) action; steps that are impossible for the row are skipped.
+    public static func rotation(for row: SyncRow) -> [SyncAction] {
+        let steps: [SyncAction] = [.copyToLeft, .copyToRight, .deleteLeft, .deleteRight, .deleteBoth]
+        return steps.filter { allows($0, for: row) } + [row.recommended]
+    }
+
+    /// The row with its action moved on to the next step of the rotation.
+    public static func rotated(_ row: SyncRow) -> SyncRow {
+        let order = rotation(for: row)
+        var current = order.count - 1
+        if let step = row.rotationStep, order.indices.contains(step), order[step] == row.action {
+            current = step
+        } else if let found = order.firstIndex(of: row.action), row.action != row.recommended {
+            current = found
+        }
+        var next = (current + 1) % order.count
+        // The default can equal one of the steps; never "advance" to what is already set.
+        if order[next] == row.action, order.count > 1 { next = (next + 1) % order.count }
+        var result = row
+        result.action = order[next]
+        result.rotationStep = next
+        return result
     }
 
     /// Sorts rows for the list: by name (path), size, date of a side, or the action column.
@@ -553,12 +589,6 @@ public enum SyncEngine {
         return x < y ? .orderedAscending : .orderedDescending
     }
 
-    /// The next choice after the current action (click on the middle column).
-    public static func cycle(_ row: SyncRow) -> SyncAction {
-        let options = choices(for: row)
-        let i = options.firstIndex(of: row.action) ?? (options.count - 1)
-        return options[(i + 1) % options.count]
-    }
 }
 
 /// One file operation of a synchronisation, traceable to its comparison row.
@@ -583,7 +613,11 @@ public struct SyncPlan: Equatable {
             switch row.action {
             case .none: break
             case .copyToRight, .copyToLeft: addCopyOperation(row: row, config: config, goesRight: row.action == .copyToRight)
-            case .deleteRight, .deleteLeft: addDeleteOperation(row: row, deleteRight: row.action == .deleteRight)
+            case .deleteRight: addDeleteOperation(row: row, deleteRight: true)
+            case .deleteLeft: addDeleteOperation(row: row, deleteRight: false)
+            case .deleteBoth:
+                addDeleteOperation(row: row, deleteRight: false)
+                addDeleteOperation(row: row, deleteRight: true)
             }
         }
     }

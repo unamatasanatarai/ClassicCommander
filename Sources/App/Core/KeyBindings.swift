@@ -47,6 +47,7 @@ public enum KeyCode {
     public static let forwardDelete: UInt16 = 117
     public static let one: UInt16 = 18, two: UInt16 = 19
     public static let three: UInt16 = 20, f3: UInt16 = 99
+    public static let four: UInt16 = 21, f4: UInt16 = 118
     public static let five: UInt16 = 23, six: UInt16 = 22, seven: UInt16 = 26, eight: UInt16 = 28
     public static let f5: UInt16 = 96, f6: UInt16 = 97, f7: UInt16 = 98, f8: UInt16 = 100
     public static let q: UInt16 = 12, w: UInt16 = 13, h: UInt16 = 4, m: UInt16 = 46, comma: UInt16 = 43
@@ -86,7 +87,7 @@ public enum CommandAction: String, CaseIterable, Codable {
     case toggleSelection, invertSelection, selectByMask, deselectByMask
     case leftLocationMenu, rightLocationMenu
     case goHome, goDownloads, goRoot
-    case view, copy, move, newFolder, delete
+    case view, editFile, editNewFile, copy, move, newFolder, delete
     case findFiles
     case quickFilter, reopenQuickSearch
     case synchronizeDirs
@@ -129,6 +130,8 @@ public enum CommandAction: String, CaseIterable, Codable {
         .goDownloads: "Go to Downloads folder",
         .goRoot: "Go to root folder (\\)",
         .view: "View (F3, Lister)",
+        .editFile: "Edit file in the configured editor (F4)",
+        .editNewFile: "Edit new file: create it and open it in the editor (Shift+F4)",
         .copy: "Copy (F5)",
         .move: "Move / rename (F6)",
         .newFolder: "New folder (F7)",
@@ -185,7 +188,7 @@ public enum CommandAction: String, CaseIterable, Codable {
     public var label: String { Self.labels[self] ?? rawValue }
 
     private static let buttonTitles: [CommandAction: String] = [
-        .view: "View", .copy: "Copy", .move: "Move", .newFolder: "NewFolder",
+        .view: "View", .editFile: "Edit", .copy: "Copy", .move: "Move", .newFolder: "NewFolder",
         .delete: "Delete", .ftpDisconnect: "FTP Disconnect",
     ]
 
@@ -225,6 +228,8 @@ public struct KeyBindings: Equatable, Codable {
         .goDownloads: [],
         .goRoot: [],
         .view: [KeyCombo(KeyCode.three), KeyCombo(KeyCode.f3)],
+        .editFile: [KeyCombo(KeyCode.four), KeyCombo(KeyCode.f4)],
+        .editNewFile: [KeyCombo(KeyCode.four, .shift), KeyCombo(KeyCode.f4, .shift)],
         .copy: [KeyCombo(KeyCode.five), KeyCombo(KeyCode.f5)],
         .move: [KeyCombo(KeyCode.six), KeyCombo(KeyCode.f6)],
         .newFolder: [KeyCombo(KeyCode.seven), KeyCombo(KeyCode.f7)],

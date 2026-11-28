@@ -9,7 +9,7 @@ import AppKit
 /// Comparing never changes a file. "Synchronize…" opens a separate confirmation listing every
 /// operation; only its Start button copies or deletes.
 public final class SyncWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource,
-    NSTableViewDelegate, NSMenuDelegate {
+    NSTableViewDelegate, NSMenuDelegate, NSMenuItemValidation {
 
     weak var commander: CommanderView?
     private let defaults: UserDefaults
@@ -440,7 +440,7 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
     func setAction(_ action: SyncAction, forVisible rows: [Int]) {
         for v in rows where visibleIndexes.indices.contains(v) {
             let i = visibleIndexes[v]
-            if SyncEngine.choices(for: comparison.rows[i]).contains(action) {
+            if SyncEngine.allows(action, for: comparison.rows[i]) {
                 comparison.rows[i].action = action
             }
         }
@@ -453,7 +453,7 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
         for v in selected where visibleIndexes.indices.contains(v) {
             let i = visibleIndexes[v]
             let new = change(comparison.rows[i])
-            if SyncEngine.choices(for: comparison.rows[i]).contains(new) { comparison.rows[i].action = new }
+            if SyncEngine.allows(new, for: comparison.rows[i]) { comparison.rows[i].action = new }
         }
         table.reloadData(forRowIndexes: IndexSet(selected), columnIndexes: IndexSet(0..<table.numberOfColumns))
         updateButtons()
@@ -474,6 +474,31 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
     }
     @objc func markDeleteRight() { modify { _ in .deleteRight } }
     @objc func markDeleteLeft() { modify { _ in .deleteLeft } }
+    @objc func markDeleteBoth() { modify { _ in .deleteBoth } }
+
+    @objc func copyPropertiesToRight() { copyProperties(toRight: true) }
+    @objc func copyPropertiesToLeft() { copyProperties(toRight: false) }
+
+    /// Copies date and permissions between the two files of every selected pair (local files only).
+    private func copyProperties(toRight: Bool) {
+        let pairs: [(URL, URL)] = table.selectedRowIndexes.compactMap { v in
+            guard visibleIndexes.indices.contains(v) else { return nil }
+            let row = comparison.rows[visibleIndexes[v]]
+            guard let l = row.left?.url, let r = row.right?.url, !l.isRemoteLocation, !r.isRemoteLocation else { return nil }
+            return toRight ? (l, r) : (r, l)
+        }
+        guard !pairs.isEmpty else { return NSSound.beep() }
+        let alert = NSAlert()
+        alert.messageText = "Copy properties \(toRight ? "left → right" : "right → left")?"
+        alert.informativeText = "Date and permissions of \(pairs.count) file\(pairs.count == 1 ? "" : "s") will be copied."
+        alert.addButton(withTitle: "Copy")
+        alert.addButton(withTitle: "Cancel")
+        guard Modal.run(alert) == .alertFirstButtonReturn else { return }
+        var failed = 0
+        for (src, dst) in pairs where (try? SyncEngine.copyProperties(from: src, to: dst)) == nil { failed += 1 }
+        statusLabel.stringValue = failed == 0 ? "Properties copied for \(pairs.count) file\(pairs.count == 1 ? "" : "s"). Compare again to refresh."
+            : "Properties copied with \(failed) failure\(failed == 1 ? "" : "s")."
+    }
 
     @objc private func tableClicked() {
         // A click on the <=> column cycles the direction of that row.
@@ -481,7 +506,7 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
         guard row >= 0, column >= 0, table.tableColumns[column].identifier.rawValue == Column.action.rawValue,
               visibleIndexes.indices.contains(row) else { return }
         let i = visibleIndexes[row]
-        comparison.rows[i].action = SyncEngine.cycle(comparison.rows[i])
+        comparison.rows[i] = SyncEngine.rotated(comparison.rows[i])
         table.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(0..<table.numberOfColumns))
         updateButtons()
     }
@@ -590,20 +615,42 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
         }
         guard !table.selectedRowIndexes.isEmpty else { return }
         addMenuItems([
-            ("Copy left → right", #selector(markLeftToRight), "⌃L"),
-            ("Copy right → left", #selector(markRightToLeft), "⌃R"),
-            ("Default direction", #selector(markDefault), "⌃D"),
+            ("Remove selection", #selector(unmark), "⌃M"),
+            ("Copy default direction", #selector(markDefault), "⌃D"),
+            ("Copy →  (left to right)", #selector(markLeftToRight), "⌃L"),
+            ("Copy ←  (right to left)", #selector(markRightToLeft), "⌃R"),
             ("Reverse direction", #selector(reverse), "⌃W"),
-            ("Remove selection (don't copy)", #selector(unmark), "⌃M"),
-            ("Delete on right side", #selector(markDeleteRight), ""),
-            ("Delete on left side", #selector(markDeleteLeft), ""),
+            ("Copy properties →  (left to right)…", #selector(copyPropertiesToRight), ""),
+            ("Copy properties ←  (right to left)…", #selector(copyPropertiesToLeft), ""),
         ], to: menu)
         menu.addItem(.separator())
         addMenuItems([
-            ("View differences\t3", #selector(viewDifferences), ""),
-            ("Show left file in panel", #selector(showLeftInPanel), ""),
-            ("Show right file in panel", #selector(showRightInPanel), ""),
+            ("View left", #selector(showLeftInPanel), ""),
+            ("View right", #selector(showRightInPanel), ""),
+            ("View diff", #selector(viewDifferences), "3"),
         ], to: menu)
+        menu.addItem(.separator())
+        addMenuItems([
+            ("Delete left", #selector(markDeleteLeft), ""),
+            ("Delete right", #selector(markDeleteRight), ""),
+            ("Delete on both sides", #selector(markDeleteBoth), ""),
+        ], to: menu)
+    }
+
+    /// Greys out items that do not apply to the selection (no diff for folders or one-sided rows, etc.).
+    public func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let rows = table.selectedRowIndexes.filter { visibleIndexes.indices.contains($0) }.map { comparison.rows[visibleIndexes[$0]] }
+        guard let first = rows.first else { return false }
+        switch item.action {
+        case #selector(viewDifferences): return rows.count == 1 && first.onBothSides && !first.isDirectory
+        case #selector(showLeftInPanel): return first.left != nil
+        case #selector(showRightInPanel): return first.right != nil
+        case #selector(markDeleteLeft): return rows.contains { $0.left != nil }
+        case #selector(markDeleteRight): return rows.contains { $0.right != nil }
+        case #selector(markDeleteBoth), #selector(copyPropertiesToRight), #selector(copyPropertiesToLeft):
+            return rows.contains { $0.onBothSides }
+        default: return true
+        }
     }
 
     private func addMenuItems(_ specs: [(String, Selector, String)], to menu: NSMenu) {
@@ -649,7 +696,7 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
         case 49:
             for v in selected where visibleIndexes.indices.contains(v) {
                 let i = visibleIndexes[v]
-                comparison.rows[i].action = SyncEngine.spaceCycle(comparison.rows[i])
+                comparison.rows[i] = SyncEngine.rotated(comparison.rows[i])
             }
             table.reloadData(forRowIndexes: IndexSet(selected), columnIndexes: IndexSet(0..<table.numberOfColumns))
             updateButtons()
@@ -765,7 +812,7 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
     public func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         guard let id = column.flatMap({ Column(rawValue: $0.identifier.rawValue) }) else { return nil }
         let r = comparison.rows[visibleIndexes[row]]
-        if id == .action, r.action == .deleteLeft || r.action == .deleteRight {
+        if id == .action, r.action == .deleteLeft || r.action == .deleteRight || r.action == .deleteBoth {
             return makeDeleteActionView(for: r.action, row: r)
         }
         return makeSyncCell(id: id, row: r)
@@ -824,9 +871,12 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
             iconView.image = baseImg.withSymbolConfiguration(conf) ?? baseImg
             iconView.contentTintColor = .systemRed
         }
-        iconView.toolTip = action == .deleteLeft ? "Delete left file: \(row.path)" : "Delete right file: \(row.path)"
+        iconView.toolTip = action == .deleteBoth ? "Delete on both sides: \(row.path)"
+            : action == .deleteLeft ? "Delete left file: \(row.path)" : "Delete right file: \(row.path)"
         container.addSubview(iconView)
-        let edgeConstraint = action == .deleteLeft
+        let edgeConstraint = action == .deleteBoth
+            ? iconView.centerXAnchor.constraint(equalTo: container.centerXAnchor)
+            : action == .deleteLeft
             ? iconView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 5)
             : iconView.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -5)
         NSLayoutConstraint.activate([
@@ -854,6 +904,7 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
         .copyToLeft: .systemBlue,
         .deleteLeft: .systemRed,
         .deleteRight: .systemRed,
+        .deleteBoth: .systemRed,
     ]
 
     private static func actionColor(for action: SyncAction) -> NSColor {

@@ -101,6 +101,8 @@ public struct OperationOptions: Equatable, Codable {
     /// "Open terminal here": the terminal app, and its arguments with {dir} (empty: open the folder with it).
     public var terminalApp: String
     public var terminalArguments: String
+    /// The text editor for 4 (Edit) and ⇧4 (Edit new file): path of an app; empty until chosen in Options.
+    public var editorApp: String = ""
     /// Select group, same extension and Compare directories: also hide every entry they didn't mark.
     public var selectionHidesOthers: Bool
     /// Holding the right mouse button this long (seconds) opens the context menu.
@@ -150,6 +152,7 @@ public struct OperationOptions: Equatable, Codable {
         maxLocals = min(32, max(1, opt(.maxLocals, 1)))
         terminalApp = opt(.terminalApp, TerminalLauncher.defaultApp)
         terminalArguments = opt(.terminalArguments, "")
+        editorApp = opt(.editorApp, "")
         selectionHidesOthers = opt(.selectionHidesOthers, false)
         let hold = opt(.contextMenuHold, 1.0)
         contextMenuHold = min(Self.contextMenuHoldRange.upperBound, max(Self.contextMenuHoldRange.lowerBound, hold))

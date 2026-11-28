@@ -34,6 +34,7 @@ public final class CommanderView: NSView {
         didSet {
             applySettingsToPanels(oldValue: oldValue)
             applySettingsToChrome(oldValue: oldValue)
+            updateFunctionBar()
             needsLayout = true
             needsDisplay = true
         }
@@ -371,6 +372,8 @@ public final class CommanderView: NSView {
     /// The button bar gets "FTP Disconnect" while the active panel shows a server.
     func updateFunctionBar() {
         var actions = FunctionKeyBar.actions
+        // 4 Edit appears once a text editor is chosen (Options → Operation → Editor).
+        if !settings.operation.editorApp.isEmpty { actions.insert(.editFile, at: 1) }
         if activeView.model.isRemote { actions.append(.ftpDisconnect) }
         functionBar.shownActions = actions
     }
@@ -734,6 +737,8 @@ public final class CommanderView: NSView {
         .copy: { c, _ in c.fileCommands.copy() },
         .move: { c, _ in c.fileCommands.move() },
         .newFolder: { c, _ in c.fileCommands.newFolder() },
+        .editFile: { c, p in c.editCurrentFile(in: p) },
+        .editNewFile: { c, p in c.editNewFile(in: p) },
         .delete: { c, _ in c.fileCommands.delete() },
         .deletePermanently: { c, _ in c.fileCommands.delete(permanently: true) },
         .renameInPlace: { c, p in c.renameInPlace(p) },
@@ -883,6 +888,64 @@ public final class CommanderView: NSView {
         Modal.launch(launch, failed: reportTerminalFailure)
     }
 
+    // MARK: Edit (4) and Edit new file (⇧4)
+
+    /// The editor app to use, or nil after telling the user to choose one in Options.
+    private func configuredEditor() -> URL? {
+        let path = settings.operation.editorApp
+        guard !path.isEmpty else {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "You must select default text editor"
+            alert.informativeText = "Choose it in Options → Operation → Editor."
+            alert.addButton(withTitle: "OK")
+            Modal.run(alert)
+            return nil
+        }
+        return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+    }
+
+    private func open(_ file: URL, withEditor app: URL) {
+        Modal.launch(.openFolder(app: app, folder: file), failed: reportEditorFailure)
+    }
+
+    func reportEditorFailure(_ error: Error) {
+        DispatchQueue.main.async { [weak self] in self?.editorFailed(error) }
+    }
+
+    func editorFailed(_ error: Error) {
+        showHint("Could not open the editor: \(error.localizedDescription)", duration: 4)
+        NSSound.beep()
+    }
+
+    /// 4: opens the file under the cursor in the editor (files on this Mac).
+    public func editCurrentFile(in panel: PanelView) {
+        guard !panel.model.isRemote, !panel.model.isInsideZip,
+              let entry = panel.model.currentEntry, entry.kind == .file else { return NSSound.beep() }
+        guard let app = configuredEditor() else { return }
+        open(entry.url, withEditor: app)
+    }
+
+    /// ⇧4: asks for a file name, creates the file (empty) in the active panel's folder and edits it.
+    public func editNewFile(in panel: PanelView) {
+        guard !panel.model.isRemote, !panel.model.isInsideZip else { return NSSound.beep() }
+        guard let app = configuredEditor() else { return }
+        let suggestion = panel.model.currentEntry.flatMap { $0.kind == .file ? $0.name : nil } ?? ""
+        guard let name = fileCommands.prompts.askText(title: "Edit New File", message: "File name (any extension):",
+                                                      defaultValue: suggestion, okTitle: "Edit") else { return }
+        do {
+            let url = try FileCommandsCore.makeEmptyFile(named: name, in: panel.model.directory)
+            reloadPanels()
+            panel.model.focus(name: url.lastPathComponent, visibleRows: panel.visibleRows)
+            panel.needsDisplay = true
+            open(url, withEditor: app)
+        } catch {
+            var report = OperationReport()
+            report.errors = ["\(name): \(error.localizedDescription)"]
+            fileCommands.prompts.showProblems(title: "Edit new file", report: report)
+        }
+    }
+
     // MARK: Context menu (long right-click)
 
     /// What a long right-click offers for the marked entries (or the one under the cursor).
@@ -890,7 +953,7 @@ public final class CommanderView: NSView {
         let menu = NSMenu(title: "Context")
         let local = !panel.model.isRemote
         let groups: [[(String, CommandAction)]] = [
-            [("Open", .open), ("View", .view)],
+            [("Open", .open), ("View", .view), ("Edit", .editFile)],
             [("Copy…", .copy), ("Move / Rename…", .move), ("Delete", .delete), ("New Folder…", .newFolder)],
             [("Change Attributes…", .changeAttributes)],
             [("Copy File Path", .copyPaths), ("Copy Name", .copyNames),

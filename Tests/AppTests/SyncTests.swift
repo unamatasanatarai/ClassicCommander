@@ -136,11 +136,23 @@ public enum SyncTests {
             try expect(c.rows.filter(f.shows).allSatisfy { $0.action == .copyToLeft }, "← only")
 
             var row = rowMap(c)["newer.txt"]!
-            try expect(SyncEngine.choices(for: row) == [.copyToRight, .copyToLeft, .none], "choices on both sides")
-            row.action = SyncEngine.cycle(row)
-            try expect(row.action == .copyToLeft, "click cycles to ←")
-            row.action = SyncEngine.cycle(row)
-            try expect(row.action == .none && row.symbol == "≠", "then off")
+            try expect(SyncEngine.choices(for: row) == [.copyToRight, .copyToLeft, .deleteLeft, .deleteRight, .deleteBoth, .none], "choices on both sides")
+            let expectedRotation: [SyncAction] = [.copyToLeft, .copyToRight, .deleteLeft, .deleteRight, .deleteBoth, row.recommended]
+            try expect(SyncEngine.rotation(for: row) == expectedRotation, "fixed rotation")
+            for round in 0..<2 {
+                for expected in expectedRotation {
+                    row = SyncEngine.rotated(row)
+                    try expect(row.action == expected, "round \(round): rotates to \(expected)")
+                }
+            }
+            // A single-sided row skips what is impossible.
+            var lone = rowMap(c)["onlyR.txt"]!
+            try expect(SyncEngine.rotation(for: lone) == [.copyToLeft, .deleteRight, lone.recommended], "right-only rotation")
+            lone.action = .none
+            lone = SyncEngine.rotated(lone)
+            try expect(lone.action == .copyToLeft, "an unrelated action restarts at the first step")
+            row.action = .none
+            try expect(row.symbol == "≠", "then off")
             let single = rowMap(c)["onlyR.txt"]!
             try expect(SyncEngine.choices(for: single) == [.copyToLeft, .deleteRight, .none], "right-only choices")
         }
@@ -243,7 +255,7 @@ public enum SyncTests {
             select("onlyL.txt")
             var seen: [SyncAction] = []
             for _ in 0..<4 { _ = key(49, " "); seen.append(action("onlyL.txt")!) }
-            try expect(seen == [.none, .deleteLeft, .copyToRight, .none], "Space cycles what is possible: \(seen)")
+            try expect(seen == [.deleteLeft, .copyToRight, .deleteLeft, .copyToRight], "Space rotates through what is possible: \(seen)")
 
             dialog.table.sortDescriptors = [NSSortDescriptor(key: "leftSize", ascending: false)]
             let sizes = dialog.visibleRows.compactMap { $0.left?.size }

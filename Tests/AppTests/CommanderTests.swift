@@ -607,7 +607,7 @@ public enum CommanderTests {
             try expect(keys.action(for: KeyCombo(KeyCode.tab, .shift)) == .switchPanel, "⇧⇥ switches too")
             try expect(keys.action(for: KeyCombo(KeyCode.down, .command)) == .open, "⌘↓ opens")
             try expect(keys.action(for: KeyCombo(KeyCode.two)) == .refresh, "2 refreshes")
-            try expect(keys.action(for: KeyCombo(21)) == nil, "plain 4 unbound")
+            try expect(keys.action(for: KeyCombo(21)) == .editFile && keys.action(for: KeyCombo(21, .shift)) == .editNewFile, "4 edit")
             try expect(keys.add(KeyCombo(KeyCode.home), to: .goHome) == .firstItem, "reports previous owner")
             try expect(keys.keys(for: .firstItem).isEmpty && keys.action(for: KeyCombo(KeyCode.home)) == .goHome, "moved")
             keys.remove(KeyCombo(KeyCode.home), from: .goHome)

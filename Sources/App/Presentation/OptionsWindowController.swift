@@ -51,6 +51,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
     /// "Open terminal here": which app, and its arguments ({dir} = the folder).
     let terminalPopup = NSPopUpButton()
     let terminalArgumentsField = NSTextField()
+    let editorPopup = NSPopUpButton()
     private let transferSteppers = [NSStepper(), NSStepper(), NSStepper()]
     private let moveDownCheckbox = NSButton(checkboxWithTitle: "Space moves the cursor down after selecting",
                                             target: nil, action: nil)
@@ -374,8 +375,13 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         terminalHint.textColor = .secondaryLabelColor
         terminalHint.font = .systemFont(ofSize: 11)
         terminalHint.preferredMaxLayoutWidth = 380
+        editorPopup.target = self
+        editorPopup.action = #selector(editorChosen)
+        let editorHeading = NSTextField(labelWithString: "Text editor for Edit (4) and Edit new file (⇧4):")
+        let editorRow = NSStackView(views: [NSTextField(labelWithString: "Editor:"), editorPopup])
+        editorRow.spacing = 8
         let stack = NSStackView(views: [title, heading, sizeCheckbox, moveDownCheckbox, selectionHeading, maskFoldersCheckbox, hideOthersCheckbox, renameExtensionCheckbox, holdRow,
-                                        finderRow, refreshContainer, terminalHeading, terminalGrid, terminalHint])
+                                        finderRow, refreshContainer, terminalHeading, terminalGrid, terminalHint, editorHeading, editorRow])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
@@ -389,6 +395,8 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         stack.setCustomSpacing(12, after: refreshContainer)
         stack.setCustomSpacing(4, after: terminalHeading)
         stack.setCustomSpacing(4, after: terminalGrid)
+        stack.setCustomSpacing(12, after: terminalHint)
+        stack.setCustomSpacing(4, after: editorHeading)
         return stack
     }
 
@@ -606,6 +614,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         Self.selectRadio(autoRefreshRadios, at: AutoRefresh.allCases.firstIndex(of: working.operation.autoRefresh) ?? 1)
         reloadTerminalPopup()
         terminalArgumentsField.stringValue = working.operation.terminalArguments
+        reloadEditorPopup()
         syncTransferLimitControls()
     }
 
@@ -753,6 +762,42 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         Modal.choose(panel, for: window) { [weak self] urls in
             guard let self = self else { return }
             if let url = urls.first { self.useTerminal(url.path) } else { self.reloadTerminalPopup() }
+        }
+    }
+
+    /// "Not chosen" (the default), the chosen app if any, then "Choose…".
+    private func reloadEditorPopup() {
+        editorPopup.removeAllItems()
+        let current = working.operation.editorApp
+        editorPopup.addItem(withTitle: "Not chosen")
+        editorPopup.lastItem?.representedObject = ""
+        if !current.isEmpty {
+            editorPopup.addItem(withTitle: FileManager.default.displayName(atPath: current))
+            editorPopup.lastItem?.representedObject = current
+        }
+        editorPopup.menu?.addItem(.separator())
+        editorPopup.addItem(withTitle: "Choose…")
+        editorPopup.selectItem(at: editorPopup.indexOfItem(withRepresentedObject: current))
+    }
+
+    @objc func editorChosen() {
+        guard let path = editorPopup.selectedItem?.representedObject as? String else { return chooseEditor() }
+        useEditor(path)
+    }
+
+    func useEditor(_ path: String) {
+        working.operation.editorApp = path
+        reloadEditorPopup()
+    }
+
+    private func chooseEditor() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.message = "Choose the text editor to edit files with"
+        Modal.choose(panel, for: window) { [weak self] urls in
+            guard let self = self else { return }
+            if let url = urls.first { self.useEditor(url.path) } else { self.reloadEditorPopup() }
         }
     }
 

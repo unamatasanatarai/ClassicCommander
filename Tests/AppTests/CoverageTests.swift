@@ -904,6 +904,65 @@ public enum CoverageTests {
             view.perform(.openInFinder)
             try expect(opened?.path == view.activeView.model.directory.path, "folder opened in Finder: \(String(describing: opened))")
             view.terminalFailed(FTPError.timeout)
+            // 4 / ⇧4: no editor chosen yet → a hint; then with an editor, edit and edit new file.
+            var edited: [TerminalLauncher.Launch] = []
+            Modal.launched = { edited.append($0) }
+            view.activeView.model.focus(name: "a.txt", visibleRows: 20)
+            var popups = 0
+            Modal.answerAlert = { alert in if alert.messageText.contains("default text editor") { popups += 1 }; return .alertFirstButtonReturn }
+            view.perform(.editFile)
+            view.perform(.editNewFile)
+            try expect(edited.isEmpty, "no editor chosen: nothing launched")
+            try expect(popups == 2, "no editor: a popup asks to select one")
+            Modal.answerAlert = { _ in .cancel }
+            try expect(!view.functionBar.shownActions.contains(.editFile), "no 4 Edit button yet")
+            view.settings.operation.editorApp = "/System/Applications/TextEdit.app"
+            try expect(view.functionBar.shownActions.contains(.editFile), "4 Edit button appears once an editor is chosen")
+            view.perform(.editFile)
+            try expect(edited.count == 1, "4 edits the file under the cursor")
+            view.activeView.model.focus(name: "folder", visibleRows: 20)
+            view.perform(.editFile)
+            try expect(edited.count == 1, "4 ignores folders")
+            answer(.alertFirstButtonReturn, text: "notes.md")
+            view.perform(.editNewFile)
+            try expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("notes.md").path), "⇧4 created the file")
+            try expect(edited.count == 2, "⇧4 opened it in the editor")
+            answer(.alertFirstButtonReturn, text: "bad/name")
+            view.perform(.editNewFile)
+            try expect(edited.count == 2, "bad name: not opened")
+            answer(.cancel)
+            view.perform(.editNewFile)
+            try expect(edited.count == 2, "cancelled")
+            try expect((try? FileCommandsCore.makeEmptyFile(named: "folder", in: dir)) == nil, "a folder name is refused")
+            try expect((try? FileCommandsCore.makeEmptyFile(named: "a.txt", in: dir)) != nil, "an existing file is kept")
+            view.activeView.model.focus(name: "a.txt", visibleRows: 20)
+            Modal.launched = { _ in }
+            view.reportEditorFailure(FTPError.timeout)
+            // Columns: drag a separator to resize, double-click it to restore the default.
+            let pv = view.activeView
+            let before = pv.layoutInfo.columns
+            let sepX = before[1].x + before[1].width          // right edge of Ext
+            let sepPoint = NSPoint(x: sepX, y: pv.layoutInfo.header.midY)
+            try expect(pv.separator(at: sepPoint)?.title == "Ext", "separator found")
+            try expect(pv.separator(at: NSPoint(x: sepX + 40, y: pv.layoutInfo.header.midY)) == nil, "not on a separator")
+            try expect(pv.separator(at: NSPoint(x: sepX, y: pv.layoutInfo.rows.midY)) == nil, "only in the header")
+            pv.mouseDown(with: mouse(.leftMouseDown, at: sepPoint, in: pv))
+            pv.mouseDragged(with: mouse(.leftMouseDragged, at: NSPoint(x: sepX + 30, y: sepPoint.y), in: pv))
+            pv.mouseUp(with: mouse(.leftMouseUp, at: NSPoint(x: sepX + 30, y: sepPoint.y), in: pv))
+            try expect(pv.layoutInfo.columns[1].width > before[1].width + 20, "Ext got wider")
+            let nameEdge = NSPoint(x: pv.layoutInfo.columns[0].x + pv.layoutInfo.columns[0].width, y: sepPoint.y)
+            pv.mouseDown(with: mouse(.leftMouseDown, at: nameEdge, in: pv))
+            pv.mouseDragged(with: mouse(.leftMouseDragged, at: NSPoint(x: nameEdge.x - 10, y: nameEdge.y), in: pv))
+            pv.mouseUp(with: mouse(.leftMouseUp, at: nameEdge, in: pv))
+            pv.resetCursorRects()
+            let widened = NSPoint(x: pv.layoutInfo.columns[1].x + pv.layoutInfo.columns[1].width, y: sepPoint.y)
+            pv.mouseDown(with: mouse(.leftMouseDown, at: widened, in: pv, clicks: 2))
+            pv.mouseDown(with: mouse(.leftMouseDown, at: NSPoint(x: nameEdge.x, y: nameEdge.y), in: pv, clicks: 2))
+            try expect(pv.columnWidthOverrides.isEmpty, "double-click restored the default widths")
+            pv.columnWidthOverrides["Size"] = 5000                // never squeezes Name below its minimum
+            try expect(pv.layoutInfo.columns[0].width >= PanelView.minimumNameWidth - 1, "Name keeps a minimum")
+            pv.columnWidthOverrides = [:]
+            wait(0.2) { false }
             // Folder sizes in the background; leaving the folder cancels pending work.
             view.activeView.model.setShowFilter(.all, visibleRows: 20)
             view.activeView.model.focus(name: "folder", visibleRows: 20)
@@ -1012,6 +1071,14 @@ public enum CoverageTests {
             options.terminalPopup.selectItem(withTitle: "Other…")
             Modal.answerPanel = { _ in [] }
             options.terminalChosen()
+            options.editorPopup.selectItem(withTitle: "Choose…")
+            Modal.answerPanel = { _ in [URL(fileURLWithPath: "/System/Applications/TextEdit.app")] }
+            options.editorChosen()
+            options.editorPopup.selectItem(withTitle: "Choose…")
+            Modal.answerPanel = { _ in [] }
+            options.editorChosen()
+            options.editorPopup.selectItem(at: 0)
+            options.editorChosen()
             options.transferFields[0].integerValue = 5
             options.transfersChanged(options.transferFields[0])
             try expect(store.settings.operation.maxTransfers == 5, "transfers saved")
@@ -1194,7 +1261,20 @@ public enum CoverageTests {
             }
             send(dialog, "tableClicked")
             send(dialog, "tableDoubleClicked")
-            dialog.menuNeedsUpdate(NSMenu())
+            let ctxMenu = NSMenu()
+            dialog.menuNeedsUpdate(ctxMenu)
+            for item in ctxMenu.items { _ = dialog.validateMenuItem(item) }
+            send(dialog, "markDeleteBoth")
+            Modal.answerAlert = { _ in .alertFirstButtonReturn }
+            send(dialog, "copyPropertiesToRight")
+            send(dialog, "copyPropertiesToLeft")
+            Modal.answerAlert = { _ in .alertSecondButtonReturn }
+            send(dialog, "copyPropertiesToRight")
+            Modal.answerAlert = nil
+            dialog.table.deselectAll(nil)
+            send(dialog, "copyPropertiesToRight")
+            _ = dialog.validateMenuItem(NSMenuItem())
+            dialog.table.selectRowIndexes(IndexSet(0..<dialog.visibleRows.count), byExtendingSelection: false)
             let both = dialog.visibleRows.firstIndex { $0.left != nil && $0.right != nil && $0.path == "text.txt" }!
             for col in 0..<dialog.table.tableColumns.count {
                 dialog.handleDoubleClick(row: both, column: col)

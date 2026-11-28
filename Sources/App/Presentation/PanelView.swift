@@ -194,11 +194,68 @@ public final class PanelView: NSView {
         return (name, ext, size, date, attr)
     }
 
+    static let minimumColumnWidth: CGFloat = 24
+    static let minimumNameWidth: CGFloat = 60
+    /// Column widths dragged by the user (by title: Ext, Size, Date, Attr). Double-click a separator to forget one.
+    var columnWidthOverrides: [String: CGFloat] = [:]
+    private var columnResize: (title: String, startX: CGFloat, startWidth: CGFloat, growsLeft: Bool)?
+
+    /// The header separator under `point`: the column left of it, and which column it resizes
+    /// (the separator after Name resizes Ext, from the other side).
+    func separator(at point: NSPoint) -> (title: String, grabbed: Column)? {
+        let l = layoutInfo
+        guard l.header.contains(point) else { return nil }
+        for (i, col) in l.columns.enumerated() where i < l.columns.count - 1 {
+            if abs(point.x - (col.x + col.width)) <= 3 {
+                return (i == 0 ? l.columns[1].title : col.title, col)
+            }
+        }
+        return nil
+    }
+
+    public override func resetCursorRects() {
+        let l = layoutInfo
+        for (i, col) in l.columns.enumerated() where i < l.columns.count - 1 {
+            addCursorRect(NSRect(x: col.x + col.width - 3, y: l.header.minY, width: 6, height: l.header.height), cursor: .resizeLeftRight)
+        }
+    }
+
+    /// Starts resizing, or with a double-click restores the default width.
+    private func beginColumnResize(at point: NSPoint, clickCount: Int) -> Bool {
+        guard let hit = separator(at: point) else { return false }
+        if clickCount == 2 {
+            columnWidthOverrides[hit.title] = nil
+            columnResize = nil
+            window?.invalidateCursorRects(for: self)
+            return true
+        }
+        let current = layoutInfo.columns.first { $0.title == hit.title }?.width ?? Self.minimumColumnWidth
+        columnResize = (hit.title, point.x, current, hit.grabbed.title == "Name")
+        return true
+    }
+
+    private func continueColumnResize(to point: NSPoint) {
+        guard let r = columnResize else { return }
+        let delta = point.x - r.startX
+        columnWidthOverrides[r.title] = max(Self.minimumColumnWidth, r.startWidth + (r.growsLeft ? -delta : delta))
+        window?.invalidateCursorRects(for: self)
+        needsDisplay = true
+    }
+
     private func columns(x: CGFloat, width: CGFloat) -> [Column] {
         let w = Self.columnWidths(total: width)
-        let widths: [String: CGFloat] = ["Ext": w.ext, "Size": w.size, "Date": w.date, "Attr": w.attr]
-        var result = [Column(field: .name, title: "Name", x: x, width: w.name, alignment: .left)]
-        var cursorX = x + w.name
+        var widths: [String: CGFloat] = ["Ext": w.ext, "Size": w.size, "Date": w.date, "Attr": w.attr]
+        var nameWidth = w.name
+        // Widths the user dragged; Name keeps at least Self.minimumNameWidth of what is left.
+        for (title, wanted) in columnWidthOverrides {
+            guard let current = widths[title] else { continue }
+            let room = nameWidth + current - Self.minimumNameWidth
+            let new = max(Self.minimumColumnWidth, min(wanted, room))
+            nameWidth += current - new
+            widths[title] = new
+        }
+        var result = [Column(field: .name, title: "Name", x: x, width: nameWidth, alignment: .left)]
+        var cursorX = x + nameWidth
         for (field, title, _, align) in Self.fixedColumns {
             let width = floor(widths[title]!)
             result.append(Column(field: field, title: title, x: cursorX, width: width, alignment: align))
@@ -587,6 +644,7 @@ public final class PanelView: NSView {
             return true
         }
         if l.header.contains(point) {
+            if beginColumnResize(at: point, clickCount: event.clickCount) { return true }
             if let col = l.columns.first(where: { point.x >= $0.x && point.x < $0.x + $0.width }), let field = col.field {
                 model.sort(by: field, visibleRows: visibleRows)
             }
@@ -688,6 +746,7 @@ public final class PanelView: NSView {
 
     public override func mouseDragged(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        if columnResize != nil { return continueColumnResize(to: point) }
         // Control-drag continues a control-click selection.
         if lastDragRow != nil { cancelHold(); return dragSelection(to: point) }
         if holdRow != nil, movedEnough(from: holdPoint, to: point) { cancelHold() }
@@ -718,6 +777,7 @@ public final class PanelView: NSView {
     }
 
     public override func mouseUp(with event: NSEvent) {
+        columnResize = nil
         dragOrigin = nil
         if lastDragRow != nil { endRightSelection() }
         cancelHold()
