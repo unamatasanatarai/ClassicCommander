@@ -68,6 +68,9 @@ struct TestMain {
         print("\n--- Select Menu and Quick Locations Suite ---")
         SelectTests.run(testRunner: runTest)
 
+        print("\n--- Dialog Margin Suite ---")
+        DialogMarginTests.run(testRunner: runTest)
+
         print("\n--- Windows and Drag & Drop Suite ---")
         WindowAndDragTests.run(testRunner: runTest)
 

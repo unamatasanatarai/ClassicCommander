@@ -80,7 +80,10 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
             filterField.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 240),
             buttons.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            // A long note wraps inside the page instead of widening it.
+            note.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
+        note.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
         updateButtons()
     }
@@ -121,7 +124,8 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         container.alignment = .centerY
         for combo in keys {
             let pill = KeyPillView(action: action, combo: combo) { [weak self] act, c in
-                self?.removeSingle(combo: c, from: act)
+                // After the click has finished: the table rebuild removes this very button.
+                DispatchQueue.main.async { self?.removeSingle(combo: c, from: act, selecting: true) }
             }
             pill.setContentHuggingPriority(.required, for: .horizontal)
             pill.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -177,7 +181,7 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
     func refilter() {
         let selected = selectedAction
         actions = FuzzyMatch.filter(CommandAction.allCases, query: filterField.stringValue) { searchText(for: $0) }
-        table.reloadData()
+        reloadKeepingScroll()
         if let s = selected, let row = actions.firstIndex(of: s) {
             table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         } else if !actions.isEmpty {
@@ -240,8 +244,12 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         changed()
     }
 
-    /// Removes a single shortcut key combination from an action.
-    public func removeSingle(combo: KeyCombo, from action: CommandAction) {
+    /// Removes a single shortcut key combination from an action (`selecting`: that row becomes
+    /// the selected one, as after a click on its ×).
+    public func removeSingle(combo: KeyCombo, from action: CommandAction, selecting: Bool = false) {
+        if selecting, let row = actions.firstIndex(of: action) {
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        }
         bindings.remove(combo, from: action)
         note.stringValue = "\(combo.displayName) removed from “\(action.label)”."
         changed()
@@ -316,8 +324,19 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         }
     }
 
-    private func changed() {
+    /// Rebuilds the rows where they are: the list doesn't jump and the selected row stays selected.
+    private func reloadKeepingScroll() {
+        let origin = table.enclosingScrollView?.contentView.bounds.origin
+        let selected = table.selectedRowIndexes
         table.reloadData()
+        if !selected.isEmpty, let last = selected.last, last < table.numberOfRows {
+            table.selectRowIndexes(selected, byExtendingSelection: false)
+        }
+        if let origin = origin { table.scroll(origin) }
+    }
+
+    private func changed() {
+        reloadKeepingScroll()
         updateButtons()
         onChange?(bindings)
     }

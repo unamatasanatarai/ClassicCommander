@@ -73,8 +73,37 @@ enum TransferTests {
             let dialog = ConflictDialogController(conflict: conflict, sizeFormat: .readable)
             try expect(dialog.window?.title == AppWindows.title("Target file exists"), "title")
             let labels = CommanderTests.allViews(NSTextField.self, in: dialog.window!.contentView!).map(\.stringValue)
-            try expect(labels.contains("/to/photo.jpg") && labels.contains("/from/photo.jpg")
-                       && labels.contains("1,0 KB, date unknown") && labels.contains { $0.hasPrefix("1,9 MB, ") }, "both sides: \(labels)")
+            // Two cards, the existing file first: name, what it is, folder, size, date.
+            try expect(Set(["existing · will be replaced", "new", "/to", "/from", "1,0 KB", "date unknown", "1,9 MB"]).isSubset(of: labels)
+                       && labels.filter { $0 == "photo.jpg" }.count == 2 && labels.contains { $0.contains("2015") }, "both sides: \(labels)")
+            // The existing file's card above the new one's.
+            let content = dialog.window!.contentView!
+            content.layoutSubtreeIfNeeded()
+            let fields = CommanderTests.allViews(NSTextField.self, in: content)
+            func y(_ text: String) -> CGFloat {
+                let f = fields.first { $0.stringValue == text }!
+                return content.convert(f.frame, from: f.superview).midY
+            }
+            try expect(y("/to") > y("/from"), "existing first")
+            try expect(!labels.contains { $0.contains("newer") }, "a date unknown: neither is newer")
+            // Both dates known: the newer side says so; this year's dates leave the year out.
+            let older = Date(timeIntervalSinceNow: -3600)
+            let both = TransferConflict(source: .local(URL(fileURLWithPath: "/a/b/x.txt")), target: .local(URL(fileURLWithPath: NSHomeDirectory() + "/x.txt")),
+                                        sourceSize: 1, sourceDate: Date(), targetSize: 1, targetDate: older)
+            let bothLabels = CommanderTests.allViews(NSTextField.self, in: ConflictDialogController(conflict: both, sizeFormat: .bytes).window!.contentView!)
+                .map(\.stringValue)
+            try expect(bothLabels.contains("~") && bothLabels.contains("/a/b"), "home folder shortened: \(bothLabels)")
+            try expect(bothLabels.filter { $0.hasSuffix(" · newer") } == ["new · newer"], "the new file is newer: \(bothLabels)")
+            let unknown = TransferConflict(source: .local(URL(fileURLWithPath: "/a/x")), target: .local(URL(fileURLWithPath: "/b/x")),
+                                           sourceSize: 1, sourceDate: older, targetSize: nil, targetDate: Date())
+            let unknownLabels = CommanderTests.allViews(NSTextField.self, in: ConflictDialogController(conflict: unknown, sizeFormat: .bytes).window!.contentView!)
+                .map(\.stringValue)
+            try expect(unknownLabels.contains("size unknown") && unknownLabels.contains("existing · will be replaced · newer"),
+                       "the existing file is newer, a size unknown: \(unknownLabels)")
+            try expect(ConflictDialogController.newerSide(source: older, target: Date()) == false
+                       && ConflictDialogController.newerSide(source: older, target: older) == nil, "newer side")
+            let thisYear = ConflictDialogController.dateText(Date())
+            try expect(!thisYear.contains(String(Calendar.current.component(.year, from: Date()))), "no year this year: \(thisYear)")
             try expect(dialog.buttons.map(\.title) == ["Replace", "Replace All", "Skip", "Skip All", "Replace All Older", "Rename…", "Cancel"], "buttons")
             dialog.pressed(dialog.buttons[0])   // no modal session: nothing happens
             for (i, expected) in [ConflictDecision.replace, .replaceAll, .skip, .skipAll, .replaceAllOlder, .cancel].enumerated() {
@@ -94,7 +123,6 @@ enum TransferTests {
             Modal.answerWindow = { _ in NSApplication.ModalResponse(rawValue: 5) }
             try expect(dialog.run(askName: { _ in nil }) == .cancel, "unknown button: cancel")
             try expect(ConflictDialogController.suggestedName(for: "README") == "README (2)", "no extension")
-            try expect(ConflictDialogController.describe(nil, nil, format: .bytes) == "size unknown, date unknown", "unknowns")
 
             // The real prompts: Rename asks with a text field.
             let prompts = AlertPrompts()

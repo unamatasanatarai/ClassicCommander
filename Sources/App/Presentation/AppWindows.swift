@@ -60,9 +60,39 @@ enum AppWindows {
         return f
     }
 
-    /// Gives a window the theme's window colour.
+    /// Gives a window its colour: the main window takes the theme's window colour (it frames the
+    /// panels and status bars), every other window — dialogs, tools, progress — the one bright
+    /// dialog surface (`Palette.surface`), so they all look alike whatever the theme.
     static func style(_ window: NSWindow) {
-        window.backgroundColor = chrome
+        window.backgroundColor = window === mainWindow ? chrome : Palette.surface
+    }
+
+    /// The colours every window except the main one shares: a light grey surface with white cards
+    /// on it (or their dark counterparts when the theme's appearance is dark).
+    enum Palette {
+        static var isDark: Bool {
+            NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        }
+
+        /// The window background.
+        static var surface: NSColor {
+            isDark ? NSColor(srgbRed: 36 / 255, green: 36 / 255, blue: 38 / 255, alpha: 1)
+                   : NSColor(srgbRed: 244 / 255, green: 244 / 255, blue: 244 / 255, alpha: 1)
+        }
+
+        /// A recessed panel on the surface (alert detail lists).
+        static var panel: NSColor {
+            isDark ? NSColor(srgbRed: 48 / 255, green: 48 / 255, blue: 52 / 255, alpha: 1)
+                   : NSColor(srgbRed: 233 / 255, green: 233 / 255, blue: 233 / 255, alpha: 1)
+        }
+
+        /// A raised card on the surface.
+        static var card: NSColor { isDark ? NSColor(white: 0.18, alpha: 1) : .white }
+
+        /// The hairline around a card.
+        static var cardBorder: NSColor {
+            isDark ? NSColor(white: 1, alpha: 0.14) : NSColor(srgbRed: 214 / 255, green: 214 / 255, blue: 214 / 255, alpha: 1)
+        }
     }
 
     // MARK: Buttons
@@ -186,10 +216,23 @@ enum AppWindows {
 
     /// Unified layout metrics shared across all windows, dialogs, and popups.
     enum Layout {
-        static let margin: CGFloat = 16
+        /// The space around the content of every alert, dialog, prompt and popup window.
+        static let margin: CGFloat = 20
         static let sectionSpacing: CGFloat = 12
         static let controlSpacing: CGFloat = 8
         static let buttonMinWidth: CGFloat = 88
+    }
+
+    /// Makes the window exactly as tall as its content needs (wrapped text measured at the
+    /// window's width), so the space under the buttons is the margin and nothing more.
+    static func fitToContent(_ window: NSWindow) {
+        guard let content = window.contentView else { return }
+        let width = window.contentRect(forFrameRect: window.frame).width
+        // Twice: wrapping labels learn their width in the first pass, their height in the second.
+        for _ in 0..<2 {
+            content.layoutSubtreeIfNeeded()
+            window.setContentSize(NSSize(width: width, height: content.fittingSize.height))
+        }
     }
 
     /// One look for every push button: rounded, regular size, the regular system font.

@@ -757,12 +757,13 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
         let sheet = SyncConfirmationController(plan: plan, config: cfg, sessions: commander?.ftp.sessionLookup ?? { _ in nil },
                                                shown: showFilter)
         sheet.onFinished = { [weak self] report in self?.handleSyncFinished(report) }
+        sheet.onClosed = { [weak self] in self?.confirmation = nil }
         confirmation = sheet
         window.beginSheet(sheet.window!)
     }
 
+    /// The run ended; its sheet stays open (each row marked) until Close.
     private func handleSyncFinished(_ report: SyncReport) {
-        confirmation = nil
         let summary = Self.formatSyncSummary(report)
         commander?.reloadPanels()
         lastSyncSummary = summary
@@ -926,14 +927,20 @@ public final class SyncTableView: NSTableView {
     }
 }
 
-/// The second stage: lists every pending operation and runs them only after "Start".
+/// The second stage: lists every pending operation and runs them only after "Start". It stays open
+/// when they are done, each row marked (✓ done, ✗ failed, ↷ skipped), until Close.
 final class SyncConfirmationController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
+    enum OpStatus: Equatable { case running, done, failed, skipped }
+
     private let plan: SyncPlan
     private let config: SyncConfiguration
     private let sessions: SyncSessionLookup
     /// The Show filter of the comparison: a direction starts ticked only if its rows are shown.
     private let shown: SyncShowFilter
+    /// The run ended (the sheet stays open to show what happened).
     var onFinished: ((SyncReport) -> Void)?
+    /// Close (or Cancel before the start) took the sheet away.
+    var onClosed: (() -> Void)?
     /// Tests run synchronously.
     var runSynchronously = false
 
@@ -943,12 +950,16 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
     let overwriteBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     let emptyDirsBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     let table = NSTableView()
-    private let progress = NSProgressIndicator()
-    private let progressLabel = NSTextField(labelWithString: "")
+    let progress = NSProgressIndicator()
+    /// "3 operations", then what is being done, then "Done – 3 operations".
+    let statusLabel = NSTextField(labelWithString: "")
     let startButton = NSButton(title: "Start", target: nil, action: nil)
-    private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
+    let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
     private var running = false
+    private(set) var finished = false
     private var cancelFlag: CancelFlag?
+    /// Per row of `plan.all`: what happened to it in this run.
+    private(set) var statuses: [Int: OpStatus] = [:]
 
     init(plan: SyncPlan, config: SyncConfiguration, sessions: @escaping SyncSessionLookup = { _ in nil },
          shown: SyncShowFilter = SyncShowFilter()) {
@@ -960,31 +971,66 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
                               styleMask: [.titled, .resizable], backing: .buffered, defer: true)
         window.title = AppWindows.title("Synchronize")
         AppWindows.style(window)
-        window.minSize = NSSize(width: 640, height: 420)
+        window.minSize = NSSize(width: 640, height: 320)
         window.maxSize = NSSize(width: 1200, height: 1200)
         super.init(window: window)
         window.contentView = build()
+        AppWindows.fitToContent(window)
+        // Only taller: the extra height goes to the list (see `build`); the width is what the content needs.
+        let width = window.frame.width
+        window.minSize = NSSize(width: width, height: window.minSize.height)
+        window.maxSize = NSSize(width: width, height: window.maxSize.height)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    private func configureConfirmationBoxes() {
-        let f = EntryFormatter.shared
-        func describe(_ ops: [SyncOperation]) -> String {
-            "\(ops.count) file\(ops.count == 1 ? "" : "s"), \(f.compact(SyncPlan.bytes(ops)))"
+    /// "1 file", "3 files".
+    static func files(_ n: Int) -> String { "\(n) file\(n == 1 ? "" : "s")" }
+
+    /// A trash symbol for text (red in Delete rows).
+    static func trashAttachment(color: NSColor) -> NSAttributedString {
+        guard let image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete") else { return NSAttributedString() }
+        let sized = image.withSymbolConfiguration(.init(pointSize: 11, weight: .regular)) ?? image
+        let colored = NSImage(size: sized.size, flipped: false) { rect in
+            sized.draw(in: rect)
+            color.set()
+            rect.fill(using: .sourceAtop)
+            return true
         }
-        leftToRightBox.title = "Left to right:  copy \(describe(plan.toRight))"
-        rightToLeftBox.title = "Right to left:  copy \(describe(plan.toLeft))"
+        let attachment = NSTextAttachment()
+        attachment.image = colored
+        attachment.bounds = NSRect(x: 0, y: -2, width: colored.size.width, height: colored.size.height)
+        return NSAttributedString(attachment: attachment)
+    }
+
+    /// Small capitals over a group: "LEFT", "OPTIONS".
+    static func caption(_ text: String) -> NSTextField {
+        let label = NSTextField(labelWithAttributedString: NSAttributedString(string: text.uppercased(), attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.secondaryLabelColor, .kern: 0.6,
+        ]))
+        return label
+    }
+
+    private func configureConfirmationBoxes() {
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        func plain(_ text: String, _ color: NSColor = .labelColor) -> NSAttributedString {
+            NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
+        }
+        leftToRightBox.attributedTitle = plain("→  Left to right: copy")
+        rightToLeftBox.attributedTitle = plain("←  Right to left: copy")
         let onServer = plan.deletions.filter { $0.destination.isRemoteLocation }.count
-        let trashNote = onServer == 0 ? "moved to the Trash"
-            : onServer == plan.deletions.count ? "PERMANENTLY deleted on the server"
-            : "on this Mac to the Trash, \(onServer) PERMANENTLY on the server"
-        deleteBox.title = "Delete:  \(plan.deletions.count) file\(plan.deletions.count == 1 ? "" : "s") (\(trashNote))"
+        let where_ = onServer == 0 ? "to Trash"
+            : onServer == plan.deletions.count ? "PERMANENTLY, on the server"
+            : "to Trash; \(onServer) PERMANENTLY on the server"
+        let delete = NSMutableAttributedString(attributedString: Self.trashAttachment(color: .systemRed))
+        delete.append(plain("  Delete", .systemRed))
+        delete.append(plain(" (\(where_))", .secondaryLabelColor))
+        deleteBox.attributedTitle = delete
         let replacing = plan.all.filter(\.overwrites).count
-        overwriteBox.title = "Overwrite existing files  (\(replacing) would be replaced)"
+        overwriteBox.title = "Overwrite existing (\(replacing))"
         let folders = plan.all.filter { $0.kind == .makeDirectory }.count
-        emptyDirsBox.title = "Create empty directories  (\(folders))"
+        emptyDirsBox.title = "Create empty folders (\(folders))"
         for (box, ops) in [(leftToRightBox, plan.toRight), (rightToLeftBox, plan.toLeft), (deleteBox, plan.deletions)] {
             // Ticked only when the comparison shows rows of that kind (e.g. only ← shown: only right to left).
             box.state = ops.contains { shown.shows($0.row) } ? .on : .off
@@ -996,18 +1042,80 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
         emptyDirsBox.isEnabled = folders > 0
     }
 
+    static let labelWidth: CGFloat = 230, countWidth: CGFloat = 64, sizeWidth: CGFloat = 76
+
+    /// A direction: its checkbox, then the file count and size right beside it.
+    private func directionRow(_ box: NSButton, _ ops: [SyncOperation], showsSize: Bool) -> NSStackView {
+        let count = NSTextField(labelWithString: Self.files(ops.count))
+        let size = NSTextField(labelWithString: showsSize ? EntryFormatter.shared.compact(SyncPlan.bytes(ops)) : "—")
+        for label in [count, size] {
+            label.alignment = .right
+            label.textColor = .secondaryLabelColor
+        }
+        box.widthAnchor.constraint(equalToConstant: Self.labelWidth).isActive = true
+        count.widthAnchor.constraint(equalToConstant: Self.countWidth).isActive = true
+        size.widthAnchor.constraint(equalToConstant: Self.sizeWidth).isActive = true
+        let row = NSStackView(views: [box, count, size])
+        row.spacing = 8
+        return row
+    }
+
+    /// LEFT / RIGHT captions over the two folders, ⇆ between them; long paths truncate in the middle.
+    private func header() -> NSStackView {
+        func side(_ name: String, _ url: URL) -> NSStackView {
+            let path = NSTextField(labelWithString: address(url))
+            path.font = .systemFont(ofSize: 15, weight: .semibold)
+            path.lineBreakMode = .byTruncatingMiddle
+            path.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            path.toolTip = address(url)
+            let stack = NSStackView(views: [Self.caption(name), path])
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            stack.spacing = 1
+            stack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            return stack
+        }
+        let arrows: NSView
+        if let image = NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: "and") {
+            let view = NSImageView(image: image.withSymbolConfiguration(.init(pointSize: 15, weight: .regular)) ?? image)
+            view.contentTintColor = .secondaryLabelColor
+            arrows = view
+        } else {
+            arrows = NSTextField(labelWithString: "⇆")
+        }
+        let left = side("Left", config.left), right = side("Right", config.right)
+        let row = NSStackView(views: [left, arrows, right, NSView()])
+        row.spacing = 14
+        row.alignment = .bottom
+        // Long paths share the width: neither side takes more than its half.
+        for s in [left, right] { s.widthAnchor.constraint(lessThanOrEqualTo: row.widthAnchor, multiplier: 0.46).isActive = true }
+        return row
+    }
+
+    private func optionsGroup() -> NSStackView {
+        let stack = NSStackView(views: [Self.caption("Options"), overwriteBox, emptyDirsBox])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        return stack
+    }
+
     private func build() -> NSView {
         configureConfirmationBoxes()
 
-        for (id, title, width) in [("op", "Operation", 90), ("src", "Source", 290), ("dst", "Destination", 290)] {
+        for (id, title, width) in [("st", "", 24), ("op", "Action", 180), ("file", "File", 380), ("size", "Size", 90)] {
             let c = NSTableColumn(identifier: .init(id))
             c.title = title
             c.width = CGFloat(width)
+            if id == "st" { c.minWidth = 24; c.maxWidth = 24 }
+            if id == "size" { c.headerCell.alignment = .right }
             table.addTableColumn(c)
         }
         table.dataSource = self
         table.delegate = self
         table.usesAlternatingRowBackgroundColors = true
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        table.rowHeight = 22
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
@@ -1016,8 +1124,11 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
         progress.isIndeterminate = false
         progress.minValue = 0
         progress.maxValue = Double(max(1, plan.all.count))
-        progress.isHidden = true
-        progressLabel.lineBreakMode = .byTruncatingMiddle
+        progress.isHidden = true   // from Start on
+        statusLabel.stringValue = "\(plan.all.count) operation\(plan.all.count == 1 ? "" : "s")"
+        statusLabel.textColor = .secondaryLabelColor
+        statusLabel.lineBreakMode = .byTruncatingMiddle
+        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         for (b, sel) in [(startButton, #selector(start)), (cancelButton, #selector(cancel))] {
             b.bezelStyle = .rounded
@@ -1027,37 +1138,60 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
         }
         startButton.keyEquivalent = "\r"
         cancelButton.keyEquivalent = "\u{1b}"
-        let buttons = NSStackView(views: [NSView(), cancelButton, startButton])
+        // The status text level with the buttons; the progress bar, from Start on, a row of its own
+        // right under the list, as wide as it.
+        let footer = NSStackView(views: [statusLabel, NSView(), cancelButton, startButton])
+        footer.alignment = .centerY
+        footer.spacing = AppWindows.Layout.controlSpacing
 
-        let title = NSTextField(labelWithString: "Left:  \(address(config.left))\nRight:  \(address(config.right))")
-        title.font = .boldSystemFont(ofSize: 12)
-        title.lineBreakMode = .byTruncatingMiddle
-        title.maximumNumberOfLines = 2
-        // Long paths truncate instead of widening the sheet.
-        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        title.toolTip = "Left: \(address(config.left))\nRight: \(address(config.right))"
-        let stack = NSStackView(views: [title, leftToRightBox, rightToLeftBox, deleteBox, overwriteBox, emptyDirsBox,
-                                        scroll, progress, progressLabel, buttons])
+        let directions = NSStackView(views: [directionRow(leftToRightBox, plan.toRight, showsSize: true),
+                                             directionRow(rightToLeftBox, plan.toLeft, showsSize: true),
+                                             directionRow(deleteBox, plan.deletions, showsSize: false)])
+        directions.orientation = .vertical
+        directions.alignment = .leading
+        directions.spacing = 10
+        let divider = NSBox()
+        divider.boxType = .separator
+        let options = optionsGroup()
+        let middle = NSStackView(views: [directions, NSView(), divider, options])
+        middle.alignment = .top
+        middle.spacing = 20
+        divider.heightAnchor.constraint(equalTo: middle.heightAnchor).isActive = true
+        divider.widthAnchor.constraint(equalToConstant: 1).isActive = true   // stays a vertical line
+
+        let title = header()
+        let m = AppWindows.Layout.margin
+        let stack = NSStackView(views: [title, middle, scroll, progress, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 6
-        stack.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 12, right: 14)
+        stack.distribution = .fill
+        stack.spacing = AppWindows.Layout.sectionSpacing + 4
+        stack.setCustomSpacing(AppWindows.Layout.sectionSpacing, after: scroll)
+        // A taller window makes only the list taller: everything else keeps its height.
+        for view in [title, middle, progress, footer] as [NSView] {
+            view.setContentHuggingPriority(.defaultHigh, for: .vertical)
+        }
+        stack.edgeInsets = NSEdgeInsets(top: m, left: m, bottom: m, right: m)
         stack.translatesAutoresizingMaskIntoConstraints = false
         let root = NSView()
         root.addSubview(stack)
-        NSLayoutConstraint.activate([
+        // The list as tall as its rows (a few at least, a dozen at most); the window grows from there.
+        let rowsHeight = CGFloat(min(12, max(3, plan.all.count))) * (table.rowHeight + table.intercellSpacing.height) + 28
+        let preferred = scroll.heightAnchor.constraint(equalToConstant: rowsHeight)
+        preferred.priority = .defaultLow - 10   // gives way when the window is made taller
+        var constraints = [
             stack.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             stack.topAnchor.constraint(equalTo: root.topAnchor),
             stack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            title.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
-            scroll.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
-            scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 180),
-            root.widthAnchor.constraint(equalToConstant: 760),
-            progress.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
-            progressLabel.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
-            buttons.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
-        ])
+            scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 90),
+            preferred,
+            root.widthAnchor.constraint(greaterThanOrEqualToConstant: 720),
+        ]
+        for view in [title, middle, scroll, progress, footer] as [NSView] {
+            constraints.append(view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -2 * m))
+        }
+        NSLayoutConstraint.activate(constraints)
         return root
     }
 
@@ -1072,7 +1206,7 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
     }
 
     @objc func start() {
-        guard !running else { return }
+        guard !running, !finished else { return }
         running = true
         let flag = CancelFlag()
         cancelFlag = flag
@@ -1082,24 +1216,58 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
         progress.isHidden = false
         let opts = options
         let step = makeProgressStep()
-        let finish: (SyncReport) -> Void = { [weak self] report in
-            guard let self = self, let window = self.window else { return }
-            window.sheetParent?.endSheet(window)
-            self.onFinished?(report)
-        }
-        runExecutor(opts: opts, flag: flag, step: step, finish: finish)
+        runExecutor(opts: opts, flag: flag, step: step) { [weak self] report in self?.finish(report) }
     }
 
+    /// Each operation as it starts: the one before it is done, this one runs.
     private func makeProgressStep() -> (SyncOperation) -> Void {
         var done = 0.0
+        var previous: Int?
         return { [weak self] op in
             let update = {
+                guard let self = self else { return }
+                if let p = previous { self.statuses[p] = .done }
+                let index = self.plan.all.firstIndex(of: op)
+                if let i = index { self.statuses[i] = .running }
+                previous = index
                 done += 1
-                self?.progress.doubleValue = done
-                self?.progressLabel.stringValue = (op.kind == .delete ? "Deleting " : "Copying ") + op.row.path
+                self.progress.doubleValue = done - 1
+                self.statusLabel.stringValue = (op.kind == .delete ? "Deleting " : "Copying ") + op.row.path
+                self.table.reloadData()
             }
             if Thread.isMainThread { update() } else { DispatchQueue.main.async(execute: update) }
         }
+    }
+
+    /// The run ended: every row marked, the sheet stays open with Close.
+    private func finish(_ report: SyncReport) {
+        running = false
+        finished = true
+        let failedPaths = Self.paths(in: report.errors), skippedPaths = Self.paths(in: report.skipped)
+        for (i, status) in statuses where status == .running || status == .done {
+            let path = plan.all[i].row.path
+            statuses[i] = failedPaths.contains(path) ? .failed : skippedPaths.contains(path) ? .skipped
+                : (status == .running && report.cancelled) ? .failed : .done
+        }
+        progress.doubleValue = progress.maxValue
+        let count = statuses.count
+        var text = (report.cancelled ? "Stopped – " : "Done – ") + "\(count) operation\(count == 1 ? "" : "s")"
+        if !report.skipped.isEmpty { text += ", \(report.skipped.count) skipped" }
+        if !report.errors.isEmpty { text += ", \(report.errors.count) failed" }
+        statusLabel.stringValue = text
+        statusLabel.textColor = report.errors.isEmpty ? .labelColor : .systemRed
+        let problems = report.skipped + report.errors
+        statusLabel.toolTip = problems.isEmpty ? nil : problems.prefix(30).joined(separator: "\n")
+        cancelButton.title = "Close"
+        cancelButton.keyEquivalent = "\r"
+        startButton.keyEquivalent = ""
+        table.reloadData()
+        onFinished?(report)
+    }
+
+    /// The files the report's "path: message" lines are about.
+    static func paths(in messages: [String]) -> Set<String> {
+        Set(messages.compactMap { $0.components(separatedBy: ": ").first })
     }
 
     private func runExecutor(
@@ -1117,21 +1285,19 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
         }
     }
 
-    @objc private func cancel() {
-        if running {
-            cancelFlag?.cancel()
-        } else if let window = window {
-            window.sheetParent?.endSheet(window)
-        }
+    /// Cancel before the start, Stop while running, Close when done.
+    @objc func cancel() {
+        if running { return cancelFlag?.cancel() ?? () }
+        if let window = window { window.sheetParent?.endSheet(window) }
+        onClosed?()
     }
 
-    /// "Left ▸ docs/readme.md" — the side and the path inside it (full path in the title above).
-    private func sidePath(_ url: URL) -> String {
-        for (name, root) in [("Left", config.left), ("Right", config.right)] where root.isRemoteLocation == url.isRemoteLocation && root.host == url.host {
-            let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
-            if url.path.hasPrefix(prefix) { return "\(name) ▸ \(url.path.dropFirst(prefix.count))" }
-        }
-        return address(url)
+    /// "Left" or "Right": the side a location belongs to.
+    private func side(of url: URL) -> String {
+        let right = config.right
+        let prefix = right.path.hasSuffix("/") ? right.path : right.path + "/"
+        let onRight = right.isRemoteLocation == url.isRemoteLocation && right.host == url.host && url.path.hasPrefix(prefix)
+        return onRight ? "Right" : "Left"
     }
 
     /// A local path, or "sftp://user@host/path" for a folder on a server.
@@ -1144,45 +1310,56 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
 
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         let op = plan.all[row]
-        let colID = column?.identifier.rawValue
-        if colID == "op", op.kind == .delete { return makeDeleteLabelView() }
-        let label = NSTextField(labelWithString: cellText(for: op, columnID: colID))
-        label.lineBreakMode = .byTruncatingHead
-        if op.kind == .delete { label.textColor = .systemRed }
+        let color: NSColor = op.kind == .delete ? .systemRed : .labelColor
+        let label = NSTextField(labelWithString: "")
+        switch column?.identifier.rawValue {
+        case "st":
+            let (mark, markColor) = Self.mark(statuses[row])
+            label.stringValue = mark
+            label.textColor = markColor
+            label.alignment = .center
+        case "op": label.attributedStringValue = actionText(for: op, color: color)
+        case "size":
+            label.stringValue = op.kind == .copy ? EntryFormatter.shared.compact(op.bytes) : "—"
+            label.alignment = .right
+            label.textColor = color
+        default:
+            label.stringValue = op.row.path
+            label.lineBreakMode = .byTruncatingHead
+            label.toolTip = address(op.destination)
+            label.textColor = color
+        }
         return AppWindows.centeredCell(label)
     }
 
-    private func cellText(for op: SyncOperation, columnID: String?) -> String {
-        switch columnID {
-        case "op": return Self.opLabel(for: op)
-        case "src": return op.source.map(sidePath) ?? "—"
-        default: return sidePath(op.destination)
+    /// ✓ done, ✗ failed, ↷ skipped, › running; nothing before the start.
+    static func mark(_ status: OpStatus?) -> (String, NSColor) {
+        switch status {
+        case .done?: return ("✓", .systemGreen)
+        case .failed?: return ("✗", .systemRed)
+        case .skipped?: return ("↷", .systemOrange)
+        case .running?: return ("›", .secondaryLabelColor)
+        case nil: return ("", .labelColor)
         }
     }
 
-    private static func opLabel(for op: SyncOperation) -> String {
-        if op.kind == .makeDirectory { return "Create dir" }
-        return op.overwrites ? "Overwrite" : "Copy"
-    }
-
-    private func makeDeleteLabelView() -> NSView {
-        let stack = NSStackView()
-        stack.orientation = .horizontal
-        stack.spacing = 4
-        stack.alignment = .centerY
-        if let img = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete")
-            ?? NSImage(systemSymbolName: "trash.fill", accessibilityDescription: "Delete") {
-            let conf = NSImage.SymbolConfiguration(pointSize: 10, weight: .bold)
-            let icon = NSImageView(image: img.withSymbolConfiguration(conf) ?? img)
-            icon.contentTintColor = .systemRed
-            icon.translatesAutoresizingMaskIntoConstraints = false
-            icon.widthAnchor.constraint(equalToConstant: 12).isActive = true
-            icon.heightAnchor.constraint(equalToConstant: 12).isActive = true
-            stack.addArrangedSubview(icon)
+    /// "→ Copy to Right", "← Overwrite on Left", "Create folder on Right", "🗑 Delete from Left".
+    private func actionText(for op: SyncOperation, color: NSColor) -> NSAttributedString {
+        let side = side(of: op.destination)
+        let text: String
+        switch op.kind {
+        case .delete: text = "Delete from \(side)"
+        case .makeDirectory: text = "Create folder on \(side)"
+        case .copy: text = op.overwrites ? "Overwrite on \(side)" : "Copy to \(side)"
         }
-        let lbl = NSTextField(labelWithString: "Delete")
-        lbl.textColor = .systemRed
-        stack.addArrangedSubview(lbl)
-        return stack
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: color]
+        let result = NSMutableAttributedString()
+        if op.kind == .delete {
+            result.append(Self.trashAttachment(color: color))
+        } else {
+            result.append(NSAttributedString(string: side == "Right" ? "→" : "←", attributes: attrs))
+        }
+        result.append(NSAttributedString(string: "  " + text, attributes: attrs))
+        return result
     }
 }

@@ -65,6 +65,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
                                            target: nil, action: nil)
     /// Long right-click: seconds until the context menu opens.
     let holdField = NSTextField()
+    let barDelayField = NSTextField()
     /// Refresh automatically: off, on create/delete/rename, or on every change.
     var autoRefreshRadios: [NSButton] = []
     /// Finder's "Open With → ClassicCommander": left or right panel.
@@ -340,6 +341,18 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         let holdRow = NSStackView(views: [NSTextField(labelWithString: "Hold the right mouse button"), holdField, holdStepper,
                                           NSTextField(labelWithString: "seconds for the context menu")])
         holdRow.spacing = 6
+        let delayFormatter = NumberFormatter()
+        delayFormatter.minimum = 0
+        delayFormatter.maximumFractionDigits = 0
+        delayFormatter.allowsFloats = false
+        barDelayField.formatter = delayFormatter
+        barDelayField.alignment = .right
+        barDelayField.widthAnchor.constraint(equalToConstant: 60).isActive = true
+        barDelayField.target = self
+        barDelayField.action = #selector(barDelayChanged)
+        let barDelayRow = NSStackView(views: [NSTextField(labelWithString: "Show the hold bar after"), barDelayField,
+                                              NSTextField(labelWithString: "ms (0: at once)")])
+        barDelayRow.spacing = 6
         finderPanelControl.target = self
         finderPanelControl.action = #selector(finderPanelChosen)
         let finderRow = NSStackView(views: [NSTextField(labelWithString: "Finder's Open With → ClassicCommander opens in:"), finderPanelControl])
@@ -380,7 +393,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         let editorHeading = NSTextField(labelWithString: "Text editor for Edit (4) and Edit new file (⇧4):")
         let editorRow = NSStackView(views: [NSTextField(labelWithString: "Editor:"), editorPopup])
         editorRow.spacing = 8
-        let stack = NSStackView(views: [title, heading, sizeCheckbox, moveDownCheckbox, selectionHeading, maskFoldersCheckbox, hideOthersCheckbox, renameExtensionCheckbox, holdRow,
+        let stack = NSStackView(views: [title, heading, sizeCheckbox, moveDownCheckbox, selectionHeading, maskFoldersCheckbox, hideOthersCheckbox, renameExtensionCheckbox, holdRow, barDelayRow,
                                         finderRow, refreshContainer, terminalHeading, terminalGrid, terminalHint, editorHeading, editorRow])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -610,6 +623,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         Self.selectRadio(quickSearchRadios, at: QuickSearchOptions.Activation.allCases.firstIndex(of: working.quickSearch.activation) ?? 0)
         holdField.doubleValue = working.operation.contextMenuHold
         holdStepper.doubleValue = working.operation.contextMenuHold
+        barDelayField.integerValue = working.operation.contextMenuBarDelay
         finderPanelControl.selectedSegment = FinderPanel.allCases.firstIndex(of: working.operation.finderOpensIn) ?? 0
         Self.selectRadio(autoRefreshRadios, at: AutoRefresh.allCases.firstIndex(of: working.operation.autoRefresh) ?? 1)
         reloadTerminalPopup()
@@ -644,6 +658,8 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         grid.column(at: 2).xPlacement = .trailing
         grid.column(at: 2).leadingPadding = 16
         for r in 0..<grid.numberOfRows { grid.row(at: r).yPlacement = .center }
+        // As wide as its labels and wells, at the start of the page: a wider window adds space after it.
+        grid.widthAnchor.constraint(equalToConstant: ceil(grid.fittingSize.width)).isActive = true
         return grid
     }
 
@@ -849,6 +865,13 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         holdField.doubleValue = value
         holdStepper.doubleValue = value
         working.operation.contextMenuHold = value
+    }
+
+    /// Milliseconds before the hold bar shows: any whole number from 0 (saved live).
+    @objc func barDelayChanged() {
+        let value = max(0, barDelayField.integerValue)
+        barDelayField.integerValue = value
+        working.operation.contextMenuBarDelay = value
     }
 
     // MARK: Export / import

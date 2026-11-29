@@ -178,11 +178,17 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         }
     }
 
+    /// Height of the tab strip plus the padding around a tab's content (10 above, 8 below).
+    static let tabChrome: CGFloat = 48
+
     private func buildContent() -> NSView {
         tabs.drawsBackground = false
         tabs.tabViewBorderType = .none
 
-        for (title, view) in [("General", buildGeneral()), ("Advanced", buildAdvanced())] {
+        let pages = [("General", buildGeneral()), ("Advanced", buildAdvanced())]
+        // As tall as the taller tab needs (its padding and the tab strip included), not more.
+        let tabsHeight = (pages.map { $0.1.fittingSize.height }.max() ?? 0) + Self.tabChrome
+        for (title, view) in pages {
             let item = NSTabViewItem(identifier: title)
             item.label = title
             let container = NSView()
@@ -208,6 +214,8 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         side.orientation = .vertical
         side.spacing = 6
         for b in [startButton, cancelButton] { b.widthAnchor.constraint(equalToConstant: 128).isActive = true }
+        // As wide as its buttons: a wider window widens the tabs, not this column.
+        side.widthAnchor.constraint(equalToConstant: 128).isActive = true
 
         // Results: one column of paths, the summary as the first line (as in Total Commander).
         let column = NSTableColumn(identifier: .init("path"))
@@ -249,7 +257,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
             tabs.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
             tabs.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
             tabs.trailingAnchor.constraint(equalTo: side.leadingAnchor, constant: -10),
-            tabs.heightAnchor.constraint(equalToConstant: 365),
+            tabs.heightAnchor.constraint(equalToConstant: tabsHeight),
             side.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
             side.topAnchor.constraint(equalTo: tabs.topAnchor, constant: 30),
 
@@ -323,15 +331,11 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
             [regexBox, selectedOnlyBox],
             [NSGridCell.emptyContentView, archivesBox],
             [NSGridCell.emptyContentView, depthRow],
-            [separator(), separator()],
+            [separator(), NSGridCell.emptyContentView],
             [findTextBox, findTextField],
             [NSGridCell.emptyContentView, options],
         ])
-        grid.rowSpacing = 8
-        grid.columnSpacing = 10
-        grid.column(at: 0).xPlacement = .leading
-        grid.column(at: 1).xPlacement = .fill
-        return grid
+        return Self.labelledForm(grid)
     }
 
     private func buildAdvanced() -> NSView {
@@ -347,19 +351,47 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         }
         let grid = NSGridView(views: [
             [dateBetweenBox, row([dateFromPicker, dateFromButton, label("   and   "), dateToPicker, dateToButton])],
-            [notOlderBox, row([notOlderField, notOlderStepper, NSView(), notOlderUnit])],
-            [olderBox, row([olderField, olderStepper, NSView(), olderUnit])],
-            [separator(), separator()],
+            [notOlderBox, row([notOlderField, notOlderStepper, notOlderUnit])],
+            [olderBox, row([olderField, olderStepper, olderUnit])],
+            [separator(), NSGridCell.emptyContentView],
             [sizeBox, row([sizeOperator, sizeField, sizeStepper, sizeUnit])],
-            [separator(), separator()],
+            [separator(), NSGridCell.emptyContentView],
             [attributesBox, attrGrid],
-            [separator(), separator()],
+            [separator(), NSGridCell.emptyContentView],
             [duplicatesBox, NSGridCell.emptyContentView],
             [NSGridCell.emptyContentView, row([sameNameBox, sameSizeBox, sameContentsBox])],
         ])
+        let form = Self.labelledForm(grid)
+        // Rows of small controls keep their size and stay at the start; only the separators span.
+        form.column(at: 1).xPlacement = .leading
+        return form
+    }
+
+    /// A two-column form: labels (or checkboxes) on the left keep their natural width, the
+    /// controls on the right get all the width the window gains, and a separator row
+    /// (a separator in the first cell) spans both columns.
+    static func labelledForm(_ grid: NSGridView) -> NSGridView {
         grid.rowSpacing = 8
         grid.columnSpacing = 10
         grid.column(at: 0).xPlacement = .leading
+        grid.column(at: 1).xPlacement = .fill
+        var labelWidth: CGFloat = 0
+        for r in 0..<grid.numberOfRows {
+            let row = grid.row(at: r)
+            let first = row.cell(at: 0).contentView
+            if let box = first as? NSBox, box.boxType == .separator {
+                row.mergeCells(in: NSRange(location: 0, length: 2))
+                row.cell(at: 0).xPlacement = .fill
+                continue
+            }
+            labelWidth = max(labelWidth, first?.fittingSize.width ?? 0)
+            // Willing to stretch, so `.fill` can hand them the width.
+            row.cell(at: 1).contentView?.setContentHuggingPriority(.init(100), for: .horizontal)
+        }
+        // A fixed label column: the grid gives every extra point to the controls' column,
+        // and the grid itself takes whatever width the window gives it.
+        grid.column(at: 0).width = ceil(labelWidth)
+        grid.setContentHuggingPriority(.init(1), for: .horizontal)
         return grid
     }
 

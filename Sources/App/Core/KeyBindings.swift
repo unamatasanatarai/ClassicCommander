@@ -44,7 +44,7 @@ public enum KeyCode {
     public static let keypadPlus: UInt16 = 69, keypadMinus: UInt16 = 78, equal: UInt16 = 24, minus: UInt16 = 27
     public static let left: UInt16 = 123, right: UInt16 = 124, down: UInt16 = 125, up: UInt16 = 126
     public static let home: UInt16 = 115, end: UInt16 = 119, pageUp: UInt16 = 116, pageDown: UInt16 = 121
-    public static let forwardDelete: UInt16 = 117
+    public static let forwardDelete: UInt16 = 117, slash: UInt16 = 44
     public static let one: UInt16 = 18, two: UInt16 = 19
     public static let three: UInt16 = 20, f3: UInt16 = 99
     public static let four: UInt16 = 21, f4: UInt16 = 118
@@ -226,7 +226,7 @@ public struct KeyBindings: Equatable, Codable {
         .rightLocationMenu: [KeyCombo(KeyCode.two, .option)],
         .goHome: [],
         .goDownloads: [],
-        .goRoot: [],
+        .goRoot: [KeyCombo(KeyCode.slash, .command)],   // ⌘/: "/" is the root
         .view: [KeyCombo(KeyCode.three), KeyCombo(KeyCode.f3)],
         .editFile: [KeyCombo(KeyCode.four), KeyCombo(KeyCode.f4)],
         .editNewFile: [KeyCombo(KeyCode.four, .shift), KeyCombo(KeyCode.f4, .shift)],

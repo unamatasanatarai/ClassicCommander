@@ -84,6 +84,25 @@ public enum CommanderTests {
             try expect(SettingsStore(defaults: defaults).theme.headerBackground == RGBColor(hex: "#0000A8"), "a header chosen later is respected")
         }
 
+        testRunner("Saved themes on a preset's old window colour get the dialogs' bright surface, once; picked colours stay") {
+            let bright = RGBColor(hex: Theme.dialogSurface)!
+            try expect(Theme.classicBlue.chrome == bright && Theme.totalCommander.chrome == bright
+                       && RGBColor(AppWindows.Palette.surface) == bright || AppWindows.Palette.isDark, "presets match the dialogs")
+            for (old, expected) in [("#D4D0C8", Theme.dialogSurface), ("#E4E4EA", Theme.dialogSurface), ("#336699", "#336699")] {
+                let suite = "ChromeMigration-\(UUID().uuidString)"
+                let defaults = UserDefaults(suiteName: suite)!
+                defer { defaults.removePersistentDomain(forName: suite) }
+                var theme = Theme.classicBlue
+                theme.chrome = RGBColor(hex: old)!
+                defaults.set(try JSONEncoder().encode(theme), forKey: "colorTheme")
+                try expect(SettingsStore(defaults: defaults).theme.chrome == RGBColor(hex: expected)!, "\(old) → \(expected)")
+                var back = SettingsStore(defaults: defaults).settings
+                back.theme.chrome = RGBColor(hex: old)!
+                SettingsStore(defaults: defaults).save(back)
+                try expect(SettingsStore(defaults: defaults).theme.chrome == RGBColor(hex: old)!, "\(old) chosen again later is respected")
+            }
+        }
+
         testRunner("Sort order is remembered per panel between launches") {
             let suite = "CommanderTests-\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: suite)!
@@ -207,6 +226,7 @@ public enum CommanderTests {
             try expect(TerminalLauncher.preset(forBundleID: "org.alacritty")?.arguments.contains("{dir}") == true, "Alacritty preset")
             try expect(KeyBindings.standard.action(for: KeyCombo(17, [.control, .shift])) == .openTerminal, "⌃⇧T")
             try expect(KeyBindings.standard.action(for: KeyCombo(31, [.control, .shift])) == .openInFinder, "⌃⇧O")
+            try expect(KeyBindings.standard.action(for: KeyCombo(KeyCode.slash, .command)) == .goRoot, "⌘/ goes to the root")
             let old = try JSONDecoder().decode(OperationOptions.self, from: Data(#"{"maxTransfers":2}"#.utf8))
             try expect(old.terminalApp == TerminalLauncher.defaultApp && old.terminalArguments.isEmpty && old.maxTransfers == 2, "old settings")
 

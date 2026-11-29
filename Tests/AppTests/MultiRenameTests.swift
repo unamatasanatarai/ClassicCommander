@@ -137,6 +137,57 @@ enum MultiRenameTests {
             try expect(back.done.isEmpty && back.errors.count == 1 && FileManager.default.fileExists(atPath: lone.path), "put back")
         }
 
+        testRunner("Multi-Rename window: a file that can't be renamed — red row with the reason, \"✕ 1 failed\" in the footer") {
+            let dir = try CoverageTests.tempDir("MultiRenameFail")
+            let locked = dir.appendingPathComponent("locked")
+            try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: locked.appendingPathComponent("a.txt"))
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked.path)
+            defer {
+                try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
+                try? FileManager.default.removeItem(at: dir)
+            }
+            let (view, _, window) = SelectTests.commander(locked, locked)
+            defer { window.close() }
+            let suite = "MultiRenameFail-\(UUID().uuidString)"
+            defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+            let tool = MultiRenameWindowController(commander: view, defaults: UserDefaults(suiteName: suite)!)
+            tool.present(for: view.leftView)
+            try expect(tool.failedBadge.isHidden, "no badge before a run")
+            tool.nameField.stringValue = "[N]_x"
+            tool.changed()
+            tool.startPressed()
+            try expect(!tool.failedBadge.isHidden && tool.failedBadge.stringValue == "✕  1 failed"
+                       && tool.failedBadge.toolTip?.contains("a.txt") == true, "badge: \(tool.failedBadge.stringValue)")
+            try expect(tool.statusLabel.stringValue == "0 of 1 renamed", "summary: \(tool.statusLabel.stringValue)")
+            try expect(tool.failure(at: 0) == "no permission to change this file", "reason: \(tool.failure(at: 0) ?? "-")")
+            try expect(tool.tableView(tool.table, heightOfRow: 0) > tool.table.rowHeight, "a taller row")
+            try expect((tool.tableView(tool.table, rowViewForRow: 0) as? FailedTintRowView)?.failed == true, "tinted row")
+            let newColumn = tool.table.tableColumns.first { $0.identifier.rawValue == "new" }
+            guard let failedCell = tool.tableView(tool.table, viewFor: newColumn, row: 0) else {
+                throw CommanderTests.TestFailure(description: "no cell for the failed row: \(tool.rows.count) rows, \(tool.statusLabel.stringValue)")
+            }
+            let texts = CommanderTests.allViews(NSTextField.self, in: failedCell).map(\.stringValue)
+            try expect(texts == ["a_x.txt", "Not renamed: no permission to change this file."], "cell: \(texts)")
+            let tinted = FailedTintRowView(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
+            tinted.failed = true
+            if let rep = tinted.bitmapImageRepForCachingDisplay(in: tinted.bounds) {   // draws the tint
+                tinted.cacheDisplay(in: tinted.bounds, to: rep)
+            }
+            // Editing the masks clears the failures.
+            tool.changed()
+            try expect(tool.failedBadge.isHidden && tool.failure(at: 0) == nil
+                       && tool.tableView(tool.table, heightOfRow: 0) == tool.table.rowHeight, "cleared")
+            tool.close()
+            // Short reasons for the other usual errors.
+            for (code, reason) in [(NSFileWriteFileExistsError, "a file with that name exists"), (NSFileNoSuchFileError, "the file is no longer there"),
+                                   (NSFileWriteVolumeReadOnlyError, "the disk is read-only"), (NSFileWriteInvalidFileNameError, "the name is not allowed here")] {
+                try expect(MultiRename.shortReason(NSError(domain: NSCocoaErrorDomain, code: code)) == reason, reason)
+            }
+            try expect(MultiRename.shortReason(NSError(domain: "x", code: 1, userInfo: [NSLocalizedDescriptionKey: "odd"])) == "odd"
+                       && !MultiRename.shortReason(NSError(domain: NSCocoaErrorDomain, code: 1)).isEmpty, "others: the system's text")
+        }
+
         testRunner("Multi-Rename window: selection or whole list, live preview, buttons, Start!, Undo, sorting, history") {
             let dir = try CoverageTests.tempDir("MultiRenameUI")
             defer { try? FileManager.default.removeItem(at: dir) }

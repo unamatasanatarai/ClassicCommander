@@ -247,17 +247,35 @@ public enum MultiRename {
     /// Renames every changed row: first to temporary names, then to the new ones, so swapping
     /// names (a→b, b→a) works. A failure in the first step puts everything back. Returns what was
     /// renamed (for Undo) and the problems.
-    public static func apply(_ rows: [Row], rename: (URL, URL) throws -> Void) -> (done: [Move], errors: [String]) {
+    /// What a run did: the renames made, a line per failure, and per failed file (by its old
+    /// path) a short reason that fits on its row ("no permission to change this file").
+    public typealias Outcome = (done: [Move], errors: [String], failed: [String: String])
+
+    /// A short, plain reason for a failed rename.
+    public static func shortReason(_ error: Error) -> String {
+        let ns = error as NSError
+        guard ns.domain == NSCocoaErrorDomain else { return ns.localizedDescription }
+        switch ns.code {
+        case NSFileWriteNoPermissionError, NSFileReadNoPermissionError: return "no permission to change this file"
+        case NSFileWriteFileExistsError: return "a file with that name exists"
+        case NSFileNoSuchFileError, NSFileReadNoSuchFileError: return "the file is no longer there"
+        case NSFileWriteVolumeReadOnlyError: return "the disk is read-only"
+        case NSFileWriteInvalidFileNameError: return "the name is not allowed here"
+        default: return ns.localizedDescription
+        }
+    }
+
+    public static func apply(_ rows: [Row], rename: (URL, URL) throws -> Void) -> Outcome {
         let moves = rows.filter(\.changes).map { ($0.entry.url, $0.entry.url.deletingLastPathComponent().appendingPathComponent($0.newName)) }
         return run(moves, rename: rename)
     }
 
     /// Undo: the renames of `done`, reversed.
-    public static func undo(_ done: [Move], rename: (URL, URL) throws -> Void) -> (done: [Move], errors: [String]) {
+    public static func undo(_ done: [Move], rename: (URL, URL) throws -> Void) -> Outcome {
         run(done.map { ($0.to, $0.from) }, rename: rename)
     }
 
-    static func run(_ moves: [Move], rename: (URL, URL) throws -> Void) -> (done: [Move], errors: [String]) {
+    static func run(_ moves: [Move], rename: (URL, URL) throws -> Void) -> Outcome {
         var temps: [(URL, URL, URL)] = []
         for (from, to) in moves {
             let temp = from.deletingLastPathComponent().appendingPathComponent(".cc-rename-\(UUID().uuidString)")
@@ -267,20 +285,21 @@ public enum MultiRename {
             } catch {
                 // Put back what was moved aside, and stop.
                 for (original, t, _) in temps.reversed() { try? rename(t, original) }
-                return ([], ["\(from.lastPathComponent): \(error.localizedDescription)"])
+                return ([], ["\(from.lastPathComponent): \(error.localizedDescription)"], [from.path: shortReason(error)])
             }
         }
         return finishMoves(temps, rename: rename)
     }
 
-    private static func finishMoves(_ temps: [(URL, URL, URL)], rename: (URL, URL) throws -> Void) -> (done: [Move], errors: [String]) {
-        var done: [Move] = [], errors: [String] = [], failed: [(URL, URL)] = []
+    private static func finishMoves(_ temps: [(URL, URL, URL)], rename: (URL, URL) throws -> Void) -> Outcome {
+        var done: [Move] = [], errors: [String] = [], failed: [(URL, URL)] = [], reasons: [String: String] = [:]
         for (original, temp, to) in temps {
             do {
                 try rename(temp, to)
                 done.append((original, to))
             } catch {
                 failed.append((original, temp))
+                reasons[original.path] = shortReason(error)
                 errors.append("\(original.lastPathComponent) → \(to.lastPathComponent): \(error.localizedDescription)")
             }
         }
@@ -288,9 +307,10 @@ public enum MultiRename {
         // the old name: then the file keeps its temporary name, which is reported).
         for (original, temp) in failed {
             do { try rename(temp, original) } catch {
+                reasons[original.path] = "now named “\(temp.lastPathComponent)”: the old name is taken"
                 errors.append("\(original.lastPathComponent) is now named “\(temp.lastPathComponent)” (its old name is taken)")
             }
         }
-        return (done, errors)
+        return (done, errors, reasons)
     }
 }

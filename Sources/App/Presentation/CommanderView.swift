@@ -48,6 +48,7 @@ public final class CommanderView: NSView {
             view.theme = settings.theme
             view.display = settings.display
             view.contextMenuHold = settings.operation.contextMenuHold
+            view.contextMenuBarDelay = Double(settings.operation.contextMenuBarDelay) / 1000
         }
         if settings.operation.autoRefresh != oldValue.operation.autoRefresh { watch(.left); watch(.right) }
     }

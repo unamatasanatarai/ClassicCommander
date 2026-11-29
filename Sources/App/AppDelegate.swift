@@ -568,8 +568,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         win.isReleasedWhenClosed = false
         win.minSize = NSSize(width: 640, height: 320)
         AppWindows.apply(settings.theme)
-        AppWindows.style(win)
         AppWindows.mainWindow = win
+        AppWindows.style(win)
         win.center()
         if !windowAutosaveName.isEmpty { win.setFrameAutosaveName(windowAutosaveName) }
 

@@ -32,14 +32,14 @@ enum Modal {
     /// left-aligned 48×48 icon + 17pt title/13pt subtitle header, optional detail panel or
     /// error list or input field, and right-aligned buttons (36pt tall, primary/danger accented).
     static func dialogWindow(for alert: NSAlert, onButton: @escaping (NSApplication.ModalResponse) -> Void) -> NSWindow {
-        let (surfaceColor, panelColor) = dialogSurfaceColors()
+        let (surfaceColor, panelColor) = (AppWindows.Palette.surface, AppWindows.Palette.panel)
         let parsed = parseAlertBody(alert.informativeText)
         let winWidth = dialogWindowWidth(hasDetails: !parsed.kvPairs.isEmpty || !parsed.bullets.isEmpty,
                                          accessoryView: alert.accessoryView)
         let win = makeBaseDialogWindow(title: alert.messageText, width: winWidth, surfaceColor: surfaceColor)
 
         let headerRow = makeDialogHeader(alert: alert, subtitle: parsed.subtitle)
-        let margin: CGFloat = 20
+        let margin = AppWindows.Layout.margin
         let (bodyViews, firstInput) = makeDialogBodyViews(
             headerRow: headerRow, kvPairs: parsed.kvPairs, bullets: parsed.bullets,
             remaining: parsed.remaining, accessoryView: alert.accessoryView,
@@ -55,6 +55,7 @@ enum Modal {
             headerRow: headerRow, buttonRow: buttonRow, accessoryView: alert.accessoryView
         )
         configureDialogFocus(firstInput: firstInput, buttons: visualButtons, in: win)
+        AppWindows.fitToContent(win)
         return win
     }
 
@@ -89,14 +90,6 @@ enum Modal {
         return stack
     }
 
-    private static func dialogSurfaceColors() -> (surface: NSColor, panel: NSColor) {
-        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        return isDark
-            ? (NSColor(srgbRed: 36 / 255, green: 36 / 255, blue: 38 / 255, alpha: 1),
-               NSColor(srgbRed: 48 / 255, green: 48 / 255, blue: 52 / 255, alpha: 1))
-            : (NSColor(srgbRed: 244 / 255, green: 244 / 255, blue: 244 / 255, alpha: 1),
-               NSColor(srgbRed: 233 / 255, green: 233 / 255, blue: 233 / 255, alpha: 1))
-    }
 
     private static func makeDialogRootView(
         stack: NSStackView, handler: AlertButtonHandler, winWidth: CGFloat, margin: CGFloat,

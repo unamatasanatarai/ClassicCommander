@@ -168,6 +168,13 @@ public struct Theme: Equatable {
                      accent: colors[.accent].flatMap(RGBColor.init(hex:)) ?? RGBColor(hex: "#0A63E0")!)
     }
 
+    /// The bright surface every dialog uses (AppWindows.Palette.surface); the presets frame the
+    /// panels with it too, so the main window and the dialogs look alike.
+    public static let dialogSurface = "#F4F4F4"
+
+    /// Window colours the presets used before `dialogSurface`; saved themes still on one are moved to it.
+    public static let formerChromes = ["#D4D0C8", "#E4E4EA"]
+
     /// Total Commander's default look: white panels, grey chrome, light cursor bar with navy text.
     public static let totalCommander = make([
         .text: "#000000", .directoryText: "#000000",
@@ -177,7 +184,7 @@ public struct Theme: Equatable {
         .inactivePathBackground: "#FFFFFF", .inactivePathText: "#A8A8A8",
         .activeTabBackground: "#FFFFFF", .activeTabText: "#000000",
         .headerBackground: "#EEF0F3", .headerText: "#000000",
-        .chrome: "#E4E4EA", .chromeText: "#000000", .lines: "#AAABBC",
+        .chrome: Theme.dialogSurface, .chromeText: "#000000", .lines: "#AAABBC",
         .markText: "#FF0000", .markOnCursorText: "#FF0000",
     ])
 
@@ -192,7 +199,7 @@ public struct Theme: Equatable {
         .activeTabBackground: "#FFFFFF", .activeTabText: "#000000",
         // Total Commander keeps the Windows header control: light grey, black text, whatever the panel colours.
         .headerBackground: "#F4F4F4", .headerText: "#000000",
-        .chrome: "#D4D0C8", .chromeText: "#000000", .lines: "#55FFFF",
+        .chrome: Theme.dialogSurface, .chromeText: "#000000", .lines: "#55FFFF",
         .markText: "#FFFF55",
     ])
 

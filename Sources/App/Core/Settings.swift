@@ -107,6 +107,9 @@ public struct OperationOptions: Equatable, Codable {
     public var selectionHidesOthers: Bool
     /// Holding the right mouse button this long (seconds) opens the context menu.
     public var contextMenuHold: Double
+    /// The hold bar stays hidden this many milliseconds (0: it shows at once), so a normal
+    /// right-click never flashes it.
+    public var contextMenuBarDelay: Int = 100
 
     /// Finder's "Open With → ClassicCommander" opens here.
     public var finderOpensIn: FinderPanel = .left
@@ -156,6 +159,7 @@ public struct OperationOptions: Equatable, Codable {
         selectionHidesOthers = opt(.selectionHidesOthers, false)
         let hold = opt(.contextMenuHold, 1.0)
         contextMenuHold = min(Self.contextMenuHoldRange.upperBound, max(Self.contextMenuHoldRange.lowerBound, hold))
+        contextMenuBarDelay = max(0, opt(.contextMenuBarDelay, 100))
         finderOpensIn = opt(.finderOpensIn, .left)
         maskSelectsFolders = opt(.maskSelectsFolders, true)
         renameSelectsExtension = opt(.renameSelectsExtension, false)
@@ -316,6 +320,7 @@ public final class SettingsStore {
         static let quickLocations = "quickLocations"
         static let headerMigration = "migrations.totalCommanderHeader"
         static let holdMigration = "migrations.contextMenuHold1s"
+        static let chromeMigration = "migrations.brightChrome"
         static func sortOrder(_ side: CommanderModel.Side) -> String { side == .left ? "sortOrder.left" : "sortOrder.right" }
         static func lastFolder(_ side: CommanderModel.Side) -> String { side == .left ? "lastFolder.left" : "lastFolder.right" }
     }
@@ -329,13 +334,24 @@ public final class SettingsStore {
 
     private static func migrateTheme(_ initial: Theme, defaults: UserDefaults) -> Theme {
         var theme = initial
-        guard !defaults.bool(forKey: Key.headerMigration) else { return theme }
-        defaults.set(true, forKey: Key.headerMigration)
-        if theme.headerBackground == RGBColor(hex: "#0000A8") {
-            theme.headerBackground = Theme.classicBlue.headerBackground
-            theme.headerText = Theme.classicBlue.headerText
-            if let data = try? JSONEncoder().encode(theme) { defaults.set(data, forKey: Key.theme) }
+        var changed = false
+        if !defaults.bool(forKey: Key.headerMigration) {
+            defaults.set(true, forKey: Key.headerMigration)
+            if theme.headerBackground == RGBColor(hex: "#0000A8") {
+                theme.headerBackground = Theme.classicBlue.headerBackground
+                theme.headerText = Theme.classicBlue.headerText
+                changed = true
+            }
         }
+        // The presets' old grey/beige window colour becomes the dialogs' bright surface; a colour picked by hand stays.
+        if !defaults.bool(forKey: Key.chromeMigration) {
+            defaults.set(true, forKey: Key.chromeMigration)
+            if Theme.formerChromes.compactMap(RGBColor.init(hex:)).contains(theme.chrome) {
+                theme.chrome = RGBColor(hex: Theme.dialogSurface)!
+                changed = true
+            }
+        }
+        if changed, let data = try? JSONEncoder().encode(theme) { defaults.set(data, forKey: Key.theme) }
         return theme
     }
 

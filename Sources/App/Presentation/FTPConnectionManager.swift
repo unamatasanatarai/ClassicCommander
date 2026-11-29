@@ -116,7 +116,7 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
-        stack.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 12, right: 14)
+        stack.edgeInsets = NSEdgeInsets(top: AppWindows.Layout.margin, left: AppWindows.Layout.margin, bottom: AppWindows.Layout.margin, right: AppWindows.Layout.margin)
         stack.translatesAutoresizingMaskIntoConstraints = false
         let root = NSView()
         root.addSubview(stack)
@@ -125,8 +125,8 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
             stack.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             stack.topAnchor.constraint(equalTo: root.topAnchor),
             stack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            main.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
-            bottom.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28),
+            main.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -2 * AppWindows.Layout.margin),
+            bottom.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -2 * AppWindows.Layout.margin),
             scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 160),
             scroll.heightAnchor.constraint(greaterThanOrEqualTo: side.heightAnchor),
         ])

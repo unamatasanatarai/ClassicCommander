@@ -177,8 +177,18 @@ enum SelectTests {
             panel.rightMouseDown(with: CoverageTests.mouse(.rightMouseDown, at: point, in: panel))
             try expect(panel.holdRow == row && panel.model.marked.isEmpty, "held row, not marked yet on down")
             panel.contextMenuHold = 3
-            panel.holdTick(now: Date().addingTimeInterval(1.5))
+            panel.holdTick(now: Date().addingTimeInterval(0.05))
+            try expect(panel.holdProgress == 0, "no bar in the first 100 ms: \(panel.holdProgress)")
+            panel.holdTick(now: Date().addingTimeInterval(1.55))
             try expect(panel.holdProgress > 0.4 && panel.holdProgress < 0.6 && menu == nil, "half full: \(panel.holdProgress)")
+            panel.contextMenuBarDelay = 0
+            panel.holdTick(now: Date().addingTimeInterval(0.05))
+            try expect(panel.holdProgress > 0, "delay 0: the bar shows at once")
+            panel.contextMenuBarDelay = 5   // longer than the hold: no bar, the menu still comes at the hold time
+            panel.holdTick(now: Date().addingTimeInterval(2.9))
+            try expect(panel.holdProgress == 0 && menu == nil, "no bar before the hold time")
+            panel.contextMenuBarDelay = 0.1
+            panel.holdTick(now: Date().addingTimeInterval(1.55))
             panel.display()
             panel.rightMouseUp(with: CoverageTests.mouse(.rightMouseUp, at: point, in: panel))
             try expect(panel.holdRow == nil && menu == nil && panel.model.marked == ["file.txt"], "released early: marked on release, no menu")

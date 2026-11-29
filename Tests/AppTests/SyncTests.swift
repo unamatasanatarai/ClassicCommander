@@ -61,6 +61,34 @@ public enum SyncTests {
             try expect(sheet.rightToLeftBox.state == .on, "← shown: ticked")
             let all = SyncConfirmationController(plan: plan, config: cfg)
             try expect(all.leftToRightBox.state == .on && all.rightToLeftBox.state == .on, "everything shown: both ticked")
+            // Layout: one-line header, direction rows with count and size, options, Action / File / Size, footer.
+            let labels = CommanderTests.allViews(NSTextField.self, in: all.window!.contentView!).map(\.stringValue)
+            try expect(labels.contains("LEFT") && labels.contains("/tmp/x") && labels.contains("RIGHT") && labels.contains("/tmp/y")
+                       && labels.contains("OPTIONS"), "header: \(labels)")
+            try expect(labels.filter { $0 == "1 file" }.count == 2 && labels.contains("0 files") && labels.contains("2 operations"), "counts: \(labels)")
+            try expect(all.leftToRightBox.title.contains("Left to right: copy") && all.deleteBox.title.contains("Delete")
+                       && all.overwriteBox.title == "Overwrite existing (0)" && all.emptyDirsBox.title == "Create empty folders (0)", "boxes")
+            try expect(all.table.tableColumns.map(\.title) == ["", "Action", "File", "Size"], "columns")
+            func cell(_ column: Int, _ row: Int) -> String {
+                let view = all.tableView(all.table, viewFor: all.table.tableColumns[column], row: row)
+                return view.flatMap { CommanderTests.allViews(NSTextField.self, in: $0).first?.stringValue } ?? ""
+            }
+            try expect(cell(1, 0).hasSuffix("Copy to Right") && cell(1, 1).hasSuffix("Copy to Left") && cell(2, 0) == "a"
+                       && cell(3, 1) == EntryFormatter.shared.compact(1) && cell(0, 0).isEmpty,
+                       "rows: \(cell(1, 0)) \(cell(1, 1)) \(cell(2, 0)) \(cell(3, 1))")
+            // Marks after a run: ✓ done, ✗ failed, ↷ skipped, › running.
+            try expect(SyncConfirmationController.mark(.done).0 == "✓" && SyncConfirmationController.mark(.failed).0 == "✗"
+                       && SyncConfirmationController.mark(.skipped).0 == "↷" && SyncConfirmationController.mark(.running).0 == "›"
+                       && SyncConfirmationController.mark(nil).0.isEmpty, "marks")
+            // Deleting, overwriting, a new folder.
+            let del = SyncRow(path: "c", left: info("c"), right: nil, state: .leftOnly, action: .deleteLeft, recommended: .copyToRight)
+            let delPlan = SyncPlan(rows: [del], config: cfg)
+            let delSheet = SyncConfirmationController(plan: delPlan, config: cfg)
+            let delCell = delSheet.tableView(delSheet.table, viewFor: delSheet.table.tableColumns[1], row: 0)
+            let delText = delCell.flatMap { CommanderTests.allViews(NSTextField.self, in: $0).first?.stringValue } ?? ""
+            let delSize = delSheet.tableView(delSheet.table, viewFor: delSheet.table.tableColumns[3], row: 0)
+            try expect(delText.hasSuffix("Delete from Left"), "delete row: \(delText)")
+            try expect((delSize.flatMap { CommanderTests.allViews(NSTextField.self, in: $0).first?.stringValue }) == "—", "no size for deletes")
         }
 
         testRunner("Compare: states and recommended directions; read-only") {

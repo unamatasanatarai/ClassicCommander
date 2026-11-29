@@ -45,6 +45,9 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
     private let okButton = NSButton(title: "OK", target: nil, action: nil)
     private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
     private let tabs = NSTabView()
+    private var tabsHeight: NSLayoutConstraint?
+    /// The tab strip plus the padding around a tab's content.
+    static let tabChrome: CGFloat = 54
 
     init(profile: FTPProfile, password: String?, folders: [String], isNew: Bool) {
         self.profile = profile
@@ -188,6 +191,10 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
         cancelButton.keyEquivalent = "\u{1b}"
         testResult.preferredMaxLayoutWidth = 560
         testResult.textColor = .secondaryLabelColor
+        testResult.isHidden = true   // shown with a message, right under the tabs
+        let height = tabs.heightAnchor.constraint(equalToConstant: 430)
+        height.isActive = true
+        tabsHeight = height
         let m = AppWindows.Layout.margin
         let buttons = NSStackView(views: [testButton, NSView(), cancelButton, okButton])
         buttons.spacing = AppWindows.Layout.controlSpacing
@@ -206,7 +213,6 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
             stack.topAnchor.constraint(equalTo: root.topAnchor),
             stack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             tabs.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -m * 2),
-            tabs.heightAnchor.constraint(equalToConstant: 430),
             buttons.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -m * 2),
             testResult.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -m * 2),
         ])
@@ -278,6 +284,22 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
         updateSecurityWarning()
         updatePin()
         updateTabOrder()
+        fitTabs()
+    }
+
+    /// The tabs as tall as the taller one needs with the rows this protocol shows; the window fits.
+    private func fitTabs() {
+        let content = max(general.fittingSize.height, advanced.fittingSize.height)
+        tabsHeight?.constant = content + Self.tabChrome
+        if let window = window { AppWindows.fitToContent(window) }
+    }
+
+    /// A message under the tabs (a problem, the test result); none: no line.
+    private func setResult(_ text: String, _ color: NSColor) {
+        testResult.stringValue = text
+        testResult.textColor = color
+        testResult.isHidden = text.isEmpty
+        if let window = window { AppWindows.fitToContent(window) }
     }
 
     private func updatePasswordFieldLabels(isKey: Bool) {
@@ -410,13 +432,8 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
     /// Logs in with the values as entered, without saving them.
     @objc func testConnection() {
         let (p, password) = read()
-        if let problem = p.problems.first {
-            testResult.stringValue = problem
-            testResult.textColor = .systemRed
-            return
-        }
-        testResult.stringValue = "Testing \(p.hostAndPort)…"
-        testResult.textColor = .secondaryLabelColor
+        if let problem = p.problems.first { return setResult(problem, .systemRed) }
+        setResult("Testing \(p.hostAndPort)…", .secondaryLabelColor)
         DispatchQueue.global(qos: .userInitiated).async {
             let client = RemoteClients.make(p, secret: password)
             let result = Result { try client.connect(cancel: nil) }
@@ -430,21 +447,18 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
     private func showTestResult(_ result: Result<[RemoteEntry], Error>, profile p: FTPProfile, startPath: String) {
         switch result {
         case .success(let entries):
-            testResult.stringValue = "Connected (\(p.securityLabel)). \(entries.count) entries in \(startPath)."
-            testResult.textColor = .systemGreen
+            setResult("Connected (\(p.securityLabel)). \(entries.count) entries in \(startPath).", .systemGreen)
         case .failure(let e):
             let message = (e as? FTPError)?.message ?? e.localizedDescription
-            testResult.stringValue = (e as? FTPError) == .hostKeyUnknown
-                ? message + " Use Connect to see its fingerprint and trust it." : message
-            testResult.textColor = .systemRed
+            setResult((e as? FTPError) == .hostKeyUnknown
+                ? message + " Use Connect to see its fingerprint and trust it." : message, .systemRed)
         }
     }
 
     @objc private func okPressed() {
         let (p, password) = read()
         if let problem = p.problems.first {
-            testResult.stringValue = problem
-            testResult.textColor = .systemRed
+            setResult(problem, .systemRed)
             return NSSound.beep()
         }
         profile = p

@@ -701,6 +701,8 @@ public final class PanelView: NSView {
 
     /// Seconds the button is held on a row before its context menu is ready (Options → Operation).
     public var contextMenuHold: Double = 1
+    /// The hold bar stays hidden this long (seconds), so a normal right-click never flashes it.
+    public var contextMenuBarDelay: TimeInterval = 0.1
     /// Opens the context menu for the marked entries (or the row), at a point of this view.
     public var onContextMenu: ((NSPoint) -> Void)?
     /// The row being held and how full its bar is (0…1); nil when nothing is held.
@@ -723,11 +725,16 @@ public final class PanelView: NSView {
         holdTimer = timer
     }
 
-    /// Fills the bar; when full (ended), the menu shows immediately (not after release).
+    /// Fills the bar (from `contextMenuBarDelay` until the hold time is up); when full, the menu
+    /// shows immediately (not after release). A delay as long as the hold: no bar, just the menu.
     func holdTick(now: Date) {
         guard holdRow != nil, !holdReady else { return }
-        holdProgress = CGFloat(min(1, now.timeIntervalSince(holdStart) / max(0.05, contextMenuHold)))
-        needsDisplay = true
+        let held = now.timeIntervalSince(holdStart)
+        let hold = max(0.05, contextMenuHold)
+        let delay = max(0, contextMenuBarDelay)
+        let progress = held >= hold ? 1 : delay >= hold ? 0 : CGFloat(max(0, held - delay) / (hold - delay))
+        if progress != holdProgress { needsDisplay = true }
+        holdProgress = progress
         guard holdProgress >= 1 else { return }
         holdReady = true
         pendingRightSelectionRow = nil

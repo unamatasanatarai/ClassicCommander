@@ -37,6 +37,7 @@ final class TransferDialogController: NSWindowController, NSComboBoxDelegate {
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.contentView = build()
+        AppWindows.fitToContent(window)
         AppWindows.setTabOrder([targetField, maskField, verifyBox, queueButton, cancelButton, okButton], in: window)
         recount()
     }
@@ -221,6 +222,7 @@ final class ConflictDialogController: NSWindowController {
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.contentView = build()
+        AppWindows.fitToContent(window)
         // Visual reading order: Row 1 (Replace, Replace All, Replace All Older), Row 2 (Skip, Skip All, Rename…), Cancel.
         AppWindows.setTabOrder([buttons[0], buttons[1], buttons[4], buttons[2], buttons[3], buttons[5], buttons[6]], in: window)
     }
@@ -228,62 +230,134 @@ final class ConflictDialogController: NSWindowController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    /// "2,1 MB, 22.05.2015 22:38:58" (or "size unknown").
-    static func describe(_ size: Int64?, _ date: Date?, format: SizeFormat) -> String {
-        let s = size.map { EntryFormatter.shared.size($0, as: format) } ?? "size unknown"
-        let d = date.map { dateFormatter.string(from: $0) } ?? "date unknown"
-        return "\(s), \(d)"
+    /// "29 Nov, 14:56:57" (the year only when it isn't this year).
+    static func dateText(_ date: Date, now: Date = Date()) -> String {
+        let sameYear = Calendar.current.component(.year, from: date) == Calendar.current.component(.year, from: now)
+        let f = DateFormatter()
+        f.setLocalizedDateFormatFromTemplate(sameYear ? "dMMMHHmmss" : "dMMMyHHmmss")
+        return f.string(from: date)
     }
 
-    static let dateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .medium
-        return f
-    }()
+    /// The folder a file is in: "~/Downloads/scripts", or the server and folder.
+    static func folder(of location: TransferLocation) -> String {
+        switch location {
+        case .local(let url): return (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
+        case let .remote(session, path): return session.addressLabel + (path as NSString).deletingLastPathComponent
+        }
+    }
+
+    /// Which side is newer (nil when a date is missing or both are the same).
+    static func newerSide(source: Date?, target: Date?) -> Bool? {
+        guard let source = source, let target = target, source != target else { return nil }
+        return source > target
+    }
+
+    /// One file as a card: a coloured bar and icon, the name with what it is ("existing · will be
+    /// replaced", "new"), its folder; size and date on the right. The newer side is green.
+    private func card(_ location: TransferLocation, tag: String, size: Int64?, date: Date?, newer: Bool) -> NSView {
+        let tint: NSColor = newer ? .systemGreen : .tertiaryLabelColor
+        let secondary: NSColor = newer ? .systemGreen : .secondaryLabelColor
+
+        let bar = NSView()
+        bar.wantsLayer = true
+        bar.layer?.backgroundColor = tint.cgColor
+        bar.layer?.cornerRadius = 2
+
+        let icon = NSImageView()
+        if let doc = NSImage(systemSymbolName: "doc", accessibilityDescription: nil) {
+            icon.image = doc.withSymbolConfiguration(.init(pointSize: 20, weight: .light)) ?? doc
+        }
+        icon.contentTintColor = tint
+
+        let name = NSTextField(labelWithString: location.name)
+        name.font = .systemFont(ofSize: 15, weight: .semibold)
+        name.lineBreakMode = .byTruncatingMiddle
+        let what = NSTextField(labelWithString: tag + (newer ? " · newer" : ""))
+        what.font = .systemFont(ofSize: 12)
+        what.textColor = secondary
+        what.lineBreakMode = .byTruncatingTail
+        let nameRow = NSStackView(views: [name, what])
+        nameRow.spacing = 8
+        nameRow.alignment = .firstBaseline
+
+        let folder = NSTextField(labelWithString: Self.folder(of: location))
+        folder.font = .systemFont(ofSize: 12)
+        folder.textColor = .secondaryLabelColor
+        folder.lineBreakMode = .byTruncatingMiddle
+
+        let text = NSStackView(views: [nameRow, folder])
+        text.orientation = .vertical
+        text.alignment = .leading
+        text.spacing = 2
+
+        let sizeLabel = NSTextField(labelWithString: size.map { EntryFormatter.shared.size($0, as: sizeFormat) } ?? "size unknown")
+        sizeLabel.font = .systemFont(ofSize: 12)
+        sizeLabel.textColor = .secondaryLabelColor
+        let dateLabel = NSTextField(labelWithString: date.map { Self.dateText($0) } ?? "date unknown")
+        dateLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        dateLabel.textColor = secondary
+        let facts = NSStackView(views: [sizeLabel, dateLabel])
+        facts.orientation = .vertical
+        facts.alignment = .trailing
+        facts.spacing = 4
+        facts.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        for label in [name, what, folder] {
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        name.setContentCompressionResistancePriority(.defaultLow + 1, for: .horizontal)   // the tag gives way first
+
+        let row = NSStackView(views: [icon, text, NSView(), facts])
+        row.alignment = .centerY
+        row.spacing = 12
+
+        let box = NSBox()
+        box.boxType = .custom
+        box.titlePosition = .noTitle
+        box.cornerRadius = 10
+        box.borderWidth = 1
+        box.borderColor = AppWindows.Palette.cardBorder
+        box.fillColor = AppWindows.Palette.card
+        box.contentViewMargins = .zero
+        box.toolTip = location.displayPath
+        let content = box.contentView!
+        for v in [bar, row] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            bar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            bar.widthAnchor.constraint(equalToConstant: 4),
+            bar.topAnchor.constraint(equalTo: content.topAnchor, constant: 10),
+            bar.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -10),
+            row.leadingAnchor.constraint(equalTo: bar.trailingAnchor, constant: 14),
+            row.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
+            row.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
+            row.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
+            icon.widthAnchor.constraint(equalToConstant: 22),
+        ])
+        return box
+    }
 
     private func build() -> NSView {
-        let title = NSTextField(labelWithString: "The target file exists")
-        title.font = .systemFont(ofSize: 14, weight: .bold)
-
-        func block(_ heading: String, _ path: String, _ details: String) -> NSView {
-            let ext = (path as NSString).pathExtension.lowercased()
-            let type = UTType(filenameExtension: ext) ?? .data
-            let icon = NSWorkspace.shared.icon(for: ext.isEmpty ? .data : type)
-            icon.size = NSSize(width: 32, height: 32)
-            let iconView = NSImageView(image: icon)
-            iconView.translatesAutoresizingMaskIntoConstraints = false
-            iconView.widthAnchor.constraint(equalToConstant: 32).isActive = true
-            iconView.heightAnchor.constraint(equalToConstant: 32).isActive = true
-
-            let h = NSTextField(labelWithString: heading)
-            h.textColor = .secondaryLabelColor
-            h.font = .systemFont(ofSize: 11, weight: .bold)
-
-            let p = NSTextField(labelWithString: path)
-            p.lineBreakMode = .byTruncatingMiddle
-            p.font = .systemFont(ofSize: 12, weight: .medium)
-            p.toolTip = path
-
-            let d = NSTextField(labelWithString: details)
-            d.textColor = .secondaryLabelColor
-            d.font = .systemFont(ofSize: 11)
-
-            let textStack = NSStackView(views: [h, p, d])
-            textStack.orientation = .vertical
-            textStack.alignment = .leading
-            textStack.spacing = 2
-
-            let row = NSStackView(views: [iconView, textStack])
-            row.alignment = NSLayoutConstraint.Attribute.centerY
-            row.spacing = 10
-            return row
+        let newer = Self.newerSide(source: conflict.sourceDate, target: conflict.targetDate)
+        let existing = card(conflict.target, tag: "existing · will be replaced",
+                            size: conflict.targetSize, date: conflict.targetDate, newer: newer == false)
+        let incoming = card(conflict.source, tag: "new", size: conflict.sourceSize, date: conflict.sourceDate, newer: newer == true)
+        let arrow = NSImageView()
+        if let down = NSImage(systemSymbolName: "arrow.down", accessibilityDescription: "replaced by") {
+            arrow.image = down.withSymbolConfiguration(.init(pointSize: 12, weight: .medium)) ?? down
         }
-
-        let replace = block("Replace:", conflict.target.displayPath,
-                            Self.describe(conflict.targetSize, conflict.targetDate, format: sizeFormat))
-        let with = block("With:", conflict.source.displayPath,
-                         Self.describe(conflict.sourceSize, conflict.sourceDate, format: sizeFormat))
+        arrow.contentTintColor = .tertiaryLabelColor
+        let arrowRow = NSStackView(views: [arrow])   // centred under the first card
+        // The existing file, ↓, the one replacing it.
+        let files = NSStackView(views: [existing, arrowRow, incoming])
+        files.orientation = .vertical
+        files.alignment = .centerX
+        files.spacing = 4
+        for c in [existing, incoming] { c.widthAnchor.constraint(equalTo: files.widthAnchor).isActive = true }
+        let filesSeparator = NSBox()
+        filesSeparator.boxType = .separator
 
         buttons = Self.buttons.enumerated().map { i, entry in
             let b = NSButton(title: entry.0, target: self, action: #selector(pressed(_:)))
@@ -325,22 +399,19 @@ final class ConflictDialogController: NSWindowController {
             row.distribution = .fillEqually
             row.spacing = AppWindows.Layout.controlSpacing
         }
-        buttons[6].widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth).isActive = true
 
-        let sep = NSBox()
-        sep.boxType = .separator
-
-        let bottomBar = NSStackView(views: [NSView(), buttons[6]])
+        // Cancel under the third column, as wide as it.
+        let bottomBar = NSStackView(views: [NSView(), NSView(), buttons[6]])
+        bottomBar.distribution = .fillEqually
         bottomBar.spacing = AppWindows.Layout.controlSpacing
 
         let m = AppWindows.Layout.margin
-        let stack = NSStackView(views: [title, replace, with, row1, row2, sep, bottomBar])
+        let stack = NSStackView(views: [files, filesSeparator, row1, row2, bottomBar])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = AppWindows.Layout.controlSpacing
-        stack.setCustomSpacing(AppWindows.Layout.sectionSpacing, after: title)
-        stack.setCustomSpacing(AppWindows.Layout.sectionSpacing, after: with)
-        stack.setCustomSpacing(AppWindows.Layout.sectionSpacing, after: row2)
+        stack.setCustomSpacing(AppWindows.Layout.sectionSpacing, after: files)
+        stack.setCustomSpacing(AppWindows.Layout.sectionSpacing, after: filesSeparator)
         stack.edgeInsets = NSEdgeInsets(top: m, left: m, bottom: m, right: m)
         stack.translatesAutoresizingMaskIntoConstraints = false
         let root = NSView()
@@ -351,11 +422,10 @@ final class ConflictDialogController: NSWindowController {
             stack.topAnchor.constraint(equalTo: root.topAnchor),
             stack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             root.widthAnchor.constraint(equalToConstant: 480),
-            replace.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor, constant: -m * 2),
-            with.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor, constant: -m * 2),
+            files.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -m * 2),
+            filesSeparator.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -m * 2),
             row1.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -m * 2),
             row2.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -m * 2),
-            sep.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -m * 2),
             bottomBar.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -m * 2),
         ])
         return root

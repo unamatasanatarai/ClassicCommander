@@ -13,10 +13,7 @@ public final class AboutWindowController: NSWindowController {
             defer: true
         )
         window.title = AppWindows.title("About")
-        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        window.backgroundColor = isDark
-            ? NSColor(srgbRed: 36/255, green: 36/255, blue: 38/255, alpha: 1)
-            : NSColor(srgbRed: 244/255, green: 244/255, blue: 244/255, alpha: 1)
+        AppWindows.style(window)
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.contentView = build()

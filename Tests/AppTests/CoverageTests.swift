@@ -1088,6 +1088,15 @@ public enum CoverageTests {
             options.holdField.doubleValue = 50
             options.holdChanged(options.holdField)
             try expect(store.settings.operation.contextMenuHold == 10, "hold time capped")
+            options.barDelayField.integerValue = 0
+            options.barDelayChanged()
+            try expect(store.settings.operation.contextMenuBarDelay == 0, "bar delay 0 allowed")
+            options.barDelayField.integerValue = 25_000
+            options.barDelayChanged()
+            try expect(store.settings.operation.contextMenuBarDelay == 25_000, "any number")
+            options.barDelayField.integerValue = -5
+            options.barDelayChanged()
+            try expect(store.settings.operation.contextMenuBarDelay == 0 && options.barDelayField.integerValue == 0, "not below 0")
             options.finderPanelControl.selectedSegment = 1
             options.finderPanelChosen()
             try expect(store.settings.operation.finderOpensIn == .right, "Finder panel saved")
@@ -1172,6 +1181,20 @@ public enum CoverageTests {
             page.removeSingle(combo: firstKey, from: .parentFolder)
             try expect(!page.bindings.keys(for: .parentFolder).contains(firstKey), "first key removed")
             try expect(page.bindings.keys(for: .parentFolder).count == parentKeys.count - 1, "other shortcuts preserved")
+            // Clicking a key's ×, far down the list: removed after the click, the list stays where it is.
+            options.showPage(options.pageIndex(for: "Shortcuts") ?? 5)
+            let table = CommanderTests.allViews(NSTableView.self, in: page).first!
+            let row = page.actions.firstIndex(of: .openTerminal)!
+            table.scrollRowToVisible(row)
+            let scrolled = table.enclosingScrollView!.contentView.bounds.origin
+            let combo = page.bindings.keys(for: .openTerminal)[0]
+            let close = CommanderTests.allViews(NSButton.self, in: table.view(atColumn: 1, row: row, makeIfNecessary: true)!).first!
+            close.performClick(nil)
+            try expect(page.bindings.keys(for: .openTerminal).contains(combo), "not during the click")
+            CommanderTests.drainMainQueue(for: 0.2)
+            try expect(!page.bindings.keys(for: .openTerminal).contains(combo) && table.numberOfRows == page.actions.count
+                       && table.numberOfRows > 50, "removed, every row still listed")
+            try expect(table.selectedRow == row && table.enclosingScrollView!.contentView.bounds.origin == scrolled, "same row selected, same scroll: \(table.selectedRow) vs \(row), \(table.enclosingScrollView!.contentView.bounds.origin) vs \(scrolled)")
             options.window?.close()
         }
 
@@ -1319,6 +1342,12 @@ public enum CoverageTests {
             _ = sheet.options
             for column in sheet.table.tableColumns { _ = sheet.tableView(sheet.table, viewFor: column, row: 0) }
             sheet.start()
+            // Done: the sheet stays open, every row marked, Close instead of Cancel.
+            wait { sheet.finished }
+            try expect(sheet.cancelButton.title == "Close" && !sheet.startButton.isEnabled && sheet.statusLabel.stringValue.hasPrefix("Done")
+                       && !sheet.statuses.isEmpty && sheet.statuses.values.allSatisfy { $0 == .done }, "done state: \(sheet.statusLabel.stringValue)")
+            sheet.start()   // already done: nothing
+            sheet.cancel()   // Close
             wait { dialog.confirmation == nil }
             try expect(dialog.statusLabel.stringValue.contains("Synchronized") || dialog.statusLabel.stringValue.contains("identical")
                        || dialog.statusLabel.stringValue.contains("Files found"), "synchronized: \(dialog.statusLabel.stringValue)")
@@ -1359,6 +1388,17 @@ public enum CoverageTests {
             standalone.runSynchronously = true
             standalone.deleteBox.state = .off
             standalone.start()
+            // A file changed after the comparison: skipped, marked ↷, said in the summary.
+            let changed = l.appendingPathComponent("changed-\(UUID().uuidString.prefix(6)).txt")
+            try Data("one".utf8).write(to: changed)
+            let cfg2 = SyncConfiguration(left: l, right: r)
+            let plan2 = SyncPlan(rows: try SyncEngine.compare(cfg2).rows.filter { $0.path == changed.lastPathComponent }, config: cfg2)
+            try Data("changed meanwhile".utf8).write(to: changed)
+            let skipping = SyncConfirmationController(plan: plan2, config: cfg2)
+            skipping.runSynchronously = true
+            skipping.start()
+            try expect(skipping.statuses[0] == .skipped && skipping.statusLabel.stringValue.contains("1 skipped"),
+                       "skipped: \(skipping.statuses) \(skipping.statusLabel.stringValue)")
         }
 
         testRunner("UI: Find Files — async search with live results, buttons, steppers, drives, calendar") {
@@ -1442,19 +1482,32 @@ public enum CoverageTests {
             try click("Cancel", in: content)
         }
 
-        testRunner("UI: windows share the app name in their titles and the theme's colours") {
+        testRunner("UI: windows share the app name in their titles; the main window the theme's colour, the rest one surface") {
             try expect(AppWindows.title("Find Files") == AppWindows.appTitle + " - Find Files", "title prefix")
             let transfers = TransfersWindowController(manager: TransferManager())
             try expect(transfers.window?.title == AppWindows.title("Queue"), "secondary windows are prefixed")
+            let savedMain = AppWindows.mainWindow
+            let main = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.titled],
+                                backing: .buffered, defer: true)
+            main.title = AppWindows.appTitle
+            main.isReleasedWhenClosed = false
+            AppWindows.mainWindow = main
+            defer { AppWindows.mainWindow = savedMain }
             var dark = Theme.standard
             dark.chrome = RGBColor(hex: "#202020")!
             AppWindows.apply(dark)
             defer { AppWindows.apply(.standard) }
-            try expect(NSApp.appearance?.name == .darkAqua, "dark window colour: dark controls")
-            try expect(RGBColor(transfers.window!.backgroundColor) == dark.chrome, "open windows recoloured")
+            AppWindows.style(main)   // not on screen, so `apply` does not reach it
+            try expect(NSApp.appearance?.name == .darkAqua && AppWindows.Palette.isDark, "dark window colour: dark controls")
+            try expect(RGBColor(main.backgroundColor) == dark.chrome, "main window: the theme's colour")
+            try expect(transfers.window!.backgroundColor == AppWindows.Palette.surface, "other windows: the dark surface")
             AppWindows.apply(.standard)
-            try expect(NSApp.appearance?.name == .aqua && RGBColor(transfers.window!.backgroundColor) == Theme.standard.chrome,
-                       "light window colour: light controls")
+            AppWindows.style(main)
+            try expect(NSApp.appearance?.name == .aqua && !AppWindows.Palette.isDark, "light window colour: light controls")
+            try expect(RGBColor(main.backgroundColor) == Theme.standard.chrome, "main window follows the theme")
+            try expect(RGBColor(transfers.window!.backgroundColor) == RGBColor(hex: "#F4F4F4"), "other windows: the bright surface")
+            try expect(AppWindows.Palette.card == .white && AppWindows.Palette.panel != AppWindows.Palette.surface,
+                       "white cards and recessed panels on the surface")
             transfers.close()
         }
 
@@ -1623,8 +1676,28 @@ public enum CoverageTests {
             guard let dlg1 = view.chmodDialog, let root1 = dlg1.window?.contentView else {
                 throw Fail(description: "chmodDialog1 missing")
             }
+            // Typing the mode: only octal digits stay, 3 or 4 digits set the boxes as they are typed.
+            let field = dlg1.octalField
+            func type(_ text: String) {
+                field.stringValue = text
+                dlg1.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+            }
+            type("7x5a0")
+            try expect(field.stringValue == "750" && dlg1.state.mode == 0o750 && dlg1.cbGroupRead.state == .on
+                       && dlg1.cbOtherRead.state == .off, "typed 750: \(field.stringValue)")
+            type("4755")
+            try expect(dlg1.state.mode == 0o4755 && dlg1.cbSetUID.state == .on && dlg1.state.symbolicString == "rwsr-xr-x", "4 digits: special bits")
+            type("47551")
+            try expect(field.stringValue == "4755", "at most 4 digits")
+            type("6")
+            try expect(dlg1.state.mode == 0o4755, "incomplete: nothing changes yet")
+            dlg1.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: field))
+            try expect(field.stringValue == "4755", "leaving the field shows the mode again")
+            try expect(ChmodDialogController.mode(fromOctal: "644") == 0o644 && ChmodDialogController.mode(fromOctal: "64") == nil
+                       && ChmodDialogController.mode(fromOctal: "648") == nil, "parsing")
             let btns1 = allButtons(in: root1)
             btns1.first { $0.title.contains("777") }?.performClick(nil)
+            try expect(field.stringValue == "0777" && dlg1.cbOwnerWrite.state == .on, "preset fills the field")
             btns1.first { $0.title == "Apply" }?.performClick(nil)
             wait(5) {
                 let attrs = try? FileManager.default.attributesOfItem(atPath: fileA.path)
@@ -1643,7 +1716,9 @@ public enum CoverageTests {
             if let rec = btns2.first(where: { $0.title.lowercased().contains("recursive") }) {
                 rec.state = .on
             }
-            btns2.first { $0.title.contains("755") }?.performClick(nil)
+            btns2.first { $0.title.contains("644") }?.performClick(nil)
+            // Typed but not confirmed when Apply is pressed (Return in the field): the typed mode wins.
+            dlg2.octalField.stringValue = "755"
             btns2.first { $0.title == "Apply" }?.performClick(nil)
             wait(5) {
                 let attrs = try? FileManager.default.attributesOfItem(atPath: nested.path)
