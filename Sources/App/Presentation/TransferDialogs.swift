@@ -363,6 +363,9 @@ final class ConflictDialogController: NSWindowController {
         }
         arrow.contentTintColor = .tertiaryLabelColor
         let arrowRow = NSStackView(views: [arrow])   // centred under the first card
+        // A symbol is a fractional number of points tall; whole points keep the window's height exact,
+        // so the margin under the buttons doesn't pick up a stray half point.
+        arrowRow.heightAnchor.constraint(equalToConstant: ceil(arrowRow.fittingSize.height)).isActive = true
         // The existing file, ↓, the one replacing it.
         let files = NSStackView(views: [existing, arrowRow, incoming])
         files.orientation = .vertical
