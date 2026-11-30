@@ -162,6 +162,13 @@ enum TransferTests {
             try expect(now.doneCount == 1, "OK starts at once")
             manager.removeCompleted()
             try expect(manager.jobs.map(\.title) == ["q3"], "completed jobs removed, the cancelled one kept: \(manager.jobs.map(\.title))")
+            // A file that fails on a worker thread is marked failed, the job still finishes.
+            let broken = TransferJob(title: "broken", items: [TransferItem(source: .local(dir.appendingPathComponent("missing.bin")),
+                                                                           destination: .local(dir.appendingPathComponent("never.bin")),
+                                                                           size: 1, isFolder: false)], isMove: false)
+            manager.enqueue(broken)
+            CoverageTests.wait(10) { broken.state == .finished }
+            try expect(broken.failedCount == 1, "failed on the worker: \(broken.results)")
             // Queued jobs in synchronous mode (tests) run as soon as the one before finishes.
             let sync = TransferManager()
             sync.runSynchronously = true

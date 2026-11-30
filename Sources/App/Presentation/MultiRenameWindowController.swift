@@ -338,7 +338,7 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
         let outcome = MultiRename.undo(lastRun, rename: renamer())
         follow(outcome.done)
         lastRun = []
-        finish("Undone: \(outcome.done.count) name\(outcome.done.count == 1 ? "" : "s") back", outcome)
+        finish("Undone: \(EntryFormatter.counted(outcome.done.count, "name")) back", outcome)
     }
 
     /// The list keeps showing the same files under their new names.

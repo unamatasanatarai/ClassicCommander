@@ -434,6 +434,12 @@ public final class PanelView: NSView {
     }
 
     private func drawRowDecorations(at index: Int, rowRect: NSRect, onBar: Bool) {
+        drawRowBackground(at: index, rowRect: rowRect, onBar: onBar)
+        drawRowOverlays(at: index, rowRect: rowRect)
+    }
+
+    /// The cursor bar, or every other row in the alternate colour.
+    private func drawRowBackground(at index: Int, rowRect: NSRect, onBar: Bool) {
         if onBar {
             palette.cursorBackground.setFill()
             rowRect.fill()
@@ -441,6 +447,10 @@ public final class PanelView: NSView {
             palette.background2.setFill()
             rowRect.fill()
         }
+    }
+
+    /// The long right-click's filling bar and the frame of a drop target.
+    private func drawRowOverlays(at index: Int, rowRect: NSRect) {
         if index == holdRow, holdProgress > 0 {
             palette.lines.withAlphaComponent(0.5).setFill()
             NSRect(x: rowRect.minX, y: rowRect.minY, width: rowRect.width * holdProgress, height: rowRect.height).fill()
@@ -643,14 +653,17 @@ public final class PanelView: NSView {
             if event.clickCount == 2 { beginEditPath() }
             return true
         }
-        if l.header.contains(point) {
-            if beginColumnResize(at: point, clickCount: event.clickCount) { return true }
-            if let col = l.columns.first(where: { point.x >= $0.x && point.x < $0.x + $0.width }), let field = col.field {
-                model.sort(by: field, visibleRows: visibleRows)
-            }
-            return true
+        guard l.header.contains(point) else { return false }
+        handleHeaderClick(at: point, layout: l, clickCount: event.clickCount)
+        return true
+    }
+
+    /// On a column border: resize it; on a column: sort by it (again: reverse).
+    private func handleHeaderClick(at point: NSPoint, layout l: Layout, clickCount: Int) {
+        guard !beginColumnResize(at: point, clickCount: clickCount) else { return }
+        if let col = l.columns.first(where: { point.x >= $0.x && point.x < $0.x + $0.width }), let field = col.field {
+            model.sort(by: field, visibleRows: visibleRows)
         }
-        return false
     }
 
     private func chromeNavAction(at point: NSPoint, layout l: Layout) -> CommandAction? {
@@ -729,10 +742,7 @@ public final class PanelView: NSView {
     /// shows immediately (not after release). A delay as long as the hold: no bar, just the menu.
     func holdTick(now: Date) {
         guard holdRow != nil, !holdReady else { return }
-        let held = now.timeIntervalSince(holdStart)
-        let hold = max(0.05, contextMenuHold)
-        let delay = max(0, contextMenuBarDelay)
-        let progress = held >= hold ? 1 : delay >= hold ? 0 : CGFloat(max(0, held - delay) / (hold - delay))
+        let progress = Self.holdProgress(held: now.timeIntervalSince(holdStart), hold: contextMenuHold, delay: contextMenuBarDelay)
         if progress != holdProgress { needsDisplay = true }
         holdProgress = progress
         guard holdProgress >= 1 else { return }
@@ -741,6 +751,13 @@ public final class PanelView: NSView {
         let point = holdPoint
         cancelHold()
         onContextMenu?(point)
+    }
+
+    /// How full the hold bar is: empty until `delay`, full at `hold` (a delay as long as the hold: no bar).
+    static func holdProgress(held: TimeInterval, hold rawHold: TimeInterval, delay rawDelay: TimeInterval) -> CGFloat {
+        let hold = max(0.05, rawHold), delay = max(0, rawDelay)
+        if held >= hold { return 1 }
+        return delay >= hold ? 0 : CGFloat(max(0, held - delay) / (hold - delay))
     }
 
     func cancelHold() {

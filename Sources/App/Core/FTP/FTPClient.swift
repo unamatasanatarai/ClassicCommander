@@ -118,16 +118,19 @@ public final class FTPClient: RemoteClient {
     }
 
     private func appendSecurityAndTransferArgs(to args: inout [String], textMode: Bool) {
-        if profile.security == .explicitTLS {
-            args.append("--ssl-reqd")          // TLS or nothing: never downgrade
-        }
+        args += securityArgs()
+        // Passive mode connects to the control connection's host, never to an address the server names.
+        args += profile.passive ? ["--ftp-pasv", "--ftp-skip-pasv-ip"] : ["--ftp-port", "-"]
+        if textMode { args.append("--use-ascii") }
+    }
+
+    private func securityArgs() -> [String] {
+        var args = profile.security == .explicitTLS ? ["--ssl-reqd"] : []   // TLS or nothing: never downgrade
         if profile.security.isEncrypted, let pin = profile.pinnedPublicKey {
             // The user trusted this exact key: skip CA validation but insist on the pinned key.
             args += ["--insecure", "--pinnedpubkey", pin]
         }
-        // Passive mode connects to the control connection's host, never to an address the server names.
-        args += profile.passive ? ["--ftp-pasv", "--ftp-skip-pasv-ip"] : ["--ftp-port", "-"]
-        if textMode { args.append("--use-ascii") }
+        return args
     }
 
     private func appendProxyArguments(to args: inout [String], config: inout String) {

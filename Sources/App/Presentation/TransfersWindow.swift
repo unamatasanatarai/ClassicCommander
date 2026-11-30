@@ -42,10 +42,14 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
 
     private func setupKeyMonitor() {
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self = self, let win = self.window, win.isKeyWindow else { return event }
-            if self.handleKey(event) { return nil }
-            return event
+            self?.filterKey(event) ?? event
         }
+    }
+
+    /// The key monitor: keys of this window that it handles are swallowed, everything else passes.
+    func filterKey(_ event: NSEvent) -> NSEvent? {
+        guard window?.isKeyWindow == true, handleKey(event) else { return event }
+        return nil
     }
 
     func handleKey(_ event: NSEvent) -> Bool {
@@ -87,7 +91,23 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
         table.backgroundColor = .clear
+        let detailScroll = buildFilesTable()
+        buildButtonRow()
 
+        let splitView = NSSplitView()
+        splitView.isVertical = true
+        splitView.dividerStyle = .thin
+        splitView.autosaveName = NSSplitView.AutosaveName("QueueSplitView2")
+        splitView.translatesAutoresizingMaskIntoConstraints = false
+        let jobsPane = buildJobsPane(scroll)
+        splitView.addSubview(jobsPane)
+        splitView.addSubview(detailScroll)
+        splitView.setHoldingPriority(.defaultLow + 1, forSubviewAt: 0)
+        return layOut(splitView: splitView, jobsPane: jobsPane, detailScroll: detailScroll)
+    }
+
+    /// Status, file and size of the selected job's files, each column sortable.
+    private func buildFilesTable() -> NSScrollView {
         for (id, title, width) in [("state", "Status", 130), ("file", "File", 360), ("size", "Size", 110)] {
             let c = NSTableColumn(identifier: .init(id))
             c.title = title
@@ -108,6 +128,10 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
         detailScroll.documentView = files
         detailScroll.hasVerticalScroller = true
         detailScroll.borderType = .noBorder
+        return detailScroll
+    }
+
+    private func buildButtonRow() {
         removeCompletedBox.target = self
         removeCompletedBox.action = #selector(removeCompletedToggled)
         removeCompletedBox.state = defaults.bool(forKey: "queue.removeCompleted") ? .on : .off
@@ -121,15 +145,10 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
             b.target = self
             b.action = sel
         }
-        let buttons = NSStackView(views: [allDoneBadge, NSView(), removeCompletedBox, closeButton])
-        buttons.spacing = 10
+    }
 
-        let splitView = NSSplitView()
-        splitView.isVertical = true
-        splitView.dividerStyle = .thin
-        splitView.autosaveName = NSSplitView.AutosaveName("QueueSplitView2")
-        splitView.translatesAutoresizingMaskIntoConstraints = false
-        // "Clear Finished" empties the job list, so it sits under that list, not with the window's buttons.
+    /// "Clear Finished" empties the job list, so it sits under that list, not with the window's buttons.
+    private func buildJobsPane(_ scroll: NSScrollView) -> NSView {
         let jobsPane = NSView()
         clearButton.translatesAutoresizingMaskIntoConstraints = false
         scroll.translatesAutoresizingMaskIntoConstraints = false
@@ -143,10 +162,13 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
             clearButton.leadingAnchor.constraint(equalTo: jobsPane.leadingAnchor, constant: 16),
             clearButton.bottomAnchor.constraint(equalTo: jobsPane.bottomAnchor, constant: -8),
         ])
-        splitView.addSubview(jobsPane)
-        splitView.addSubview(detailScroll)
-        splitView.setHoldingPriority(.defaultLow + 1, forSubviewAt: 0)
+        return jobsPane
+    }
 
+    /// The split view above, the window's buttons below a separator.
+    private func layOut(splitView: NSSplitView, jobsPane: NSView, detailScroll: NSView) -> NSView {
+        let buttons = NSStackView(views: [allDoneBadge, NSView(), removeCompletedBox, closeButton])
+        buttons.spacing = 10
         let separator = NSBox()
         separator.boxType = .separator
         separator.translatesAutoresizingMaskIntoConstraints = false
@@ -224,33 +246,44 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
     /// The files in the order of the clicked column header (job order when none is chosen).
     private func sortedFileRows(_ rows: [Int], of job: TransferJob) -> [Int] {
         guard let sort = files.sortDescriptors.first, let key = sort.key else { return rows }
-        if key == "state" {
-            // Rank by what happened (copying, pending, done, skipped, failed): integers, so it stays cheap.
-            let results = job.results, active = job.active
-            func rank(_ i: Int) -> Int {
-                switch results[i] {
-                case .pending: return active.contains(i) ? 0 : 1
-                case .done: return 2
-                case .skipped: return 3
-                case .failed: return 4
-                }
-            }
-            let ranked = rows.map { (rank($0), $0) }
-            return ranked.sorted { sort.ascending ? $0 < $1 : ($0.0, $1.1) > ($1.0, $0.1) }.map { $0.1 }
-        }
-        if staticOrder?.job != job.id || staticOrder?.key != key || staticOrder?.ascending != sort.ascending {
-            let all = Array(job.items.indices)
-            let sorted: [Int]
-            if key == "size" {
-                sorted = all.sorted { (job.items[$0].size, $0) < (job.items[$1].size, $1) }
-            } else {
-                let paths = job.items.map { $0.destination.displayPath }
-                sorted = all.sorted { paths[$0].localizedStandardCompare(paths[$1]) == .orderedAscending }
-            }
-            staticOrder = (job.id, key, sort.ascending, sort.ascending ? sorted : Array(sorted.reversed()))
-        }
+        if key == "state" { return Self.sortedByState(rows, of: job, ascending: sort.ascending) }
+        let order = staticOrder(of: job, key: key, ascending: sort.ascending)
         let wanted = Set(rows)
-        return staticOrder?.order.filter { wanted.contains($0) } ?? rows
+        return order.filter { wanted.contains($0) }
+    }
+
+    /// Ranks files by what happened (copying, pending, done, skipped, failed): integers, so it stays cheap.
+    static func stateRank(_ result: TransferItemResult, active: Bool) -> Int {
+        switch result {
+        case .pending: return active ? 0 : 1
+        case .done: return 2
+        case .skipped: return 3
+        case .failed: return 4
+        }
+    }
+
+    /// Files by state; within one state they keep their job order either way.
+    static func sortedByState(_ rows: [Int], of job: TransferJob, ascending: Bool) -> [Int] {
+        let results = job.results, active = job.active
+        let ranked = rows.map { (stateRank(results[$0], active: active.contains($0)), $0) }
+        let sorted = ascending ? ranked.sorted(by: <) : ranked.sorted { ($0.0, $1.1) > ($1.0, $0.1) }
+        return sorted.map { $0.1 }
+    }
+
+    /// All files of the job by file or size, cached until the job, column or direction changes.
+    private func staticOrder(of job: TransferJob, key: String, ascending: Bool) -> [Int] {
+        if let cached = staticOrder, (cached.job, cached.key, cached.ascending) == (job.id, key, ascending) { return cached.order }
+        let sorted = Self.sortedIndices(of: job, by: key)
+        let order = ascending ? sorted : Array(sorted.reversed())
+        staticOrder = (job.id, key, ascending, order)
+        return order
+    }
+
+    static func sortedIndices(of job: TransferJob, by key: String) -> [Int] {
+        let all = Array(job.items.indices)
+        if key == "size" { return all.sorted { (job.items[$0].size, $0) < (job.items[$1].size, $1) } }
+        let paths = job.items.map { $0.destination.displayPath }
+        return all.sorted { paths[$0].localizedStandardCompare(paths[$1]) == .orderedAscending }
     }
 
     private func isCancelling(_ job: TransferJob) -> Bool {
@@ -351,14 +384,29 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
 
     private func makeJobCell(for job: TransferJob) -> NSView {
         let f = EntryFormatter.shared
-        let time = Int(job.elapsed)
-        let speed = job.state == .queued ? "" : "\(f.compact(Int64(job.speed)))/s · \(time / 60):\(String(format: "%02d", time % 60))"
-        let done = job.state == .finished && job.failedCount == 0
         return QueueJobCell(title: job.title.isEmpty ? "Transfer" : job.title, status: job.statusText, failed: job.failedCount > 0,
-                            speed: speed, bytes: "\(f.size(job.bytesProcessed, as: sizeFormat)) of \(f.size(job.bytesTotal, as: sizeFormat))",
-                            progress: done ? 1 : Double(job.bytesProcessed) / Double(max(1, job.bytesTotal)),
-                            onCancel: TransferManager.isUnfinished(job) && !isCancelling(job) ? { [weak self] in self?.cancel(job) } : nil,
+                            speed: Self.speedText(of: job),
+                            bytes: "\(f.size(job.bytesProcessed, as: sizeFormat)) of \(f.size(job.bytesTotal, as: sizeFormat))",
+                            progress: Self.progress(of: job),
+                            onCancel: canCancel(job) ? { [weak self] in self?.cancel(job) } : nil,
                             onRetry: canRetry(job) ? { [weak self] in self?.retry(job) } : nil)
+    }
+
+    /// "1.2 MB/s · 0:42" on a job's card; nothing while it waits in the queue.
+    static func speedText(of job: TransferJob) -> String {
+        guard job.state != .queued else { return "" }
+        let time = Int(job.elapsed)
+        return "\(EntryFormatter.shared.compact(Int64(job.speed)))/s · \(time / 60):\(String(format: "%02d", time % 60))"
+    }
+
+    /// The card's bar: bytes done, or full once the job finished without failures.
+    static func progress(of job: TransferJob) -> Double {
+        if job.state == .finished && job.failedCount == 0 { return 1 }
+        return Double(job.bytesProcessed) / Double(max(1, job.bytesTotal))
+    }
+
+    private func canCancel(_ job: TransferJob) -> Bool {
+        TransferManager.isUnfinished(job) && !isCancelling(job)
     }
 
     /// Status glyph of one file.
@@ -444,29 +492,16 @@ final class QueueJobCell: NSTableCellView {
         speedLabel.alignment = .right
         speedLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         bytesLabel.font = .systemFont(ofSize: 11)
-        let bar = NSProgressIndicator()
-        bar.isIndeterminate = false
-        bar.minValue = 0
-        bar.maxValue = 1
-        bar.doubleValue = progress
-        bar.controlSize = .small
+        let bar = Self.progressBar(progress)
         statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let line = NSStackView(views: [statusLabel, bar, speedLabel])
         line.spacing = 10
         titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        var titleViews: [NSView] = [titleLabel]
         // Per-job actions as icons on the card itself: they act on this job only, not on the whole queue.
-        for (symbol, tip, action, enabled) in [("arrow.clockwise.circle.fill", "Retry the failed files of this transfer", #selector(retryTapped), onRetry != nil),
-                                               ("xmark.circle.fill", "Cancel this transfer", #selector(cancelTapped), onCancel != nil)] where enabled {
-            let button = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage(), target: self, action: action)
-            button.isBordered = false
-            button.toolTip = tip
-            button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 16, weight: .regular)
-            iconButtons.append(button)
-            titleViews.append(button)
-        }
-        let titleRow = NSStackView(views: titleViews)
+        if onRetry != nil { iconButtons.append(iconButton("arrow.clockwise.circle.fill", "Retry the failed files of this transfer", #selector(retryTapped))) }
+        if onCancel != nil { iconButtons.append(iconButton("xmark.circle.fill", "Cancel this transfer", #selector(cancelTapped))) }
+        let titleRow = NSStackView(views: [titleLabel] + iconButtons)
         titleRow.spacing = 6
         let stack = NSStackView(views: [titleRow, line, bytesLabel])
         stack.orientation = .vertical
@@ -489,6 +524,24 @@ final class QueueJobCell: NSTableCellView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    private static func progressBar(_ progress: Double) -> NSProgressIndicator {
+        let bar = NSProgressIndicator()
+        bar.isIndeterminate = false
+        bar.minValue = 0
+        bar.maxValue = 1
+        bar.doubleValue = progress
+        bar.controlSize = .small
+        return bar
+    }
+
+    private func iconButton(_ symbol: String, _ tip: String, _ action: Selector) -> NSButton {
+        let button = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage(), target: self, action: action)
+        button.isBordered = false
+        button.toolTip = tip
+        button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 16, weight: .regular)
+        return button
+    }
+
     @objc private func cancelTapped() { onCancel?() }
     @objc private func retryTapped() { onRetry?() }
 
@@ -496,11 +549,14 @@ final class QueueJobCell: NSTableCellView {
     override var backgroundStyle: NSView.BackgroundStyle { didSet { recolor() } }
 
     private func recolor() {
-        let selected = backgroundStyle == .emphasized
-        textField?.textColor = selected ? .white : .labelColor
-        statusLabel.textColor = selected ? .white : statusColor
-        speedLabel.textColor = selected ? .white : .labelColor
-        bytesLabel.textColor = selected ? .white : .secondaryLabelColor
-        for b in iconButtons { b.contentTintColor = selected ? .white : .secondaryLabelColor }
+        textField?.textColor = tint(.labelColor)
+        statusLabel.textColor = tint(statusColor)
+        speedLabel.textColor = tint(.labelColor)
+        bytesLabel.textColor = tint(.secondaryLabelColor)
+        for b in iconButtons { b.contentTintColor = tint(.secondaryLabelColor) }
+    }
+
+    private func tint(_ normal: NSColor) -> NSColor {
+        backgroundStyle == .emphasized ? .white : normal
     }
 }

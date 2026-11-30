@@ -5,6 +5,11 @@ import Foundation
 public struct EntryFormatter {
     public static let shared = EntryFormatter(locale: .current)
 
+    /// "1 file", "3 files": a count with its noun, plural when it is not one.
+    public static func counted(_ count: Int, _ noun: String) -> String {
+        "\(count) \(noun)\(count == 1 ? "" : "s")"
+    }
+
     private let sizeFormatter: NumberFormatter
     private let compactFormatter: NumberFormatter
     private let dateFormatter: DateFormatter

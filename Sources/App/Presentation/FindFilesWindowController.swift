@@ -103,7 +103,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
 
     private static let depthChoices: [(String, SubdirectoryDepth)] =
         [("all (unlimited depth)", .all), ("current dir only", .currentOnly)]
-        + (1...9).map { ("\($0) level\($0 == 1 ? "" : "s")", .limited($0)) }
+        + (1...9).map { (EntryFormatter.counted($0, "level"), .limited($0)) }
 
     /// Total Commander's attribute grid: two rows.
     private static let attributeLayout: [[FileAttribute]] = [
@@ -370,24 +370,25 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
     /// A two-column form: labels (or checkboxes) on the left keep their natural width, the
     /// controls on the right get all the width the window gains, and a separator row
     /// (a separator in the first cell) spans both columns.
+    /// One row of a labelled form; returns the width its label needs (0 for a separator row).
+    private static func formRow(_ row: NSGridRow) -> CGFloat {
+        let first = row.cell(at: 0).contentView
+        if let box = first as? NSBox, box.boxType == .separator {
+            row.mergeCells(in: NSRange(location: 0, length: 2))
+            row.cell(at: 0).xPlacement = .fill
+            return 0
+        }
+        // Willing to stretch, so `.fill` can hand them the width.
+        row.cell(at: 1).contentView?.setContentHuggingPriority(.init(100), for: .horizontal)
+        return first?.fittingSize.width ?? 0
+    }
+
     static func labelledForm(_ grid: NSGridView) -> NSGridView {
         grid.rowSpacing = 8
         grid.columnSpacing = 10
         grid.column(at: 0).xPlacement = .leading
         grid.column(at: 1).xPlacement = .fill
-        var labelWidth: CGFloat = 0
-        for r in 0..<grid.numberOfRows {
-            let row = grid.row(at: r)
-            let first = row.cell(at: 0).contentView
-            if let box = first as? NSBox, box.boxType == .separator {
-                row.mergeCells(in: NSRange(location: 0, length: 2))
-                row.cell(at: 0).xPlacement = .fill
-                continue
-            }
-            labelWidth = max(labelWidth, first?.fittingSize.width ?? 0)
-            // Willing to stretch, so `.fill` can hand them the width.
-            row.cell(at: 1).contentView?.setContentHuggingPriority(.init(100), for: .horizontal)
-        }
+        let labelWidth = (0..<grid.numberOfRows).map { formRow(grid.row(at: $0)) }.max() ?? 0
         // A fixed label column: the grid gives every extra point to the controls' column,
         // and the grid itself takes whatever width the window gives it.
         grid.column(at: 0).width = ceil(labelWidth)
@@ -805,7 +806,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
     private static func finishSummaryText(for report: FileSearch.Report, rowCount: Int) -> String {
         var text: String
         if let groups = report.duplicateGroups {
-            text = "[\(rowCount) duplicate files in \(groups.count) group\(groups.count == 1 ? "" : "s") found]"
+            text = "[\(rowCount) duplicate files in \(EntryFormatter.counted(groups.count, "group")) found]"
         } else {
             text = "[\(report.fileCount) files and \(report.directoryCount) directories found]"
         }

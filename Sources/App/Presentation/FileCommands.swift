@@ -75,11 +75,15 @@ public final class FileCommands {
     private func validatedPackContext() -> (PanelView, [FileEntry], URL)? {
         guard let commander = commander else { return nil }
         let sourcePanel = commander.activeView
-        guard !sourcePanel.model.isRemote, !sourcePanel.model.isInsideZip else { return nil }
         let items = sourcePanel.model.operationTargets
         let targetDir = commander.view(for: commander.model.activeSide.other).model.directory
-        guard !items.isEmpty, !targetDir.isRemoteLocation, ZipArchive.split(targetDir) == nil else { return nil }
+        guard Self.canPack(from: sourcePanel.model, items: items, to: targetDir) else { return nil }
         return (sourcePanel, items, targetDir)
+    }
+
+    /// Packing reads files on this Mac and writes the archive to a plain local folder.
+    static func canPack(from source: PanelModel, items: [FileEntry], to targetDir: URL) -> Bool {
+        !source.isRemote && !source.isInsideZip && !items.isEmpty && !targetDir.isRemoteLocation && ZipArchive.split(targetDir) == nil
     }
 
     private static func defaultPackArchivePath(items: [FileEntry], sourceDir: URL, targetDir: URL) -> String {
@@ -390,7 +394,7 @@ public final class FileCommands {
         commander.ftp.startJob(job, synchronously: !runInBackground, existingProgressWindow: existingProgressWindow)
     }
 
-    private func handlePlanFailure(_ error: Error, move: Bool) {
+    func handlePlanFailure(_ error: Error, move: Bool) {
         if let ftpErr = error as? FTPError, ftpErr == .cancelled { return }
         var report = OperationReport()
         report.errors = [error.localizedDescription]
@@ -458,8 +462,8 @@ public final class FileCommands {
         let files = items.filter { $0.kind == .file }.count
         let dirs = items.count - files
         var parts: [String] = []
-        if files > 0 { parts.append("\(files) file\(files == 1 ? "" : "s")") }
-        if dirs > 0 { parts.append("\(dirs) folder\(dirs == 1 ? "" : "s")") }
+        if files > 0 { parts.append(EntryFormatter.counted(files, "file")) }
+        if dirs > 0 { parts.append(EntryFormatter.counted(dirs, "folder")) }
         return parts.joined(separator: " and ")
     }
 }

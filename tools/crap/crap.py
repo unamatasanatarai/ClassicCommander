@@ -285,7 +285,8 @@ def complexity_of_tokens(tokens):
       &&, ||, ??                                                                    +1 each
       ternary `?:`                                                                  +1 each
     Not counted: `default`, `else`, `where`, `#if` directives, `case` inside a condition
-    (`if case`, `for case`), keywords used as member names (`.default`, `x.for`).
+    (`if case`, `for case`), keywords used as member names (`.default`, `x.for`) or as argument
+    labels (`f(x, for: y)`, `func f(for x: T)`).
     """
     total = 1
     n = len(tokens)
@@ -294,7 +295,7 @@ def complexity_of_tokens(tokens):
         t = tokens[i]
         prev = tokens[i - 1] if i > 0 else None
         member = prev is not None and prev.text == "." or (prev is not None and prev.kind == "op" and prev.text.endswith("."))
-        if t.kind == "kw" and not member:
+        if t.kind == "kw" and not member and not _is_argument_label(tokens, i):
             if t.text in CONDITION_KEYWORDS:
                 total += 1
                 total += _extra_conditions(tokens, i + 1)
@@ -310,6 +311,15 @@ def complexity_of_tokens(tokens):
                 total += 1
         i += 1
     return total
+
+
+def _is_argument_label(tokens, i):
+    """A keyword used as an argument label: `f(x, for: y)`, or `func f(for x: T)` in a declaration."""
+    nxt = tokens[i + 1] if i + 1 < len(tokens) else None
+    if nxt is not None and nxt.text == ":":
+        return True
+    after = tokens[i + 2] if i + 2 < len(tokens) else None
+    return tokens[i].text == "for" and nxt is not None and nxt.kind == "id" and after is not None and after.text == ":"
 
 
 def _extra_conditions(tokens, i):

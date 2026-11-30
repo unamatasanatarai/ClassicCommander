@@ -67,6 +67,11 @@ class ComplexityTests(unittest.TestCase):
     def test_keywords_as_member_names(self):
         self.assertEqual(cx("let a = Style.default\nlet b = x.`for`\nlet c = `if`"), 1)
 
+    def test_keywords_as_argument_labels(self):
+        self.assertEqual(cx("v.setContentHuggingPriority(.low, for: .horizontal)\nd.set(1, forKey: k)"), 1)
+        self.assertEqual(cx("func f(for event: NSEvent, in view: V) {}"), 1)
+        self.assertEqual(cx("for x in xs {}\nfor (a, b) in ps {}"), 3)
+
     def test_crap_formula(self):
         self.assertEqual(crap.calculate_crap(5, 1.0), 5.0)
         self.assertEqual(crap.calculate_crap(5, 0.0), 30.0)

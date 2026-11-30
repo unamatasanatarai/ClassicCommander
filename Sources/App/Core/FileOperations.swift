@@ -148,9 +148,7 @@ public enum FileCommandsCore {
     /// (it is simply edited); a name with a "/" is refused.
     public static func makeEmptyFile(named name: String, in directory: URL) throws -> URL {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty, trimmed != ".", trimmed != "..", !trimmed.contains("/") else {
-            throw CocoaError(.fileWriteInvalidFileName)
-        }
+        guard isPlainName(trimmed) else { throw CocoaError(.fileWriteInvalidFileName) }
         let url = directory.appendingPathComponent(trimmed)
         var isDirectory: ObjCBool = false
         if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) {
@@ -161,6 +159,11 @@ public enum FileCommandsCore {
             throw CocoaError(.fileWriteNoPermission)
         }
         return url
+    }
+
+    /// A name one file can have: not empty, not "." or "..", no "/".
+    public static func isPlainName(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && !name.contains("/")
     }
 
     /// F7: creates a folder (a path like "a/b/c" creates all of them). Returns the first new component's name.

@@ -69,6 +69,13 @@ public enum SyncAction: Equatable {
         case .deleteRight, .deleteLeft, .deleteBoth: return "✕"
         }
     }
+
+    public var isDeletion: Bool {
+        switch self {
+        case .deleteRight, .deleteLeft, .deleteBoth: return true
+        default: return false
+        }
+    }
 }
 
 public struct SyncRow: Equatable {
@@ -541,19 +548,21 @@ public enum SyncEngine {
     /// The row with its action moved on to the next step of the rotation.
     public static func rotated(_ row: SyncRow) -> SyncRow {
         let order = rotation(for: row)
-        var current = order.count - 1
-        if let step = row.rotationStep, order.indices.contains(step), order[step] == row.action {
-            current = step
-        } else if let found = order.firstIndex(of: row.action), row.action != row.recommended {
-            current = found
-        }
-        var next = (current + 1) % order.count
+        var next = (currentStep(of: row, in: order) + 1) % order.count
         // The default can equal one of the steps; never "advance" to what is already set.
         if order[next] == row.action, order.count > 1 { next = (next + 1) % order.count }
         var result = row
         result.action = order[next]
         result.rotationStep = next
         return result
+    }
+
+    /// Where in the rotation the row stands: the remembered step while it still holds, else its
+    /// action (the default counts as the last step).
+    static func currentStep(of row: SyncRow, in order: [SyncAction]) -> Int {
+        if let step = row.rotationStep, order.indices.contains(step), order[step] == row.action { return step }
+        if let found = order.firstIndex(of: row.action), row.action != row.recommended { return found }
+        return order.count - 1
     }
 
     /// Sorts rows for the list: by name (path), size, date of a side, or the action column.
@@ -609,16 +618,16 @@ public struct SyncPlan: Equatable {
     public var deletions: [SyncOperation] = []
 
     public init(rows: [SyncRow], config: SyncConfiguration) {
-        for row in rows {
-            switch row.action {
-            case .none: break
-            case .copyToRight, .copyToLeft: addCopyOperation(row: row, config: config, goesRight: row.action == .copyToRight)
-            case .deleteRight: addDeleteOperation(row: row, deleteRight: true)
-            case .deleteLeft: addDeleteOperation(row: row, deleteRight: false)
-            case .deleteBoth:
-                addDeleteOperation(row: row, deleteRight: false)
-                addDeleteOperation(row: row, deleteRight: true)
-            }
+        for row in rows { add(row, config: config) }
+    }
+
+    private mutating func add(_ row: SyncRow, config: SyncConfiguration) {
+        switch row.action {
+        case .none: break
+        case .copyToRight, .copyToLeft: addCopyOperation(row: row, config: config, goesRight: row.action == .copyToRight)
+        case .deleteRight, .deleteLeft, .deleteBoth:
+            if row.action != .deleteRight { addDeleteOperation(row: row, deleteRight: false) }
+            if row.action != .deleteLeft { addDeleteOperation(row: row, deleteRight: true) }
         }
     }
 

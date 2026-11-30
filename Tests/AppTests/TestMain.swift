@@ -12,6 +12,7 @@ struct TestMain {
         Modal.opened = { _ in }
         Modal.launched = { _ in }
         Modal.terminated = {}
+        Modal.policySet = { _ in }
         Modal.dragged = { _ in }
         Modal.copied = { _ in }
         Modal.answerWindow = { _ in .cancel }

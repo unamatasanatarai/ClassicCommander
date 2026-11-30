@@ -439,14 +439,15 @@ public final class CommanderView: NSView {
     func rename(_ entry: FileEntry, to newName: String, in panel: PanelView) {
         let name = newName.trimmingCharacters(in: .whitespaces)
         guard name != entry.name else { return }
-        guard !name.isEmpty, !name.contains("/"), name != ".", name != ".." else {
+        guard FileCommandsCore.isPlainName(name) else {
             showHint("“\(name)” can't be a file name", duration: 2.5)
             return NSSound.beep()
         }
-        if panel.model.isRemote {
-            ftp.rename(entry, to: name, in: panel)
-            return
-        }
+        if panel.model.isRemote { return ftp.rename(entry, to: name, in: panel) }
+        renameLocally(entry, to: name, in: panel)
+    }
+
+    private func renameLocally(_ entry: FileEntry, to name: String, in panel: PanelView) {
         let target = entry.url.deletingLastPathComponent().appendingPathComponent(name)
         // Only a change of upper/lowercase may land on "itself" (the Mac's disk ignores case).
         if FileManager.default.fileExists(atPath: target.path), name.lowercased() != entry.name.lowercased() {
@@ -800,7 +801,7 @@ public final class CommanderView: NSView {
         DispatchQueue.global(qos: .userInitiated).async { [weak self, weak panel] in
             let count = targets.reduce(0) { $0 + Self.chmodRemoteTarget($1, mode: mode, recursive: recursive, session: session) }
             DispatchQueue.main.async {
-                self?.ftp.commander?.showHint("Changed permissions on \(count) item\(count == 1 ? "" : "s")", duration: 1.5)
+                self?.ftp.commander?.showHint("Changed permissions on \(EntryFormatter.counted(count, "item"))", duration: 1.5)
                 if let panel = panel { self?.ftp.refresh(panel) }
             }
         }
@@ -828,7 +829,7 @@ public final class CommanderView: NSView {
         DispatchQueue.global(qos: .userInitiated).async { [weak self, weak panel] in
             let count = targets.reduce(0) { $0 + Self.chmodLocalTarget($1, mode: mode, recursive: recursive) }
             DispatchQueue.main.async {
-                self?.showHint("Changed permissions on \(count) item\(count == 1 ? "" : "s")", duration: 1.5)
+                self?.showHint("Changed permissions on \(EntryFormatter.counted(count, "item"))", duration: 1.5)
                 panel?.model.reload(visibleRows: panel?.visibleRows ?? 20)
                 panel?.needsDisplay = true
             }
@@ -931,9 +932,18 @@ public final class CommanderView: NSView {
     public func editNewFile(in panel: PanelView) {
         guard !panel.model.isRemote, !panel.model.isInsideZip else { return NSSound.beep() }
         guard let app = configuredEditor() else { return }
-        let suggestion = panel.model.currentEntry.flatMap { $0.kind == .file ? $0.name : nil } ?? ""
         guard let name = fileCommands.prompts.askText(title: "Edit New File", message: "File name (any extension):",
-                                                      defaultValue: suggestion, okTitle: "Edit") else { return }
+                                                      defaultValue: Self.newFileSuggestion(panel.model.currentEntry), okTitle: "Edit") else { return }
+        createAndEdit(name, in: panel, with: app)
+    }
+
+    /// The file under the cursor's name (edited as it is when kept); nothing on a folder.
+    static func newFileSuggestion(_ entry: FileEntry?) -> String {
+        guard let entry = entry, entry.kind == .file else { return "" }
+        return entry.name
+    }
+
+    private func createAndEdit(_ name: String, in panel: PanelView, with app: URL) {
         do {
             let url = try FileCommandsCore.makeEmptyFile(named: name, in: panel.model.directory)
             reloadPanels()

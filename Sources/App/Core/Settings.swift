@@ -334,25 +334,30 @@ public final class SettingsStore {
 
     private static func migrateTheme(_ initial: Theme, defaults: UserDefaults) -> Theme {
         var theme = initial
-        var changed = false
-        if !defaults.bool(forKey: Key.headerMigration) {
-            defaults.set(true, forKey: Key.headerMigration)
-            if theme.headerBackground == RGBColor(hex: "#0000A8") {
-                theme.headerBackground = Theme.classicBlue.headerBackground
-                theme.headerText = Theme.classicBlue.headerText
-                changed = true
-            }
-        }
-        // The presets' old grey/beige window colour becomes the dialogs' bright surface; a colour picked by hand stays.
-        if !defaults.bool(forKey: Key.chromeMigration) {
-            defaults.set(true, forKey: Key.chromeMigration)
-            if Theme.formerChromes.compactMap(RGBColor.init(hex:)).contains(theme.chrome) {
-                theme.chrome = RGBColor(hex: Theme.dialogSurface)!
-                changed = true
-            }
-        }
-        if changed, let data = try? JSONEncoder().encode(theme) { defaults.set(data, forKey: Key.theme) }
+        let header = migrateHeader(&theme, defaults: defaults)
+        let chrome = migrateChrome(&theme, defaults: defaults)
+        if header || chrome, let data = try? JSONEncoder().encode(theme) { defaults.set(data, forKey: Key.theme) }
         return theme
+    }
+
+    /// Once: the old dark-blue header becomes the classic blue preset's header. True when it changed.
+    private static func migrateHeader(_ theme: inout Theme, defaults: UserDefaults) -> Bool {
+        guard !defaults.bool(forKey: Key.headerMigration) else { return false }
+        defaults.set(true, forKey: Key.headerMigration)
+        guard theme.headerBackground == RGBColor(hex: "#0000A8") else { return false }
+        theme.headerBackground = Theme.classicBlue.headerBackground
+        theme.headerText = Theme.classicBlue.headerText
+        return true
+    }
+
+    /// Once: the presets' old grey/beige window colour becomes the dialogs' bright surface; a colour
+    /// picked by hand stays. True when it changed.
+    private static func migrateChrome(_ theme: inout Theme, defaults: UserDefaults) -> Bool {
+        guard !defaults.bool(forKey: Key.chromeMigration) else { return false }
+        defaults.set(true, forKey: Key.chromeMigration)
+        guard Theme.formerChromes.compactMap(RGBColor.init(hex:)).contains(theme.chrome) else { return false }
+        theme.chrome = RGBColor(hex: Theme.dialogSurface)!
+        return true
     }
 
     private static func migrateOperation(_ initial: OperationOptions, defaults: UserDefaults) -> OperationOptions {

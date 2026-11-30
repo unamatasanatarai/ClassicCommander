@@ -46,6 +46,55 @@ public enum SyncTests {
     }
 
     public static func run(testRunner: (String, () throws -> Void) -> Void) {
+        testRunner("Synchronize: end marks, summaries, property pairs, rotation steps, plans, menu rules") {
+            typealias S = SyncConfirmationController
+            // An operation that ran ends failed / skipped as reported; the running one fails when stopped.
+            try expect(S.finalStatus(.done, failed: true, skipped: false, cancelled: false) == .failed
+                       && S.finalStatus(.running, failed: false, skipped: true, cancelled: false) == .skipped
+                       && S.finalStatus(.running, failed: false, skipped: false, cancelled: true) == .failed
+                       && S.finalStatus(.running, failed: false, skipped: false, cancelled: false) == .done
+                       && S.finalStatus(.done, failed: false, skipped: false, cancelled: true) == .done
+                       && S.finalStatus(.skipped, failed: true, skipped: false, cancelled: true) == .skipped, "final marks")
+            var report = SyncReport()
+            try expect(S.summary(of: report, operations: 1) == "Done – 1 operation", S.summary(of: report, operations: 1))
+            report.cancelled = true
+            report.skipped = ["a: changed"]
+            report.errors = ["b: no", "c: no"]
+            try expect(S.summary(of: report, operations: 3) == "Stopped – 3 operations, 1 skipped, 2 failed", S.summary(of: report, operations: 3))
+            // Copy properties: only pairs on this Mac, in the chosen direction.
+            let now = Date()
+            func info(_ url: String) -> SyncFileInfo { SyncFileInfo(url: URL(string: url)!, size: 1, modified: now, isDirectory: false) }
+            let local = SyncRow(path: "f", left: info("file:///l/f"), right: info("file:///r/f"), state: .different, action: .none, recommended: .none)
+            let remote = SyncRow(path: "f", left: info("file:///l/f"), right: info("ccftp://s/f"), state: .different, action: .none, recommended: .none)
+            let oneSided = SyncRow(path: "f", left: info("file:///l/f"), right: nil, state: .leftOnly, action: .none, recommended: .copyToRight)
+            try expect(SyncWindowController.localPair(of: local, toRight: true).map { [$0.0.path, $0.1.path] } == ["/l/f", "/r/f"]
+                       && SyncWindowController.localPair(of: local, toRight: false).map { [$0.0.path, $0.1.path] } == ["/r/f", "/l/f"]
+                       && SyncWindowController.localPair(of: remote, toRight: true) == nil
+                       && SyncWindowController.localPair(of: oneSided, toRight: true) == nil, "property pairs")
+            try expect(SyncWindowController.copyPropertiesResult(copied: 1, failed: 0).hasPrefix("Properties copied for 1 file.")
+                       && SyncWindowController.copyPropertiesResult(copied: 3, failed: 2) == "Properties copied with 2 failures.", "property results")
+            // Rotation: a remembered step that no longer holds falls back to the action.
+            var stale = local
+            stale.action = .copyToRight
+            stale.rotationStep = 99
+            let order = SyncEngine.rotation(for: stale)
+            try expect(SyncEngine.currentStep(of: stale, in: order) == order.firstIndex(of: .copyToRight), "stale step")
+            try expect(SyncEngine.currentStep(of: local, in: order) == order.count - 1, "default: the last step")
+            // A plan: deleting both sides is two deletions; nothing to do is nothing.
+            var both = local
+            both.action = .deleteBoth
+            var right = local
+            right.action = .deleteRight
+            let cfg = SyncConfiguration(left: URL(fileURLWithPath: "/l"), right: URL(fileURLWithPath: "/r"))
+            let plan = SyncPlan(rows: [both, right, local], config: cfg)
+            try expect(plan.deletions.map(\.destination.path) == ["/l/f", "/r/f", "/r/f"], "deletions: \(plan.deletions.map(\.destination.path))")
+            try expect(SyncAction.deleteLeft.isDeletion && !SyncAction.copyToLeft.isDeletion, "deletion actions")
+            try expect(S.actionLabel(SyncOperation(kind: .makeDirectory, row: local, source: nil, destination: cfg.right, bytes: 0, overwrites: false),
+                                     side: "Right") == "Create folder on Right"
+                       && S.actionLabel(SyncOperation(kind: .copy, row: local, source: nil, destination: cfg.right, bytes: 0, overwrites: true),
+                                        side: "Left") == "Overwrite on Left", "action labels")
+        }
+
         testRunner("Synchronize dialog: only the directions shown in the comparison start ticked") {
             let now = Date()
             func info(_ p: String) -> SyncFileInfo { SyncFileInfo(url: URL(fileURLWithPath: "/tmp/x/" + p), size: 1, modified: now, isDirectory: false) }

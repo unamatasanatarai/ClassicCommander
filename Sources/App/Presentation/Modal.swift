@@ -12,6 +12,8 @@ enum Modal {
     static var opened: ((URL) -> Void)?
     static var launched: ((TerminalLauncher.Launch) -> Void)?
     static var terminated: (() -> Void)?
+    /// Tests: the activation policy the app would have switched to (Dock icon on or off).
+    static var policySet: ((NSApplication.ActivationPolicy) -> Void)?
 
     /// Shows an alert modally and returns the button pressed.
     @discardableResult
@@ -607,6 +609,13 @@ enum Modal {
         if let copied = copied { copied(text); return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    /// Gives the app a Dock icon (and brings it forward) or takes it away.
+    static func setActivationPolicy(_ policy: NSApplication.ActivationPolicy) {
+        if let policySet = policySet { return policySet(policy) }
+        NSApp.setActivationPolicy(policy)
+        if policy == .regular { NSApp.activate(ignoringOtherApps: true) }
     }
 
     /// Quits the app.

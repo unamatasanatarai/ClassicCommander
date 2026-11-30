@@ -189,7 +189,7 @@ enum SelectTests {
             try expect(panel.holdProgress == 0 && menu == nil, "no bar before the hold time")
             panel.contextMenuBarDelay = 0.1
             panel.holdTick(now: Date().addingTimeInterval(1.55))
-            panel.display()
+            if let rep = panel.bitmapImageRepForCachingDisplay(in: panel.bounds) { panel.cacheDisplay(in: panel.bounds, to: rep) }   // draws the bar
             panel.rightMouseUp(with: CoverageTests.mouse(.rightMouseUp, at: point, in: panel))
             try expect(panel.holdRow == nil && menu == nil && panel.model.marked == ["file.txt"], "released early: marked on release, no menu")
             panel.model.clearMarks()

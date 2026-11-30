@@ -688,6 +688,26 @@ public enum CoverageTests {
             pending.results[0] = .pending
             pending.active = []
             try expect(TransfersWindowController.status(of: pending, at: 0).0 == "Not done", "cancelled")
+            // Glyphs, state order, card speed and bar.
+            let glyphs = TransferJob(title: "g", items: Array(repeating: TransferItem(source: .local(local), destination: .local(local), size: 4, isFolder: false),
+                                                              count: 5), isMove: false)
+            glyphs.results = [.done, .failed("x"), .skipped("y"), .pending, .pending]
+            glyphs.active = [3]
+            try expect((0..<5).map { TransfersWindowController.symbol(of: glyphs, at: $0) }
+                       == ["checkmark.circle.fill", "exclamationmark.triangle.fill", "minus.circle.fill", "arrow.right.circle.fill", "clock"], "glyphs")
+            try expect(TransfersWindowController.sortedByState([0, 1, 2, 3, 4], of: glyphs, ascending: true) == [3, 4, 0, 2, 1]
+                       && TransfersWindowController.sortedByState([0, 1, 2, 3, 4], of: glyphs, ascending: false) == [1, 2, 0, 4, 3], "state order")
+            try expect(TransfersWindowController.speedText(of: glyphs) == "", "queued: no speed")
+            glyphs.state = .running
+            try expect(TransfersWindowController.speedText(of: glyphs).contains("/s · "), TransfersWindowController.speedText(of: glyphs))
+            try expect(TransfersWindowController.progress(of: glyphs) < 1, "running: partial bar")
+            glyphs.results = Array(repeating: .done, count: 5)
+            glyphs.state = .finished
+            try expect(TransfersWindowController.progress(of: glyphs) == 1, "finished: full bar")
+            // The key monitor lets keys through unless this window is key and handles them.
+            let esc = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                       characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+            try expect(window.filterKey(esc) === esc, "not the key window: passes")
             window.removeCompletedBox.state = .off
             window.removeCompletedToggled()
             _ = window.tableView(window.table, viewFor: window.table.tableColumns[0], row: 0)
@@ -1297,7 +1317,17 @@ public enum CoverageTests {
             dialog.table.deselectAll(nil)
             send(dialog, "copyPropertiesToRight")
             _ = dialog.validateMenuItem(NSMenuItem())
+            dialog.viewDifferences()                                    // nothing selected: beep
             dialog.table.selectRowIndexes(IndexSet(0..<dialog.visibleRows.count), byExtendingSelection: false)
+            try expect(dialog.validateMenuItem(NSMenuItem(title: "", action: #selector(SyncWindowController.compare), keyEquivalent: "")),
+                       "items without a rule stay enabled")
+            // "Only selected": the names marked in the panels, none marked: everything.
+            dialog.onlySelectedBox.state = .on
+            try expect(dialog.onlyNames() == nil, "nothing marked")
+            view.leftView.model.markAll(true)
+            try expect(dialog.onlyNames()?.isEmpty == false, "marked names: \(dialog.onlyNames() ?? [])")
+            view.leftView.model.markAll(false)
+            dialog.onlySelectedBox.state = .off
             let both = dialog.visibleRows.firstIndex { $0.left != nil && $0.right != nil && $0.path == "text.txt" }!
             for col in 0..<dialog.table.tableColumns.count {
                 dialog.handleDoubleClick(row: both, column: col)
@@ -1562,6 +1592,22 @@ public enum CoverageTests {
             s.display.showStatusBarIcon = false
             store.save(s)
             try expect(app.statusBarController == nil, "status icon removed")
+            // Options → Display → Dock icon switches the activation policy (recorded, never applied, in tests).
+            var policies: [NSApplication.ActivationPolicy] = []
+            Modal.policySet = { policies.append($0) }
+            app.activatesApp = true
+            s.display.showStatusBarIcon = true                 // menu bar only needs the menu bar icon
+            s.display.showDockIcon = NSApp.activationPolicy() != .regular
+            store.save(s)
+            app.activatesApp = false
+            Modal.policySet = { _ in }
+            try expect(policies == [s.display.showDockIcon ? .regular : .accessory], "Dock policy applied: \(policies)")
+            s.display.showDockIcon = true
+            s.display.showStatusBarIcon = false
+            store.save(s)
+            try expect(AppDelegate.dockPolicyChange(showDockIcon: true, current: .regular) == nil
+                       && AppDelegate.dockPolicyChange(showDockIcon: false, current: .regular) == .accessory
+                       && AppDelegate.dockPolicyChange(showDockIcon: true, current: .accessory) == .regular, "Dock policy decisions")
             var opened: URL?
             Modal.opened = { opened = $0 }
             commander.onOpenFile?(URL(fileURLWithPath: "/tmp"))
@@ -1769,6 +1815,25 @@ public enum CoverageTests {
 
             let view = commander(dir)
             let panel = view.activeView
+
+            // A copy / move that could not be planned reports why; a cancelled one says nothing.
+            let planPrompts = StubPrompts()
+            view.fileCommands.prompts = planPrompts
+            view.fileCommands.handlePlanFailure(CocoaError(.fileReadNoPermission), move: true)
+            view.fileCommands.handlePlanFailure(FTPError.cancelled, move: false)
+            try expect(planPrompts.problems.count == 1, "plan failure reported once: \(planPrompts.problems)")
+            view.fileCommands.prompts = AlertPrompts()
+            // Pack: only local sources with something marked, into a plain local folder.
+            try expect(FileCommands.canPack(from: panel.model, items: panel.model.entries, to: dir), "local: packs")
+            try expect(!FileCommands.canPack(from: panel.model, items: [], to: dir)
+                       && !FileCommands.canPack(from: panel.model, items: panel.model.entries, to: URL(string: "ccftp://s/www")!), "nothing / server: no")
+            func entry(_ name: String, _ kind: FileEntry.Kind) -> FileEntry { FileEntry(name: name, url: dir.appendingPathComponent(name), kind: kind) }
+            try expect(FileCommands.describe([entry("m", .directory)]) == "folder “m”"
+                       && FileCommands.describe([entry("a", .file), entry("b", .file), entry("m", .directory)]) == "2 files and 1 folder"
+                       && FileCommands.describe([entry("m", .directory), entry("n", .directory)]) == "2 folders", "descriptions")
+            try expect(EntryFormatter.counted(1, "file") == "1 file" && EntryFormatter.counted(0, "file") == "0 files", "counted")
+            try expect(PanelView.holdProgress(held: 0.5, hold: 1, delay: 1) == 0 && PanelView.holdProgress(held: 2, hold: 1, delay: 0) == 1
+                       && PanelView.holdProgress(held: 0.75, hold: 1, delay: 0.5) == 0.5, "hold bar")
 
             view.perform(.sortByName)
             view.perform(.sortByExtension)

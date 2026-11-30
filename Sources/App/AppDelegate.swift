@@ -421,11 +421,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
     /// Options → Display: the app has a Dock icon (and its menu bar), or runs from the menu bar icon only.
     private func applyDockPolicy() {
-        guard activatesApp else { return }
-        let policy: NSApplication.ActivationPolicy = settings.display.showDockIcon ? .regular : .accessory
-        guard NSApp.activationPolicy() != policy else { return }
-        NSApp.setActivationPolicy(policy)
-        if policy == .regular { NSApp.activate(ignoringOtherApps: true) }
+        guard activatesApp,
+              let policy = Self.dockPolicyChange(showDockIcon: settings.display.showDockIcon, current: NSApp.activationPolicy()) else { return }
+        Modal.setActivationPolicy(policy)
+    }
+
+    /// The policy to switch to for the Dock icon setting; nil when the app already has it.
+    static func dockPolicyChange(showDockIcon: Bool, current: NSApplication.ActivationPolicy) -> NSApplication.ActivationPolicy? {
+        let policy: NSApplication.ActivationPolicy = showDockIcon ? .regular : .accessory
+        return policy == current ? nil : policy
     }
 
     /// Shows or removes the floppy icon in the menu bar (Options → Display).
@@ -517,24 +521,25 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                                                name: SettingsStore.didChange, object: settings)
         commander.onOpenFile = Modal.open
         commander.onFolderChange = { [weak self] side, folder in self?.settings.rememberFolder(folder, side: side) }
-        for side in [CommanderModel.Side.left, .right] {
-            let saved = settings.tabs(side)
-            if !saved.paths.isEmpty {
-                commander.restoreTabs(PanelTabs(saved: saved.paths, active: saved.active,
-                                                fallback: commander.view(for: side).model.directory), side: side)
-            }
-        }
+        for side in [CommanderModel.Side.left, .right] { restoreTabsAndSort(of: side, in: commander) }
         commander.onTabsChange = { [weak self] side, tabs in self?.settings.saveTabs(tabs, side: side) }
-        for side in [CommanderModel.Side.left, .right] {
-            let panel = commander.view(for: side)
-            panel.model.restoreSort(settings.sortOrder(side), visibleRows: panel.visibleRows)
-            panel.model.onSortChange = { [weak self, weak panel] in
-                if let order = panel?.model.sortOrder { self?.settings.saveSortOrder(order, side: side) }
-            }
-        }
         commander.splitRatio = settings.splitRatio
         commander.onSplitChange = { [weak self] ratio in self?.settings.splitRatio = ratio }
         return commander
+    }
+
+    /// A panel's saved tabs and sort order, and its sort order saved again whenever it changes.
+    private func restoreTabsAndSort(of side: CommanderModel.Side, in commander: CommanderView) {
+        let saved = settings.tabs(side)
+        if !saved.paths.isEmpty {
+            commander.restoreTabs(PanelTabs(saved: saved.paths, active: saved.active,
+                                            fallback: commander.view(for: side).model.directory), side: side)
+        }
+        let panel = commander.view(for: side)
+        panel.model.restoreSort(settings.sortOrder(side), visibleRows: panel.visibleRows)
+        panel.model.onSortChange = { [weak self, weak panel] in
+            if let order = panel?.model.sortOrder { self?.settings.saveSortOrder(order, side: side) }
+        }
     }
 
     private func makeDebugTitlebarAccessory() -> NSTitlebarAccessoryViewController {

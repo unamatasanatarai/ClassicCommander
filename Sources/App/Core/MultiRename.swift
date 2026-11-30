@@ -254,16 +254,19 @@ public enum MultiRename {
     /// A short, plain reason for a failed rename.
     public static func shortReason(_ error: Error) -> String {
         let ns = error as NSError
-        guard ns.domain == NSCocoaErrorDomain else { return ns.localizedDescription }
-        switch ns.code {
-        case NSFileWriteNoPermissionError, NSFileReadNoPermissionError: return "no permission to change this file"
-        case NSFileWriteFileExistsError: return "a file with that name exists"
-        case NSFileNoSuchFileError, NSFileReadNoSuchFileError: return "the file is no longer there"
-        case NSFileWriteVolumeReadOnlyError: return "the disk is read-only"
-        case NSFileWriteInvalidFileNameError: return "the name is not allowed here"
-        default: return ns.localizedDescription
-        }
+        guard ns.domain == NSCocoaErrorDomain, let reason = cocoaReasons[ns.code] else { return ns.localizedDescription }
+        return reason
     }
+
+    private static let cocoaReasons: [Int: String] = [
+        NSFileWriteNoPermissionError: "no permission to change this file",
+        NSFileReadNoPermissionError: "no permission to change this file",
+        NSFileWriteFileExistsError: "a file with that name exists",
+        NSFileNoSuchFileError: "the file is no longer there",
+        NSFileReadNoSuchFileError: "the file is no longer there",
+        NSFileWriteVolumeReadOnlyError: "the disk is read-only",
+        NSFileWriteInvalidFileNameError: "the name is not allowed here",
+    ]
 
     public static func apply(_ rows: [Row], rename: (URL, URL) throws -> Void) -> Outcome {
         let moves = rows.filter(\.changes).map { ($0.entry.url, $0.entry.url.deletingLastPathComponent().appendingPathComponent($0.newName)) }

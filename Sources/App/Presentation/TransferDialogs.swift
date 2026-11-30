@@ -193,8 +193,8 @@ final class TransferDialogController: NSWindowController, NSComboBoxDelegate {
     func show(_ stats: TransferStats) {
         self.stats = stats
         let f = EntryFormatter.shared
-        var text = "\(f.size(stats.bytes, as: sizeFormat)) · \(stats.files) file\(stats.files == 1 ? "" : "s")"
-        if stats.folders > 0 { text += " · \(stats.folders) folder\(stats.folders == 1 ? "" : "s")" }
+        var text = "\(f.size(stats.bytes, as: sizeFormat)) · \(EntryFormatter.counted(stats.files, "file"))"
+        if stats.folders > 0 { text += " · " + EntryFormatter.counted(stats.folders, "folder") }
         if !stats.complete { text += " (server folders not counted)" }
         statsLabel.stringValue = text
     }
@@ -262,13 +262,25 @@ final class ConflictDialogController: NSWindowController {
         bar.wantsLayer = true
         bar.layer?.backgroundColor = tint.cgColor
         bar.layer?.cornerRadius = 2
+        let row = NSStackView(views: [Self.cardIcon(tint), cardText(location, tag: tag, newer: newer, color: secondary), NSView(),
+                                      cardFacts(size: size, date: date, color: secondary)])
+        row.alignment = .centerY
+        row.spacing = 12
+        return Self.cardBox(location, bar: bar, row: row)
+    }
 
+    private static func cardIcon(_ tint: NSColor) -> NSImageView {
         let icon = NSImageView()
         if let doc = NSImage(systemSymbolName: "doc", accessibilityDescription: nil) {
             icon.image = doc.withSymbolConfiguration(.init(pointSize: 20, weight: .light)) ?? doc
         }
         icon.contentTintColor = tint
+        icon.widthAnchor.constraint(equalToConstant: 22).isActive = true
+        return icon
+    }
 
+    /// The name with what it is, its folder below.
+    private func cardText(_ location: TransferLocation, tag: String, newer: Bool, color secondary: NSColor) -> NSStackView {
         let name = NSTextField(labelWithString: location.name)
         name.font = .systemFont(ofSize: 15, weight: .semibold)
         name.lineBreakMode = .byTruncatingMiddle
@@ -289,7 +301,15 @@ final class ConflictDialogController: NSWindowController {
         text.orientation = .vertical
         text.alignment = .leading
         text.spacing = 2
+        for label in [name, what, folder] {
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        name.setContentCompressionResistancePriority(.defaultLow + 1, for: .horizontal)   // the tag gives way first
+        return text
+    }
 
+    /// Size and date, right-aligned.
+    private func cardFacts(size: Int64?, date: Date?, color secondary: NSColor) -> NSStackView {
         let sizeLabel = NSTextField(labelWithString: size.map { EntryFormatter.shared.size($0, as: sizeFormat) } ?? "size unknown")
         sizeLabel.font = .systemFont(ofSize: 12)
         sizeLabel.textColor = .secondaryLabelColor
@@ -301,16 +321,10 @@ final class ConflictDialogController: NSWindowController {
         facts.alignment = .trailing
         facts.spacing = 4
         facts.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return facts
+    }
 
-        for label in [name, what, folder] {
-            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        }
-        name.setContentCompressionResistancePriority(.defaultLow + 1, for: .horizontal)   // the tag gives way first
-
-        let row = NSStackView(views: [icon, text, NSView(), facts])
-        row.alignment = .centerY
-        row.spacing = 12
-
+    private static func cardBox(_ location: TransferLocation, bar: NSView, row: NSView) -> NSBox {
         let box = NSBox()
         box.boxType = .custom
         box.titlePosition = .noTitle
@@ -334,7 +348,6 @@ final class ConflictDialogController: NSWindowController {
             row.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
             row.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
             row.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
-            icon.widthAnchor.constraint(equalToConstant: 22),
         ])
         return box
     }
