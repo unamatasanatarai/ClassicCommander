@@ -711,7 +711,7 @@ public enum CoverageTests {
             window.removeCompletedBox.state = .off
             window.removeCompletedToggled()
             _ = window.tableView(window.table, viewFor: window.table.tableColumns[0], row: 0)
-            if let failed = window.tableView(window.table, viewFor: nil, row: 0) as? NSView {
+            if let failed = window.tableView(window.table, viewFor: nil, row: 0) {
                 for b in allButtons(in: failed) { b.performClick(nil) }   // the ↻ on the failed job's card
             }
             try expect(manager.jobs.count == 2, "retry queued")
