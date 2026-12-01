@@ -69,9 +69,14 @@ public enum FuzzyMatch {
     /// The items whose text matches, best first; an empty query keeps everything in order.
     public static func filter<T>(_ items: [T], query: String, text: (T) -> String) -> [T] {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return items }
-        return items.enumerated()
-            .compactMap { pair in score(query, in: text(pair.element)).map { (pair.offset, pair.element, $0) } }
-            .sorted { $0.2 != $1.2 ? $0.2 > $1.2 : $0.0 < $1.0 }
-            .map(\.1)
+        typealias Ranked = (offset: Int, item: T, score: Int)
+        var ranked: [Ranked] = []
+        for (offset, item) in items.enumerated() {
+            if let s: Int = score(query, in: text(item)) { ranked.append((offset, item, s)) }
+        }
+        ranked.sort { (a: Ranked, b: Ranked) -> Bool in
+            a.score != b.score ? a.score > b.score : a.offset < b.offset
+        }
+        return ranked.map { (r: Ranked) -> T in r.item }
     }
 }

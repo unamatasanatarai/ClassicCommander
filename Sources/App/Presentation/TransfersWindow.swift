@@ -335,9 +335,11 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
 
     private static func activePendingStatus(of job: TransferJob, at index: Int) -> (String, NSColor) {
         if job.cancelFlag.isCancelled { return ("Cancelling…", .systemOrange) }
-        let size = job.items[index].size
-        let percent = size > 0 ? " \(Int(100 * Double(job.partial[index] ?? 0) / Double(size))) %" : "…"
-        return ((job.isMove ? "Moving" : "Copying") + percent, .systemBlue)
+        let size = Double(job.items[index].size)
+        let done = Double(job.partial[index] ?? 0)
+        let percent: String = size > 0 ? " \(Int(100 * done / size)) %" : "…"
+        let verb: String = job.isMove ? "Moving" : "Copying"
+        return (verb + percent, .systemBlue)
     }
 
     @objc private func closeWindow() { close() }

@@ -1,0 +1,537 @@
+{
+  "display" : {
+    "showDockIcon" : true,
+    "showFolderBrackets" : true,
+    "showFunctionKeyBar" : true,
+    "showHiddenFiles" : true,
+    "showStatusBarIcon" : true,
+    "sizeFormat" : "bytes",
+    "tabBar" : "whenSeveral"
+  },
+  "format" : "ClassicCommander settings",
+  "keys" : {
+    "closeTab" : [
+      {
+        "keyCode" : 13,
+        "modifiers" : 8
+      }
+    ],
+    "compareByDate" : [
+
+    ],
+    "compareBySize" : [
+
+    ],
+    "copy" : [
+      {
+        "keyCode" : 23,
+        "modifiers" : 0
+      },
+      {
+        "keyCode" : 96,
+        "modifiers" : 0
+      }
+    ],
+    "copyNames" : [
+
+    ],
+    "copyNamesWithDetails" : [
+
+    ],
+    "copyPaths" : [
+
+    ],
+    "copyPathsWithDetails" : [
+
+    ],
+    "cursorDown" : [
+      {
+        "keyCode" : 125,
+        "modifiers" : 0
+      },
+      {
+        "keyCode" : 38,
+        "modifiers" : 0
+      }
+    ],
+    "cursorUp" : [
+      {
+        "keyCode" : 126,
+        "modifiers" : 0
+      },
+      {
+        "keyCode" : 40,
+        "modifiers" : 0
+      }
+    ],
+    "delete" : [
+      {
+        "keyCode" : 28,
+        "modifiers" : 0
+      },
+      {
+        "keyCode" : 100,
+        "modifiers" : 0
+      },
+      {
+        "keyCode" : 51,
+        "modifiers" : 0
+      }
+    ],
+    "deletePermanently" : [
+      {
+        "keyCode" : 51,
+        "modifiers" : 4
+      }
+    ],
+    "deselectAll" : [
+      {
+        "keyCode" : 27,
+        "modifiers" : 1
+      },
+      {
+        "keyCode" : 78,
+        "modifiers" : 1
+      }
+    ],
+    "deselectByMask" : [
+      {
+        "keyCode" : 27,
+        "modifiers" : 0
+      },
+      {
+        "keyCode" : 78,
+        "modifiers" : 0
+      }
+    ],
+    "deselectSameExtension" : [
+
+    ],
+    "directoryHotlist" : [
+      {
+        "keyCode" : 2,
+        "modifiers" : 1
+      }
+    ],
+    "editFile" : [
+      {
+        "keyCode" : 21,
+        "modifiers" : 0
+      },
+      {
+        "keyCode" : 118,
+        "modifiers" : 0
+      }
+    ],
+    "editNewFile" : [
+      {
+        "keyCode" : 21,
+        "modifiers" : 4
+      },
+      {
+        "keyCode" : 118,
+        "modifiers" : 4
+      }
+    ],
+    "enterFolder" : [
+      {
+        "keyCode" : 124,
+        "modifiers" : 0
+      },
+      {
+        "keyCode" : 37,
+        "modifiers" : 0
+      }
+    ],
+    "findFiles" : [
+      {
+        "keyCode" : 26,
+        "modifiers" : 2
+      },
+      {
+        "keyCode" : 98,
+        "modifiers" : 2
+      }
+    ],
+    "firstItem" : [
+      {
+        "keyCode" : 5,
+        "modifiers" : 0
+      },
+      {
+        "keyCode" : 5,
+        "modifiers" : 8
+      }
+    ],
+    "ftpConnect" : [
+      {
+        "keyCode" : 3,
+        "modifiers" : 1
+      }
+    ],
+    "ftpDisconnect" : [
+      {
+        "keyCode" : 3,
+        "modifiers" : 5
+      }
+    ],
+    "ftpNewConnection" : [
+
+    ],
+    "ftpTransfers" : [
+
+    ],
+    "goDownloads" : [
+
+    ],
+    "goHome" : [
+      {
+        "keyCode" : 50,
+        "modifiers" : 4
+      }
+    ],
+    "goRoot" : [
+      {
+        "keyCode" : 44,
+        "modifiers" : 8
+      }
+    ],
+    "invertSelection" : [
+      {
+        "keyCode" : 28,
+        "modifiers" : 4
+      },
+      {
+        "keyCode" : 67,
+        "modifiers" : 0
+      }
+    ],
+    "lastItem" : [
+      {
+        "keyCode" : 5,
+        "modifiers" : 4
+      },
+      {
+        "keyCode" : 5,
+        "modifiers" : 12
+      }
+    ],
+    "leftLocationMenu" : [
+      {
+        "keyCode" : 18,
+        "modifiers" : 2
+      }
+    ],
+    "move" : [
+      {
+        "keyCode" : 22,
+        "modifiers" : 0
+      },
+      {
+        "keyCode" : 97,
+        "modifiers" : 0
+      }
+    ],
+    "multiRename" : [
+      {
+        "keyCode" : 46,
+        "modifiers" : 1
+      }
+    ],
+    "newFolder" : [
+      {
+        "keyCode" : 26,
+        "modifiers" : 0
+      },
+      {
+        "keyCode" : 98,
+        "modifiers" : 0
+      }
+    ],
+    "newTab" : [
+      {
+        "keyCode" : 17,
+        "modifiers" : 8
+      }
+    ],
+    "nextTab" : [
+      {
+        "keyCode" : 48,
+        "modifiers" : 1
+      }
+    ],
+    "open" : [
+      {
+        "keyCode" : 36,
+        "modifiers" : 0
+      }
+    ],
+    "openInFinder" : [
+      {
+        "keyCode" : 31,
+        "modifiers" : 8
+      }
+    ],
+    "openTerminal" : [
+      {
+        "keyCode" : 38,
+        "modifiers" : 8
+      }
+    ],
+    "packFiles" : [
+      {
+        "keyCode" : 35,
+        "modifiers" : 10
+      }
+    ],
+    "pageDown" : [
+      {
+        "keyCode" : 2,
+        "modifiers" : 0
+      }
+    ],
+    "pageUp" : [
+      {
+        "keyCode" : 32,
+        "modifiers" : 0
+      }
+    ],
+    "parentFolder" : [
+      {
+        "keyCode" : 123,
+        "modifiers" : 0
+      },
+      {
+        "keyCode" : 4,
+        "modifiers" : 0
+      }
+    ],
+    "previousTab" : [
+      {
+        "keyCode" : 48,
+        "modifiers" : 5
+      }
+    ],
+    "quickFilter" : [
+      {
+        "keyCode" : 1,
+        "modifiers" : 1
+      }
+    ],
+    "refresh" : [
+      {
+        "keyCode" : 15,
+        "modifiers" : 1
+      },
+      {
+        "keyCode" : 19,
+        "modifiers" : 0
+      }
+    ],
+    "renameInPlace" : [
+      {
+        "keyCode" : 22,
+        "modifiers" : 4
+      },
+      {
+        "keyCode" : 97,
+        "modifiers" : 4
+      }
+    ],
+    "reopenQuickSearch" : [
+      {
+        "keyCode" : 1,
+        "modifiers" : 5
+      }
+    ],
+    "restoreSelection" : [
+
+    ],
+    "reverseOrder" : [
+
+    ],
+    "rightLocationMenu" : [
+      {
+        "keyCode" : 19,
+        "modifiers" : 2
+      }
+    ],
+    "selectAll" : [
+      {
+        "keyCode" : 24,
+        "modifiers" : 1
+      },
+      {
+        "keyCode" : 24,
+        "modifiers" : 5
+      },
+      {
+        "keyCode" : 69,
+        "modifiers" : 1
+      }
+    ],
+    "selectByMask" : [
+      {
+        "keyCode" : 24,
+        "modifiers" : 4
+      },
+      {
+        "keyCode" : 24,
+        "modifiers" : 0
+      },
+      {
+        "keyCode" : 69,
+        "modifiers" : 0
+      }
+    ],
+    "selectSameExtension" : [
+
+    ],
+    "showAllFiles" : [
+
+    ],
+    "showCustomFilter" : [
+
+    ],
+    "showMarkedOnly" : [
+
+    ],
+    "showPrograms" : [
+
+    ],
+    "sortByDate" : [
+      {
+        "keyCode" : 22,
+        "modifiers" : 1
+      }
+    ],
+    "sortByExtension" : [
+      {
+        "keyCode" : 21,
+        "modifiers" : 1
+      }
+    ],
+    "sortByName" : [
+      {
+        "keyCode" : 20,
+        "modifiers" : 1
+      }
+    ],
+    "sortBySize" : [
+      {
+        "keyCode" : 23,
+        "modifiers" : 1
+      }
+    ],
+    "sortUnsorted" : [
+      {
+        "keyCode" : 26,
+        "modifiers" : 1
+      }
+    ],
+    "swapPanels" : [
+      {
+        "keyCode" : 32,
+        "modifiers" : 1
+      }
+    ],
+    "switchPanel" : [
+      {
+        "keyCode" : 48,
+        "modifiers" : 0
+      }
+    ],
+    "synchronizeDirs" : [
+      {
+        "keyCode" : 26,
+        "modifiers" : 6
+      }
+    ],
+    "toggleFolderBrackets" : [
+
+    ],
+    "toggleFunctionKeyBar" : [
+
+    ],
+    "toggleHiddenFiles" : [
+
+    ],
+    "toggleSelection" : [
+      {
+        "keyCode" : 49,
+        "modifiers" : 0
+      },
+      {
+        "keyCode" : 34,
+        "modifiers" : 0
+      }
+    ],
+    "unpackFiles" : [
+      {
+        "keyCode" : 32,
+        "modifiers" : 10
+      }
+    ],
+    "view" : [
+      {
+        "keyCode" : 20,
+        "modifiers" : 0
+      },
+      {
+        "keyCode" : 99,
+        "modifiers" : 0
+      }
+    ]
+  },
+  "operation" : {
+    "autoRefresh" : "everything",
+    "contextMenuBarDelay" : 100,
+    "contextMenuHold" : 0.5,
+    "editorApp" : "\/Users\/citizen\/dev\/Notepad\/build\/Notepad.app",
+    "finderOpensIn" : "right",
+    "maskSelectsFolders" : true,
+    "maxDownloads" : 0,
+    "maxLocals" : 1,
+    "maxTransfers" : 6,
+    "maxUploads" : 3,
+    "renameSelectsExtension" : false,
+    "selectionHidesOthers" : true,
+    "spaceCalculatesFolderSize" : true,
+    "spaceMovesCursorDown" : true,
+    "terminalApp" : "\/Applications\/Alacritty.app",
+    "terminalArguments" : "--working-directory {dir}"
+  },
+  "quickLocations" : [
+    {
+      "name" : ".cache",
+      "path" : "\/Users\/citizen\/.cache"
+    }
+  ],
+  "quickSearch" : {
+    "activation" : "off",
+    "filterByDefault" : true
+  },
+  "theme" : {
+    "accent" : "#0A63E0",
+    "activePathBackground" : "#0000A8",
+    "activePathText" : "#FFFFFF",
+    "activeTabBackground" : "#FFFFFF",
+    "activeTabText" : "#000000",
+    "background" : "#0000A8",
+    "background2" : "#0000A8",
+    "chrome" : "#F4F4F4",
+    "chromeText" : "#000000",
+    "cursorBackground" : "#00A8A8",
+    "cursorText" : "#000000",
+    "directoryText" : "#FFFFFF",
+    "headerBackground" : "#F4F4F4",
+    "headerText" : "#000000",
+    "inactivePathBackground" : "#0000A8",
+    "inactivePathText" : "#FFFFFF",
+    "lines" : "#55FFFF",
+    "markOnCursorText" : "#FFFF55",
+    "markText" : "#FFFF55",
+    "text" : "#FFFFFF"
+  },
+  "version" : 1
+}

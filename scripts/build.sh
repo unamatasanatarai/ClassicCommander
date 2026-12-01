@@ -89,7 +89,8 @@ if [[ "${DEBUG:-0}" == "1" || "${CONFIGURATION:-}" == "debug" ]]; then
     swiftc_flags=(
         -Onone
         -DDEBUG
-        -num-threads "$(sysctl -n hw.ncpu)"
+        -enable-batch-mode
+        -j "$(sysctl -n hw.ncpu)"
     )
     if [[ ${#arch_list[@]} -eq 1 ]]; then
         obj_dir="${build_dir}/obj/${arch_list[0]}"

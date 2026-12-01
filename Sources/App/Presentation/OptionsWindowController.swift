@@ -52,6 +52,11 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
     let terminalPopup = NSPopUpButton()
     let terminalArgumentsField = NSTextField()
     let editorPopup = NSPopUpButton()
+    private let terminalHeading = NSTextField(labelWithString: "")
+    private let editorHeading = NSTextField(labelWithString: "")
+    private let spaceSelectionHeading = NSTextField(labelWithString: "")
+    private let ftpConnectionInfo = NSTextField(wrappingLabelWithString: "")
+    private var openFTPManagerButton: NSButton?
     private let transferSteppers = [NSStepper(), NSStepper(), NSStepper()]
     private let moveDownCheckbox = NSButton(checkboxWithTitle: "Space moves the cursor down after selecting",
                                             target: nil, action: nil)
@@ -59,7 +64,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
     let hideOthersCheckbox = NSButton(checkboxWithTitle: "Selecting by mask, extension or comparison hides all other files (Esc shows them)",
                                       target: nil, action: nil)
     /// + / − also select folders (off: files only).
-    let maskFoldersCheckbox = NSButton(checkboxWithTitle: "+ / − select folders too (off: files only)", target: nil, action: nil)
+    let maskFoldersCheckbox = NSButton(checkboxWithTitle: "Select / deselect by mask includes folders (off: files only)", target: nil, action: nil)
     /// ⇧6 preselects the extension too.
     let renameExtensionCheckbox = NSButton(checkboxWithTitle: "⇧6 Rename preselects the extension too (off: only the name)",
                                            target: nil, action: nil)
@@ -156,7 +161,10 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
             v.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(v)
         }
-        shortcutsPage.onChange = { [weak self] keys in self?.working.keys = keys }
+        shortcutsPage.onChange = { [weak self] keys in
+            self?.working.keys = keys
+            self?.syncShortcutHints()
+        }
         sidebar.onSelect = { [weak self] index in self?.showPage(index) }
 
         let ok = button("OK", action: #selector(okPressed), key: "\r")
@@ -316,7 +324,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
     private func buildOperationPage() -> NSView {
         let title = NSTextField(labelWithString: "Operation")
         title.font = .boldSystemFont(ofSize: 15)
-        let heading = NSTextField(labelWithString: "Selection with Space:")
+        let heading = spaceSelectionHeading
         for box in [sizeCheckbox, moveDownCheckbox, hideOthersCheckbox, maskFoldersCheckbox, renameExtensionCheckbox] {
             box.target = self
             box.action = #selector(operationToggled)
@@ -383,14 +391,12 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         ])
         terminalGrid.column(at: 0).xPlacement = .trailing
         terminalGrid.rowSpacing = 6
-        let terminalHeading = NSTextField(labelWithString: "Open terminal here (⌃⇧T):")
         let terminalHint = NSTextField(wrappingLabelWithString: "{dir} is replaced by the folder, e.g. Alacritty: --working-directory {dir}")
         terminalHint.textColor = .secondaryLabelColor
         terminalHint.font = .systemFont(ofSize: 11)
         terminalHint.preferredMaxLayoutWidth = 380
         editorPopup.target = self
         editorPopup.action = #selector(editorChosen)
-        let editorHeading = NSTextField(labelWithString: "Text editor for Edit (4) and Edit new file (⇧4):")
         let editorRow = NSStackView(views: [NSTextField(labelWithString: "Editor:"), editorPopup])
         editorRow.spacing = 8
         let stack = NSStackView(views: [title, heading, sizeCheckbox, moveDownCheckbox, selectionHeading, maskFoldersCheckbox, hideOthersCheckbox, renameExtensionCheckbox, holdRow, barDelayRow,
@@ -507,16 +513,13 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
 
         let connectionHeading = NSTextField(labelWithString: "Connections & Security")
         connectionHeading.font = .systemFont(ofSize: 13, weight: .semibold)
-        let connectionInfo = NSTextField(wrappingLabelWithString: """
-            Saved FTP, FTPS, and SFTP connections are configured in the Connection Manager (⌃F).
-            Passwords and SSH passphrases are stored encrypted in the macOS Keychain.
-            Supported protocols: FTP (active/passive), FTPS (explicit AUTH TLS & implicit TLS), SFTP.
-            """)
+        let connectionInfo = ftpConnectionInfo
         connectionInfo.textColor = .secondaryLabelColor
         connectionInfo.font = .systemFont(ofSize: 12)
         connectionInfo.preferredMaxLayoutWidth = 520
 
-        let openManagerButton = button("Open FTP Connection Manager… (⌃F)", action: #selector(openFTPManagerPressed), key: "")
+        let openManagerButton = button("Open FTP Connection Manager…", action: #selector(openFTPManagerPressed), key: "")
+        openFTPManagerButton = openManagerButton
 
         let stack = NSStackView(views: [title, transfersHeading, grid, hint, sep, connectionHeading, connectionInfo, openManagerButton])
         stack.orientation = .vertical
@@ -630,6 +633,52 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         terminalArgumentsField.stringValue = working.operation.terminalArguments
         reloadEditorPopup()
         syncTransferLimitControls()
+        syncShortcutHints()
+    }
+
+    private func syncShortcutHints() {
+        let keys = working.keys
+        func joined(_ action: CommandAction, separator: String = ", ") -> String {
+            keys.keys(for: action).map(\.displayName).joined(separator: separator)
+        }
+        let hiddenKeys = joined(.toggleHiddenFiles)
+        hiddenFilesCheckbox.title = "Show hidden files (names starting with a dot)"
+            + (hiddenKeys.isEmpty ? "" : "  \(hiddenKeys)")
+        let newTabKeys = joined(.newTab)
+        let newTabPart = newTabKeys.isEmpty ? "" : "\(newTabKeys) new tab, "
+        tabBarAlwaysCheckbox.title = "Always show the tab bar (even with one tab; \(newTabPart)middle-click closes)"
+
+        let selectKeys = joined(.toggleSelection)
+        spaceSelectionHeading.stringValue = selectKeys.isEmpty ? "Selection:" : "Selection with \(selectKeys):"
+        let selectSubject = selectKeys.isEmpty ? "Selecting" : selectKeys
+        sizeCheckbox.title = "\(selectSubject) calculates the size of folders"
+        moveDownCheckbox.title = "\(selectSubject) moves the cursor down after selecting"
+
+        let renameKeys = joined(.renameInPlace)
+        renameExtensionCheckbox.title = (renameKeys.isEmpty ? "" : "\(renameKeys) ")
+            + "Rename preselects the extension too (off: only the name)"
+        if let offRadio = autoRefreshRadios.first {
+            let refreshKeys = joined(.refresh, separator: " or ")
+            offRadio.title = refreshKeys.isEmpty
+                ? "Off (manual refresh only)"
+                : "Off (press \(refreshKeys) to refresh manually)"
+        }
+        let terminalKeys = joined(.openTerminal)
+        terminalHeading.stringValue = terminalKeys.isEmpty ? "Open terminal here:" : "Open terminal here (\(terminalKeys)):"
+        let editKeys = joined(.editFile)
+        let newKeys = joined(.editNewFile)
+        let editHint = editKeys.isEmpty ? "" : " (\(editKeys))"
+        let newHint = newKeys.isEmpty ? "" : " (\(newKeys))"
+        editorHeading.stringValue = "Text editor for Edit\(editHint) and Edit new file\(newHint):"
+
+        let ftpKeys = joined(.ftpConnect)
+        let ftpHint = ftpKeys.isEmpty ? "" : " (\(ftpKeys))"
+        ftpConnectionInfo.stringValue = """
+            Saved FTP, FTPS, and SFTP connections are configured in the Connection Manager\(ftpHint).
+            Passwords and SSH passphrases are stored encrypted in the macOS Keychain.
+            Supported protocols: FTP (active/passive), FTPS (explicit AUTH TLS & implicit TLS), SFTP.
+            """
+        openFTPManagerButton?.title = "Open FTP Connection Manager…\(ftpHint)"
     }
 
     private func syncTransferLimitControls() {
@@ -936,7 +985,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Use the terminal from the imported settings?"
-        alert.informativeText = "Open Terminal Here (⌃⇧T) would start:\n\n\(command)\n\nOnly accept this if you trust where the settings file came from."
+        alert.informativeText = "Open Terminal Here would start:\n\n\(command)\n\nOnly accept this if you trust where the settings file came from."
         alert.addButton(withTitle: "Keep My Terminal")
         alert.addButton(withTitle: "Use Imported Terminal")
         return Modal.run(alert) == .alertSecondButtonReturn

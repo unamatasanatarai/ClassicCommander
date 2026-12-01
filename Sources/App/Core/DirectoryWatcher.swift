@@ -11,9 +11,9 @@ public enum AutoRefresh: String, Codable, CaseIterable {
 
     public var label: String {
         switch self {
-        case .off: return "Off (2 or ⌃R refreshes)"
-        case .structure: return "When files are created, deleted or renamed"
-        case .everything: return "Also when size, date or attributes change"
+        case .off: return "Off (press 2 or ⌃R to refresh manually)"
+        case .structure: return "When files are created, deleted, or renamed"
+        case .everything: return "On any change (including size, date, or attributes)"
         }
     }
 }
