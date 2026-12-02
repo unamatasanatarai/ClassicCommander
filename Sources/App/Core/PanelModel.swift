@@ -482,9 +482,27 @@ public final class PanelModel {
     /// Re-reads the current directory, keeping the cursor on the same name when it still exists.
     public func reload(visibleRows: Int) {
         if virtualTitle != nil { reloadVirtual(visibleRows: visibleRows); return }
+        keepingCursor(visibleRows: visibleRows) { focus in
+            if case .failed = load(directory, focusing: focus) { return false }
+            return true
+        }
+    }
+
+    /// Like `reload`, with a listing of the current folder read elsewhere (auto-refresh reads it
+    /// off the main thread): cursor, marks and folder sizes stay.
+    public func reload(listed: [FileEntry], visibleRows: Int) {
+        guard virtualTitle == nil else { return reloadVirtual(visibleRows: visibleRows) }
+        keepingCursor(visibleRows: visibleRows) { focus in
+            apply(listed, of: directory, focusing: focus)
+            return true
+        }
+    }
+
+    /// Runs a re-read of the same folder; the cursor stays on its entry, or near its old row when that is gone.
+    private func keepingCursor(visibleRows: Int, _ read: (_ focus: String?) -> Bool) {
         let focus = currentEntry?.name
         let oldCursor = cursor
-        if case .failed = load(directory, focusing: focus) { return }
+        guard read(focus) else { return }
         if focus == nil || currentEntry?.name != focus {
             cursor = min(oldCursor, max(0, entries.count - 1))
         }
@@ -560,6 +578,12 @@ public final class PanelModel {
             errorMessage = Self.describe(error, url: url)
             return .failed(errorMessage!)
         }
+        apply(listed, of: url, focusing: name)
+        return .navigated
+    }
+
+    /// Shows `listed` (unsorted, without "..") as the contents of `url`.
+    private func apply(_ listed: [FileEntry], of url: URL, focusing name: String?) {
         var all = EntrySorting.sorted(listed, by: sortOrder)
         if !isRoot(url) { all.insert(FileEntry.parent(of: url), at: 0) }
         let changedDirectory = url != directory
@@ -583,7 +607,6 @@ public final class PanelModel {
             marked = marked.intersection(names)
             folderSizes = folderSizes.filter { names.contains($0.key) }
         }
-        return .navigated
     }
 
     /// True while the panel shows a remote (FTP) folder.

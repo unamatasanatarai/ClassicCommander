@@ -142,8 +142,10 @@ public enum CommanderTests {
             item.target = target
             item.representedObject = CommandAction.sortByName.rawValue
             menu.addItem(item)
-            let view = CommanderView(model: CommanderModel(left: PanelModel(directory: FileManager.default.temporaryDirectory),
-                                                           right: PanelModel(directory: FileManager.default.temporaryDirectory)))
+            // A folder of its own: the panels watch it, and all of $TMPDIR can be huge and busy.
+            let folder = try CoverageTests.tempDir("MenuKeys")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let view = CommanderView(model: CommanderModel(left: PanelModel(directory: folder), right: PanelModel(directory: folder)))
             delegate.commanderView = view
             delegate.menuNeedsUpdate(menu)                    // the menu opens: the shortcut is shown
             try expect(item.keyEquivalent == "3" && item.keyEquivalentModifierMask == .control, "shown while open")
@@ -235,7 +237,7 @@ public enum CommanderTests {
             defer { defaults.removePersistentDomain(forName: suite) }
             let store = SettingsStore(defaults: defaults)
             let options = OptionsWindowController(store: store)
-            options.showPage(1)
+            options.showPage(options.pageIndex(for: "General") ?? 0)
             try expect(options.terminalPopup.titleOfSelectedItem == "Terminal", "Terminal selected: \(options.terminalPopup.titleOfSelectedItem ?? "-")")
             options.terminalArgumentsField.stringValue = "--foo {dir}"
             options.terminalArgumentsChanged()
@@ -498,8 +500,8 @@ public enum CommanderTests {
             let options = OptionsWindowController(store: store)
             let root = options.window!.contentView!
             try expect(options.working == store.settings && notified == 0, "opening saves nothing")
-            try expect(options.visiblePageTitle == "Display", "opens on Display")
-            for (i, title) in ["Operation", "Quick Search", "FTP", "Color", "Shortcuts"].enumerated() {
+            try expect(options.visiblePageTitle == "General", "opens on General")
+            for (i, title) in ["Panels", "Selection & Mouse", "Quick Search", "Operations", "Appearance", "Shortcuts"].enumerated() {
                 options.showPage(i + 1)
                 try expect(options.visiblePageTitle == title, "page \(title)")
             }

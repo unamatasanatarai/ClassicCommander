@@ -361,7 +361,7 @@ enum Modal {
         return box
     }
 
-    private static func warningTriangleIcon() -> NSImage {
+    static func warningTriangleIcon() -> NSImage {
         NSImage(size: NSSize(width: 48, height: 48), flipped: false) { _ in
             let p = NSBezierPath()
             p.move(to: NSPoint(x: 24, y: 43))
@@ -382,7 +382,7 @@ enum Modal {
         }
     }
 
-    private static func errorCircleIcon() -> NSImage {
+    static func errorCircleIcon() -> NSImage {
         NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in
             AppWindows.danger.setFill()
             NSBezierPath(ovalIn: NSRect(x: 1, y: 1, width: 14, height: 14)).fill()

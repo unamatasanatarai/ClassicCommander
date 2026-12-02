@@ -42,6 +42,7 @@ public enum CoverageTests {
     static func windowed(_ dir: URL) -> (NSWindow, CommanderView) {
         let view = commander(dir)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 600), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false   // the test owns it; close() must not release it too
         window.contentView = view
         view.frame = window.contentView!.bounds
         view.layout()
@@ -729,8 +730,13 @@ public enum CoverageTests {
         testRunner("UI: Modal — hooks, real sheets ended programmatically, panel URLs, launch results") {
             defer { resetAnswers() }
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false   // the test owns it; close() must not release it too
             answer(.alertFirstButtonReturn)
             try expect(Modal.run(NSAlert()) == .alertFirstButtonReturn, "run answered")
+            // The alert icons draw themselves only when shown: draw them here.
+            for icon in [Modal.warningTriangleIcon(), Modal.errorCircleIcon()] {
+                try expect(icon.cgImage(forProposedRect: nil, context: nil, hints: nil) != nil, "icon draws")
+            }
             var got: NSApplication.ModalResponse?
             Modal.sheet(NSAlert(), for: window) { got = $0 }
             try expect(got == .alertFirstButtonReturn, "sheet answered")
@@ -1066,7 +1072,7 @@ public enum CoverageTests {
                 || (options.window?.firstResponder as? NSTextView)?.delegate === options.searchField
                 || options.window?.firstResponder is NSTextView
             try expect(isSearchFocused, "searchField is autofocused on present")
-            options.showPage(options.pageIndex(for: "Quick Search") ?? 2)
+            options.showPage(options.pageIndex(for: "Quick Search") ?? 3)
             try expect(options.visiblePageTitle == "Quick Search", "on quick search")
             try expect(store.settings.quickSearch.filterByDefault == true, "filterByDefault is true by default")
             let filterBox = try CommanderTests.findView(NSButton.self, in: options.window!.contentView!, where: { $0.title.contains("Filter files by default") })
@@ -1077,8 +1083,8 @@ public enum CoverageTests {
             send(options, "quickSearchChanged")
             try expect(store.settings.quickSearch.filterByDefault == true, "filterByDefault saved as true")
 
-            options.showPage(options.pageIndex(for: "FTP") ?? 3)
-            try expect(options.visiblePageTitle == "FTP", "on FTP page")
+            options.showPage(options.pageIndex(for: "Operations") ?? 4)
+            try expect(options.visiblePageTitle == "Operations", "on Operations page")
             var ftpOpened = false
             options.onOpenFTPManager = { ftpOpened = true }
             options.openFTPManagerPressed()
@@ -1102,6 +1108,12 @@ public enum CoverageTests {
             options.transferFields[0].integerValue = 5
             options.transfersChanged(options.transferFields[0])
             try expect(store.settings.operation.maxTransfers == 5, "transfers saved")
+            options.transferFields[3].integerValue = 0
+            options.transfersChanged(options.transferFields[3])
+            try expect(store.settings.operation.maxLocals == 1 && options.transferFields[3].integerValue == 1, "local copies at least 1")
+            options.transferFields[3].integerValue = 4
+            options.transfersChanged(options.transferFields[3])
+            try expect(store.settings.operation.maxLocals == 4, "local copies saved")
             options.holdField.doubleValue = 1.26
             options.holdChanged(options.holdField)
             try expect(store.settings.operation.contextMenuHold == 1.3, "hold time saved, one decimal")
@@ -1127,10 +1139,10 @@ public enum CoverageTests {
             // Search: pages that mention it stay listed, matches are highlighted, Shortcuts filters too.
             options.searchField.stringValue = "hidden files"
             options.searchChanged()
-            try expect(options.visiblePageTitle == "Display" && !options.highlighted.isEmpty, "found on Display: \(String(describing: options.visiblePageTitle))")
+            try expect(options.visiblePageTitle == "Panels" && !options.highlighted.isEmpty, "found on Panels: \(String(describing: options.visiblePageTitle))")
             options.searchField.stringValue = "refresh"
             options.searchChanged()
-            try expect(options.visiblePageTitle == "Operation" || options.visiblePageTitle == "Shortcuts", "refresh: \(String(describing: options.visiblePageTitle))")
+            try expect(options.visiblePageTitle == "Panels" || options.visiblePageTitle == "Shortcuts", "refresh: \(String(describing: options.visiblePageTitle))")
             options.searchField.stringValue = "zzqqxx nothing"
             options.searchChanged()
             try expect(options.highlighted.isEmpty, "no match")
@@ -1183,7 +1195,7 @@ public enum CoverageTests {
             for p in previews(options.window!.contentView!) { _ = p.hitTest(NSPoint(x: 5, y: 5)) }
             // Shortcuts: filter typing, record a key through the monitor, remove.
             let page = options.shortcutsPage
-            options.showPage(options.pageIndex(for: "Shortcuts") ?? 5)
+            options.showPage(options.pageIndex(for: "Shortcuts") ?? 6)
             page.select(.refresh)
             page.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
             page.addPressed()
@@ -1202,7 +1214,7 @@ public enum CoverageTests {
             try expect(!page.bindings.keys(for: .parentFolder).contains(firstKey), "first key removed")
             try expect(page.bindings.keys(for: .parentFolder).count == parentKeys.count - 1, "other shortcuts preserved")
             // Clicking a key's ×, far down the list: removed after the click, the list stays where it is.
-            options.showPage(options.pageIndex(for: "Shortcuts") ?? 5)
+            options.showPage(options.pageIndex(for: "Shortcuts") ?? 6)
             let table = CommanderTests.allViews(NSTableView.self, in: page).first!
             let row = page.actions.firstIndex(of: .openTerminal)!
             table.scrollRowToVisible(row)

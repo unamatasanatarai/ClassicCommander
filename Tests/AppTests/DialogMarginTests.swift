@@ -57,7 +57,7 @@ public enum DialogMarginTests {
             let defaults = UserDefaults(suiteName: suite)!
             defer { defaults.removePersistentDomain(forName: suite) }
             let options = OptionsWindowController(store: SettingsStore(defaults: defaults))
-            options.showPage(4)
+            options.showPage(options.pageIndex(for: "Appearance") ?? 5)
             let window = options.window!
             let content = window.contentView!
             guard let grid = CommanderTests.allViews(NSColorWell.self, in: content).first?.superview else {
@@ -71,6 +71,42 @@ public enum DialogMarginTests {
             let narrow = frame(width: window.contentRect(forFrameRect: NSRect(origin: .zero, size: window.minSize)).width)
             let wide = frame(width: narrow.maxX + 600)
             guard narrow == wide else { throw Fail(description: "wells moved: \(narrow) → \(wide)") }
+            options.close()
+        }
+        testRunner("Dialogs: every Options page fits above the buttons at the smallest window size") {
+            let suite = "OptionsFit-\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let options = OptionsWindowController(store: SettingsStore(defaults: defaults))
+            let window = options.window!
+            let content = window.contentView!
+            window.setContentSize(window.contentRect(forFrameRect: NSRect(origin: .zero, size: window.minSize)).size)
+            let ok = try CommanderTests.findView(NSButton.self, in: content, where: { $0.title == "OK" })
+            for title in ["General", "Panels", "Selection & Mouse", "Quick Search", "Operations", "Appearance"] {
+                options.showPage(options.pageIndex(for: title) ?? -1)
+                content.layoutSubtreeIfNeeded()
+                guard let page = content.subviews.first(where: { $0 is NSStackView && !$0.isHidden && $0.subviews.count > 2 }) else {
+                    throw Fail(description: "no page for \(title)")
+                }
+                let frame = page.frame, okFrame = content.convert(ok.frame, from: ok.superview)
+                guard frame.minY >= okFrame.maxY + AppWindows.Layout.sectionSpacing,
+                      frame.height >= page.fittingSize.height - 1,
+                      frame.maxY <= content.bounds.maxY else {
+                    throw Fail(description: "\(title) does not fit: page \(frame) fitting \(page.fittingSize), OK \(okFrame)")
+                }
+            }
+            // The Shortcuts table grows with the window: no empty band under its buttons.
+            options.showPage(options.pageIndex(for: "Shortcuts") ?? -1)
+            func shortcutsBottom(height: CGFloat) -> (page: NSRect, ok: NSRect) {
+                window.setContentSize(NSSize(width: content.bounds.width, height: height))
+                content.layoutSubtreeIfNeeded()
+                return (options.shortcutsPage.frame, content.convert(ok.frame, from: ok.superview))
+            }
+            let short = shortcutsBottom(height: content.bounds.height), tall = shortcutsBottom(height: content.bounds.height + 300)
+            guard abs(tall.page.height - short.page.height - 300) < 1,
+                  tall.page.minY - tall.ok.maxY < AppWindows.Layout.sectionSpacing * 3 else {
+                throw Fail(description: "Shortcuts page does not fill: \(short.page) → \(tall.page), OK \(tall.ok)")
+            }
             options.close()
         }
         testRunner("Dialogs: widening Find Files widens its inputs; labels and small controls stay put") {

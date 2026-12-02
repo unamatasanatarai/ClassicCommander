@@ -57,10 +57,12 @@ enum WindowAndDragTests {
                        "no screen: just centred")
 
             let mainWindow = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 900, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
+            mainWindow.isReleasedWhenClosed = false   // the test owns it; close() must not release it too
             mainWindow.orderBack(nil)
             defer { mainWindow.orderOut(nil); AppWindows.mainWindow = nil }
             AppWindows.mainWindow = mainWindow
             let dialog = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+            dialog.isReleasedWhenClosed = false   // the test owns it; close() must not release it too
             AppWindows.place(dialog)
             try expect(abs(dialog.frame.midX - mainWindow.frame.midX) < 1 && abs(dialog.frame.midY - mainWindow.frame.midY) < 1,
                        "placed over the main window: \(dialog.frame) vs \(mainWindow.frame)")
@@ -75,6 +77,7 @@ enum WindowAndDragTests {
             ComboHover.install()
             ComboHover.install()
             let window = NSWindow(contentRect: NSRect(x: 300, y: 300, width: 320, height: 80), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false   // the test owns it; close() must not release it too
             let combo = NSComboBox(frame: NSRect(x: 10, y: 30, width: 280, height: 26))
             combo.addItems(withObjectValues: ["/one", "/two", "/three"])
             window.contentView?.addSubview(combo)
@@ -120,6 +123,7 @@ enum WindowAndDragTests {
             try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
             let view = CommanderView(model: CommanderModel(left: PanelModel(directory: left), right: PanelModel(directory: right)))
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false   // the test owns it; close() must not release it too
             window.contentView = view
             view.frame = window.contentView!.bounds
             view.layout()
@@ -286,6 +290,7 @@ enum WindowAndDragTests {
             }
 
             let emptyWin = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
+            emptyWin.isReleasedWhenClosed = false   // the test owns it; close() must not release it too
             try expect(!AppWindows.handleButtonNav(keyEvent(124), in: emptyWin), "Empty window returns false")
 
             let table = NSTableView()
@@ -294,6 +299,7 @@ enum WindowAndDragTests {
             try expect(!AppWindows.handleButtonNav(keyEvent(124), in: emptyWin), "NSTableView firstResponder skips button nav")
 
             let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+            win.isReleasedWhenClosed = false   // the test owns it; close() must not release it too
             let bTopLeft = NSButton(title: "TL", target: nil, action: nil)
             bTopLeft.frame = NSRect(x: 20, y: 120, width: 80, height: 30)
             let bTopRight = NSButton(title: "TR", target: nil, action: nil)

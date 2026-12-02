@@ -32,7 +32,9 @@ struct TestMain {
         let runTest: (String, () throws -> Void) -> Void = { name, block in
             let start = CFAbsoluteTimeGetCurrent()
             do {
-                try block()
+                // Objects AppKit autoreleases (menus, delegates, views) go away with their test, so no
+                // test leaves windows or folder watchers running into the next ones.
+                try autoreleasepool { try block() }
                 let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
                 print(String(format: "  ✔ PASS: %@ (%.2fms)", name, elapsedMs))
                 passed += 1

@@ -16,6 +16,7 @@ enum SelectTests {
     static func commander(_ left: URL, _ right: URL) -> (CommanderView, StubPrompts, NSWindow) {
         let view = CommanderView(model: CommanderModel(left: PanelModel(directory: left), right: PanelModel(directory: right)))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 600), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false   // the test owns it; close() must not release it too
         window.contentView = view
         view.frame = window.contentView!.bounds
         view.layout()
@@ -213,7 +214,8 @@ enum SelectTests {
             try expect(panel.contextMenuHold == 0.2, "setting reaches the panel")
             panel.rightMouseDown(with: CoverageTests.mouse(.rightMouseDown, at: point, in: panel))
             CoverageTests.wait(3) { panel.holdReady }
-            try expect(panel.holdReady && menu != nil, "full: menu opened immediately without release")
+            try expect(panel.holdReady, "full: the hold timer filled the bar (\(panel.holdProgress))")
+            try expect(menu != nil, "full: menu opened immediately without release")
             try expect(panel.model.marked.isEmpty, "long right-click does not select file")
             panel.rightMouseUp(with: CoverageTests.mouse(.rightMouseUp, at: point, in: panel))
             try expect(panel.model.marked.isEmpty, "releasing after menu opened still leaves file unselected")
@@ -306,6 +308,7 @@ enum SelectTests {
 
             // A window becoming key gets the style (windows built anywhere, buttons added later).
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false   // the test owns it; close() must not release it too
             defer { window.close() }
             let later = push("Later")
             later.controlSize = .mini
@@ -324,6 +327,7 @@ enum SelectTests {
 
             // Spatial button navigation with arrows and hjkl.
             let navWin = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 120), styleMask: [.titled], backing: .buffered, defer: false)
+            navWin.isReleasedWhenClosed = false   // the test owns it; close() must not release it too
             let b1 = push("One"); let b2 = push("Two"); let b3 = push("Three"); let b4 = push("Four")
             let navGrid = NSGridView(views: [[b1, b2], [b3, b4]])
             navGrid.translatesAutoresizingMaskIntoConstraints = false
@@ -497,6 +501,7 @@ enum SelectTests {
             Modal.poppedUp = nil
             Modal.popUpHeld(menu, at: .zero, in: NSView())
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false   // the test owns it; close() must not release it too
             defer { window.close() }
             NSApp.postEvent(key(53, "\u{1b}"), atStart: true)
             Modal.popUpHeld(menu, at: NSPoint(x: 10, y: 10), in: window.contentView!)
@@ -706,6 +711,34 @@ enum SelectTests {
             try Data("bigger".utf8).write(to: sizeFile)
             CoverageTests.wait(10) { panel.model.entries.first { $0.name == "grow.txt" }?.size == 6 }
             try expect(panel.model.entries.first { $0.name == "grow.txt" }?.size == 6, "size change shown")
+
+            // Reads run in the background, one per panel; changes during a read cause one more read.
+            let id = ObjectIdentifier(panel)
+            try Data("x".utf8).write(to: dir.appendingPathComponent("burst.txt"))
+            CoverageTests.wait(10) { view.refreshesRunning[id] == nil }
+            view.folderChanged(panel)
+            view.folderChanged(panel)
+            try expect(view.refreshesRunning[id] == true, "a change during a read is remembered")
+            CoverageTests.wait(10) { view.refreshesRunning[id] == nil && panel.model.entries.contains { $0.name == "burst.txt" } }
+            try expect(panel.model.entries.contains { $0.name == "burst.txt" }, "read again after the burst")
+            // A read of a folder the panel has left, or seen the other way (hidden files), is dropped.
+            let before = panel.model.entries.map(\.name)
+            view.finishRefresh(panel, id: id, folder: dir.appendingPathComponent("elsewhere"), showHidden: false, listed: [])
+            view.finishRefresh(panel, id: id, folder: panel.model.directory, showHidden: true, listed: [])
+            view.finishRefresh(nil, id: id, folder: dir, showHidden: false, listed: [])
+            try expect(panel.model.entries.map(\.name) == before, "stale reads dropped")
+            // A failed read re-reads on the main thread (which shows the error, if any).
+            view.finishRefresh(panel, id: id, folder: panel.model.directory, showHidden: false, listed: nil)
+            try expect(panel.model.entries.map(\.name) == before, "failed read: re-read here")
+            // Another kind of lister is read right away.
+            struct Fixed: DirectoryListing {
+                let url: URL
+                func entries(in directory: URL) throws -> [FileEntry] { [FileEntry(name: "fixed.txt", url: url, kind: .file)] }
+            }
+            panel.model.setLister(Fixed(url: sizeFile), visibleRows: panel.visibleRows)
+            view.folderChanged(panel)
+            try expect(view.refreshesRunning[id] == nil && panel.model.entries.contains { $0.name == "fixed.txt" }, "other listers: read at once")
+            panel.model.setLister(FileSystemLister(), visibleRows: panel.visibleRows)
 
             // The rules for which events count.
             let structure = DirectoryWatcher(folder: dir, mode: .structure) {}!

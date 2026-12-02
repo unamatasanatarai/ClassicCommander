@@ -1437,11 +1437,48 @@ public final class CommanderView: NSView {
             : nil
     }
 
-    /// Files changed in a watched folder: the panel re-reads it (cursor and marks stay).
+    /// Panels whose folder is being re-read in the background; true when it changed again meanwhile.
+    private(set) var refreshesRunning: [ObjectIdentifier: Bool] = [:]
+
+    /// Files changed in a watched folder: the panel re-reads it (cursor and marks stay). The folder is
+    /// read off the main thread, so a large or busy folder never stalls the window; changes during a
+    /// read are folded into one more read when it ends.
     func folderChanged(_ panel: PanelView?) {
-        guard let panel = panel, !panel.model.isRemote, panel.model.virtualTitle == nil, panel.renameField == nil else { return }
-        panel.model.reload(visibleRows: panel.visibleRows)
+        guard let panel = panel, Self.canAutoRefresh(panel) else { return }
+        let id = ObjectIdentifier(panel)
+        if refreshesRunning[id] != nil { refreshesRunning[id] = true; return }
+        guard let lister = panel.model.lister as? FileSystemLister, !panel.model.isInsideZip else {
+            panel.model.reload(visibleRows: panel.visibleRows)
+            panel.needsDisplay = true
+            return
+        }
+        refreshesRunning[id] = false
+        let folder = panel.model.directory
+        DispatchQueue.global(qos: .userInitiated).async {
+            let listed = try? lister.entries(in: folder)
+            DispatchQueue.main.async { [weak self, weak panel] in
+                self?.finishRefresh(panel, id: id, folder: folder, showHidden: lister.showHidden, listed: listed)
+            }
+        }
+    }
+
+    /// A background read ended: shows it if the panel still shows that folder the same way
+    /// (a failed read re-reads here, to show the error), then reads again if it changed meanwhile.
+    func finishRefresh(_ panel: PanelView?, id: ObjectIdentifier, folder: URL, showHidden: Bool, listed: [FileEntry]?) {
+        let again = refreshesRunning.removeValue(forKey: id) ?? false
+        guard let panel = panel, Self.canAutoRefresh(panel), panel.model.directory == folder,
+              (panel.model.lister as? FileSystemLister)?.showHidden == showHidden else { return }
+        if let listed = listed {
+            panel.model.reload(listed: listed, visibleRows: panel.visibleRows)
+        } else {
+            panel.model.reload(visibleRows: panel.visibleRows)
+        }
         panel.needsDisplay = true
+        if again { folderChanged(panel) }
+    }
+
+    private static func canAutoRefresh(_ panel: PanelView) -> Bool {
+        !panel.model.isRemote && panel.model.virtualTitle == nil && panel.renameField == nil
     }
 
     // MARK: Tabs
