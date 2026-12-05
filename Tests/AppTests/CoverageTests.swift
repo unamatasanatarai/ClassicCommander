@@ -323,7 +323,7 @@ public enum CoverageTests {
             var cancelled = false
             editor.onSave = { saved = ($0, $1) }
             editor.onCancel = { cancelled = true }
-            editor.commandsView.string = "SITE UMASK 022\n   \n"
+            editor.commands.string = "SITE UMASK 022\n   \n"
             let (read, password) = editor.read()
             try expect(read.commandsAfterLogin == ["SITE UMASK 022"] && password == "s3cret pass", "read")
             // Test connection: success, then a wrong password.
@@ -351,7 +351,7 @@ public enum CoverageTests {
             send(editor, "protocolChanged")
             Modal.answerPanel = { _ in [URL(fileURLWithPath: NSHomeDirectory() + "/.ssh/test_key")] }
             send(editor, "chooseKeyFile")
-            try expect(editor.keyFileField.stringValue == "~/.ssh/test_key", "key file: \(editor.keyFileField.stringValue)")
+            try expect(editor.keyFile.stringValue == "~/.ssh/test_key", "key file: \(editor.keyFile.stringValue)")
             send(editor, "forgetPinned")
             editor.authPopup.selectItem(at: 1)
             send(editor, "authChanged")
@@ -1126,20 +1126,20 @@ public enum CoverageTests {
             options.editorChosen()
             options.editorPopup.selectItem(at: 0)
             options.editorChosen()
-            options.transferFields[0].integerValue = 5
-            options.transfersChanged(options.transferFields[0])
+            options.transferNumbers[0].integerValue = 5
+            options.transfersChanged(options.transferNumbers[0])
             try expect(store.settings.operation.maxTransfers == 5, "transfers saved")
-            options.transferFields[3].integerValue = 0
-            options.transfersChanged(options.transferFields[3])
-            try expect(store.settings.operation.maxLocals == 1 && options.transferFields[3].integerValue == 1, "local copies at least 1")
-            options.transferFields[3].integerValue = 4
-            options.transfersChanged(options.transferFields[3])
+            options.transferNumbers[3].integerValue = 0
+            options.transfersChanged(options.transferNumbers[3])
+            try expect(store.settings.operation.maxLocals == 1 && options.transferNumbers[3].integerValue == 1, "local copies at least 1")
+            options.transferNumbers[3].integerValue = 4
+            options.transfersChanged(options.transferNumbers[3])
             try expect(store.settings.operation.maxLocals == 4, "local copies saved")
-            options.holdField.doubleValue = 1.26
-            options.holdChanged(options.holdField)
+            options.hold.doubleValue = 1.26
+            options.holdChanged(options.hold)
             try expect(store.settings.operation.contextMenuHold == 1.3, "hold time saved, one decimal")
-            options.holdField.doubleValue = 50
-            options.holdChanged(options.holdField)
+            options.hold.doubleValue = 50
+            options.holdChanged(options.hold)
             try expect(store.settings.operation.contextMenuHold == 10, "hold time capped")
             options.barDelayField.integerValue = 0
             options.barDelayChanged()
@@ -1482,7 +1482,9 @@ public enum CoverageTests {
             wait { !dialog.isSearching && dialog.rows.count == 30 }
             try expect(dialog.rows.count == 30, "found in the background: \(dialog.rows.count)")
             send(dialog, "controlChanged")
-            send(dialog, "stepped:", NSStepper())
+            dialog.notOlder.stepper.integerValue = 3
+            dialog.notOlder.stepped()
+            try expect(dialog.notOlder.stringValue == "3", "an arrow sets the number: \(dialog.notOlder.stringValue)")
             _ = dialog.tableView(dialog.table, shouldSelectRow: 1)
             dialog.table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
             dialog.table.keyDown(with: key(0, "a"))

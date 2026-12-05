@@ -320,7 +320,7 @@ public enum SearchTests {
             dialog.tabs.selectTabViewItem(at: 1)
             dialog.sizeBox.state = .on
             dialog.sizeOperator.selectItem(withTitle: ">")
-            dialog.sizeField.stringValue = "10"
+            dialog.sizeNumber.stringValue = "10"
             dialog.sizeUnit.selectItem(withTitle: "bytes")
             dialog.attributesBox.state = .on
             dialog.attributeBoxes[.hidden]?.state = .off           // must NOT be hidden
@@ -332,10 +332,17 @@ public enum SearchTests {
             try expect(dialog.statusLabel.stringValue == "[3 files and 0 directories found]", "status: \(dialog.statusLabel.stringValue)")
             try expect(dialog.config.advanced.attributes == [.hidden: .excluded], "tri-state read back: \(dialog.config.advanced.attributes)")
 
-            dialog.sizeField.stringValue = "lots"
+            dialog.sizeNumber.stringValue = "lots"
             dialog.startSearch()
             try expect(dialog.statusLabel.stringValue.contains("File size"), "bad number reported: \(dialog.statusLabel.stringValue)")
             dialog.sizeBox.state = .off
+            // An age is a whole number of 0 or more: typed text that isn't one is reported, not searched.
+            dialog.notOlderBox.state = .on
+            dialog.notOlder.stringValue = "-2"
+            dialog.startSearch()
+            try expect(dialog.statusLabel.stringValue.contains("Not older than"), "bad age reported: \(dialog.statusLabel.stringValue)")
+            dialog.notOlderBox.state = .off
+            dialog.notOlder.stringValue = "1"
             dialog.duplicatesBox.state = .on
             dialog.sameNameBox.state = .on
             dialog.sameSizeBox.state = .on

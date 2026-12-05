@@ -5,7 +5,7 @@ import AppKit
 enum OptionsPageLayout {
     /// A page: bold title, then sections (each a header and its controls) with space between them.
     static func page(_ title: String, sections: [[NSView]], in host: NSView) {
-        let heading = NSTextField(labelWithString: title)
+        let heading = UI.label(title)
         heading.font = .boldSystemFont(ofSize: 15)
         let groups = sections.map { views -> NSStackView in
             let group = NSStackView(views: views)
@@ -29,34 +29,16 @@ enum OptionsPageLayout {
         ])
     }
 
-    static func header(_ text: String) -> NSTextField {
-        let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 13, weight: .semibold)
-        return label
-    }
-
-    /// Small grey explanation under a control.
-    static func hint(_ text: String) -> NSTextField {
-        let hint = NSTextField(wrappingLabelWithString: text)
-        hint.textColor = .secondaryLabelColor
-        hint.font = .systemFont(ofSize: 11)
-        hint.preferredMaxLayoutWidth = 480
-        return hint
-    }
-
-    /// A form grid: labels right-aligned to their controls.
+    /// A form grid (`UI.formGrid`) only as wide as its controls.
     static func grid(_ rows: [[NSView]]) -> NSGridView {
-        let grid = NSGridView(views: rows)
-        grid.column(at: 0).xPlacement = .trailing
-        grid.rowSpacing = AppWindows.Layout.controlSpacing
-        grid.columnSpacing = 10
+        let grid = UI.formGrid(rows)
         grid.setContentHuggingPriority(.required, for: .horizontal)
         return grid
     }
 
     /// A whole-number field limited to `range`, `width` points wide.
     static func numberField(_ range: ClosedRange<Int>, width: CGFloat = 48) -> NSTextField {
-        let field = NSTextField()
+        let field = UI.textField(width: width)
         let formatter = NumberFormatter()
         formatter.minimum = NSNumber(value: range.lowerBound)
         formatter.maximum = NSNumber(value: range.upperBound)
@@ -64,23 +46,14 @@ enum OptionsPageLayout {
         formatter.usesGroupingSeparator = false
         field.formatter = formatter
         field.alignment = .right
-        field.widthAnchor.constraint(equalToConstant: width).isActive = true
         return field
     }
 
-    /// Controls side by side, lined up on their text; a stepper after a field joins it.
+    /// Controls side by side, lined up on their text.
     static func row(_ views: [NSView]) -> NSStackView {
-        let stack = NSStackView(views: views)
-        stack.spacing = AppWindows.Layout.controlSpacing
+        let stack = UI.row(views)
         stack.alignment = .firstBaseline
-        AppWindows.attachSteppers(in: stack)
         return stack
-    }
-
-    static func popup(_ titles: [String]) -> NSPopUpButton {
-        let popup = NSPopUpButton()
-        popup.addItems(withTitles: titles)
-        return popup
     }
 }
 
@@ -93,14 +66,14 @@ final class FormatsOptionsPage: NSView {
     var onChange: ((DisplayFormats) -> Void)?
 
     /// The three places of the date, left to right; each offers every part (YYYY, YY, MM, M, DD, D).
-    let partPopups = (0..<3).map { _ in OptionsPageLayout.popup(DatePart.allCases.map(\.label)) }
-    let clockCheckbox = NSButton(checkboxWithTitle: "Use the 12-hour clock (AM/PM)", target: nil, action: nil)
+    let partPopups = (0..<3).map { _ in UI.select(DatePart.allCases.map(\.label)) }
+    let clockCheckbox = UI.checkbox("Use the 12-hour clock (AM/PM)")
     let dateSeparators: SeparatorChoice
     let timeSeparators: SeparatorChoice
     let thousands: SeparatorChoice
     let decimals: SeparatorChoice
     /// "31.12.25 19:48 · 1.234.567 · 88,4 k", in the formats chosen.
-    let sample = NSTextField(labelWithString: "")
+    let sample = UI.label("")
 
     init(formats: DisplayFormats, locale: Locale = .current) {
         self.formats = formats
@@ -120,9 +93,9 @@ final class FormatsOptionsPage: NSView {
         let places = NSStackView(views: partPopups)
         places.spacing = AppWindows.Layout.controlSpacing
         let dates = OptionsPageLayout.grid([
-            [NSTextField(labelWithString: "Date format:"), places],
-            [NSTextField(labelWithString: "Date separator:"), dateSeparators.popup],
-            [NSTextField(labelWithString: "Time separator:"), timeSeparators.popup],
+            [UI.label("Date format:"), places],
+            [UI.label("Date separator:"), dateSeparators.popup],
+            [UI.label("Time separator:"), timeSeparators.popup],
         ])
         // Fixed widths, from the longest item: the places side by side, the separators lined up under the first.
         for row in [1, 2] { dates.cell(atColumnIndex: 1, rowIndex: row).xPlacement = .leading }
@@ -132,13 +105,13 @@ final class FormatsOptionsPage: NSView {
         let width = (partPopups + separatorMenus).map { ceil($0.intrinsicContentSize.width) }.max() ?? 100
         for popup in partPopups + separatorMenus { popup.widthAnchor.constraint(equalToConstant: width).isActive = true }
         let numberGrid = OptionsPageLayout.grid([
-            [NSTextField(labelWithString: "Thousands:"), thousands.popup],
-            [NSTextField(labelWithString: "Decimal:"), decimals.popup],
+            [UI.label("Thousands:"), thousands.popup],
+            [UI.label("Decimal:"), decimals.popup],
         ])
         OptionsPageLayout.page("Formats", sections: [
-            [OptionsPageLayout.header("Date and Time"), dates, clockCheckbox],
-            [OptionsPageLayout.header("Numbers"), numberGrid],
-            [OptionsPageLayout.header("Sample"), sample],
+            [UI.heading("Date and Time"), dates, clockCheckbox],
+            [UI.heading("Numbers"), numberGrid],
+            [UI.heading("Sample"), sample],
         ], in: self)
         sync()
     }
@@ -203,7 +176,7 @@ final class SeparatorChoice {
         }
         self.choices = choices
         standardIndex = marked
-        popup = OptionsPageLayout.popup(choices.enumerated().map { i, c in
+        popup = UI.select(choices.enumerated().map { i, c in
             DisplayFormats.separatorLabel(c) + (i == marked ? " <default>" : "")
         })
     }
@@ -227,70 +200,59 @@ final class FTPOptionsPage: NSView {
     var options: FTPOptions { didSet { sync() } }
     var onChange: ((FTPOptions) -> Void)?
 
-    let retriesField = OptionsPageLayout.numberField(FTPOptions.retryRange)
-    let retriesStepper = NSStepper()
-    let delayField = OptionsPageLayout.numberField(FTPOptions.delayRange)
-    let delayStepper = NSStepper()
-    let modePopup = OptionsPageLayout.popup(FTPTransferMode.allCases.map(\.label))
-    let placePopup = OptionsPageLayout.popup(NewConnectionPlace.allCases.map(\.label))
-    let passiveCheckbox = NSButton(checkboxWithTitle: "Use passive mode for new connections", target: nil, action: nil)
-    let portsCheckbox = NSButton(checkboxWithTitle: "Use only ports in this range", target: nil, action: nil)
+    let retries = NumberField(range: Double(FTPOptions.retryRange.lowerBound)...Double(FTPOptions.retryRange.upperBound), width: 48)
+    let delay = NumberField(range: Double(FTPOptions.delayRange.lowerBound)...Double(FTPOptions.delayRange.upperBound), width: 48)
+    let modePopup = UI.select(FTPTransferMode.allCases.map(\.label))
+    let placePopup = UI.select(NewConnectionPlace.allCases.map(\.label))
+    let passiveCheckbox = UI.checkbox("Use passive mode for new connections")
+    let portsCheckbox = UI.checkbox("Use only ports in this range")
     let portStartField = OptionsPageLayout.numberField(FTPOptions.portRange, width: 64)
     let portEndField = OptionsPageLayout.numberField(FTPOptions.portRange, width: 64)
-    let addressCheckbox = NSButton(checkboxWithTitle: "Tell the server this address (IP or host name)", target: nil, action: nil)
-    let addressField = NSTextField()
-    let resumeCheckbox = NSButton(checkboxWithTitle: "Resume a transfer automatically when no data arrives for", target: nil, action: nil)
+    let addressCheckbox = UI.checkbox("Tell the server this address (IP or host name)")
+    let addressField = UI.textField()
+    let resumeCheckbox = UI.checkbox("Resume a transfer automatically when no data arrives for")
     let stallField = OptionsPageLayout.numberField(FTPOptions.stallRange)
-    let logCheckbox = NSButton(checkboxWithTitle: "Write a log file", target: nil, action: nil)
-    let logField = NSTextField()
-    let logButton = NSButton(title: ">>", target: nil, action: nil)
+    let logCheckbox = UI.checkbox("Write a log file")
+    let log = PickerField(tooltip: "Choose the log file", width: 300)
     /// "“Address” needs …" when the external address can't be used.
-    let status = NSTextField(wrappingLabelWithString: "")
+    let status = UI.wrappingLabel("")
 
     init(options: FTPOptions) {
         self.options = options
         super.init(frame: .zero)
-        for (stepper, range) in [(retriesStepper, FTPOptions.retryRange), (delayStepper, FTPOptions.delayRange)] {
-            stepper.minValue = Double(range.lowerBound)
-            stepper.maxValue = Double(range.upperBound)
-            stepper.increment = 1
-            stepper.valueWraps = false
+        for number in [retries, delay] {
+            number.target = self
+            number.action = #selector(changed(_:))
         }
-        let controls: [NSControl] = [retriesField, retriesStepper, delayField, delayStepper, modePopup, placePopup, passiveCheckbox,
-                                     portsCheckbox, portStartField, portEndField, addressCheckbox, addressField, resumeCheckbox,
-                                     stallField, logCheckbox, logField]
+        let controls: [NSControl] = [modePopup, placePopup, passiveCheckbox, portsCheckbox, portStartField, portEndField,
+                                     addressCheckbox, addressField, resumeCheckbox, stallField, logCheckbox, log.field]
         for control in controls {
             control.target = self
             control.action = #selector(changed(_:))
         }
         addressField.placeholderString = "e.g. 203.0.113.7"
         addressField.widthAnchor.constraint(equalToConstant: 220).isActive = true
-        logField.widthAnchor.constraint(equalToConstant: 300).isActive = true
-        logButton.bezelStyle = .rounded
-        logButton.widthAnchor.constraint(equalToConstant: 40).isActive = true
-        logButton.toolTip = "Choose the log file"
-        logButton.setAccessibilityLabel(logButton.toolTip)
-        logButton.target = self
-        logButton.action = #selector(chooseLog)
+        log.button.target = self
+        log.button.action = #selector(chooseLog)
         status.textColor = AppWindows.errorText
         status.isHidden = true
         let row = OptionsPageLayout.row
         OptionsPageLayout.page("FTP", sections: [
-            [OptionsPageLayout.header("Retries"),
-             row([retriesField, retriesStepper, NSTextField(labelWithString: "Retries when the server is busy or the connection drops")]),
-             row([delayField, delayStepper, NSTextField(labelWithString: "Delay between retries (seconds)")])],
-            [OptionsPageLayout.header("Connections"),
-             OptionsPageLayout.grid([[NSTextField(labelWithString: "Default transfer mode:"), modePopup],
-                                     [NSTextField(labelWithString: "Open new connections:"), placePopup]]),
+            [UI.heading("Retries"),
+             row([retries, UI.label("Retries when the server is busy or the connection drops")]),
+             row([delay, UI.label("Delay between retries (seconds)")])],
+            [UI.heading("Connections"),
+             OptionsPageLayout.grid([[UI.label("Default transfer mode:"), modePopup],
+                                     [UI.label("Open new connections:"), placePopup]]),
              passiveCheckbox,
-             OptionsPageLayout.hint("The transfer and passive mode apply to new connections; each saved connection keeps its own.")],
-            [OptionsPageLayout.header("Active (PORT) Mode"),
-             row([portsCheckbox, portStartField, NSTextField(labelWithString: "–"), portEndField]),
+             UI.note("The transfer and passive mode apply to new connections; each saved connection keeps its own.")],
+            [UI.heading("Active (PORT) Mode"),
+             row([portsCheckbox, portStartField, UI.label("–"), portEndField]),
              row([addressCheckbox, addressField]), status],
-            [OptionsPageLayout.header("Interrupted Transfers"),
-             row([resumeCheckbox, stallField, NSTextField(labelWithString: "seconds")])],
-            [OptionsPageLayout.header("Log"), row([logCheckbox, logField, logButton]),
-             OptionsPageLayout.hint("One line per FTP command: time, server, command, result. Passwords are never written.")],
+            [UI.heading("Interrupted Transfers"),
+             row([resumeCheckbox, stallField, UI.label("seconds")])],
+            [UI.heading("Log"), row([logCheckbox, log]),
+             UI.note("One line per FTP command: time, server, command, result. Passwords are never written.")],
         ], in: self)
         sync()
     }
@@ -299,10 +261,8 @@ final class FTPOptionsPage: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     private func sync() {
-        retriesField.integerValue = options.retries
-        retriesStepper.integerValue = options.retries
-        delayField.integerValue = options.retryDelay
-        delayStepper.integerValue = options.retryDelay
+        retries.integerValue = options.retries
+        delay.integerValue = options.retryDelay
         modePopup.selectItem(at: FTPTransferMode.allCases.firstIndex(of: options.defaultTransferMode) ?? 0)
         placePopup.selectItem(at: NewConnectionPlace.allCases.firstIndex(of: options.openConnectionsIn) ?? 0)
         passiveCheckbox.state = options.passiveByDefault ? .on : .off
@@ -314,25 +274,22 @@ final class FTPOptionsPage: NSView {
         resumeCheckbox.state = options.resumeStalled ? .on : .off
         stallField.integerValue = options.stallSeconds
         logCheckbox.state = options.writeLog ? .on : .off
-        logField.stringValue = options.logPath
+        log.stringValue = options.logPath
         // Fields that don't apply right now are disabled, not hidden.
         for field in [portStartField, portEndField] { field.isEnabled = options.limitPorts }
         addressField.isEnabled = options.useExternalAddress
         stallField.isEnabled = options.resumeStalled
-        logField.isEnabled = options.writeLog
-        logButton.isEnabled = options.writeLog
+        log.isEnabled = options.writeLog
         let badAddress = options.useExternalAddress && FTPOptions.validAddress(options.externalAddress) == nil
         status.stringValue = badAddress ? "“Address” needs an IP address or host name (letters, digits, dots and dashes)." : ""
         status.isHidden = !badAddress
     }
 
-    /// Steppers move their field; the fields and the rest are read as they are.
-    @objc func changed(_ sender: NSControl?) {
-        if sender === retriesStepper { retriesField.integerValue = retriesStepper.integerValue }
-        if sender === delayStepper { delayField.integerValue = delayStepper.integerValue }
+    /// Any control changed (a number's arrows included): every control is read as it is.
+    @objc func changed(_ sender: Any?) {
         var o = options
-        o.retries = retriesField.integerValue
-        o.retryDelay = delayField.integerValue
+        o.retries = retries.integerValue
+        o.retryDelay = delay.integerValue
         o.defaultTransferMode = FTPTransferMode.allCases[max(0, modePopup.indexOfSelectedItem)]
         o.openConnectionsIn = NewConnectionPlace.allCases[max(0, placePopup.indexOfSelectedItem)]
         o.passiveByDefault = passiveCheckbox.state == .on
@@ -344,7 +301,7 @@ final class FTPOptionsPage: NSView {
         o.resumeStalled = resumeCheckbox.state == .on
         o.stallSeconds = stallField.integerValue
         o.writeLog = logCheckbox.state == .on
-        let path = logField.stringValue.trimmingCharacters(in: .whitespaces)
+        let path = log.stringValue.trimmingCharacters(in: .whitespaces)
         o.logPath = path.isEmpty ? FTPOptions.standard.logPath : path
         options = o
         onChange?(o)
@@ -357,7 +314,7 @@ final class FTPOptionsPage: NSView {
         panel.directoryURL = options.logURL.deletingLastPathComponent()
         Modal.choose(panel, for: window) { [weak self] urls in
             guard let self = self, let url = urls.first else { return }
-            self.logField.stringValue = url.path
+            self.log.stringValue = url.path
             self.changed(nil)
         }
     }
@@ -372,14 +329,14 @@ final class ConfirmationsOptionsPage: NSView {
 
     /// Each checkbox with the option it turns on or off.
     let boxes: [(NSButton, WritableKeyPath<ConfirmationOptions, Bool>)] = [
-        (NSButton(checkboxWithTitle: "Moving files to the Trash", target: nil, action: nil), \.moveToTrash),
-        (NSButton(checkboxWithTitle: "Deleting permanently (and on servers)", target: nil, action: nil), \.deletePermanently),
-        (NSButton(checkboxWithTitle: "Deleting folders that are not empty", target: nil, action: nil), \.deleteNonEmptyFolders),
-        (NSButton(checkboxWithTitle: "Overwriting files", target: nil, action: nil), \.overwriteFiles),
-        (NSButton(checkboxWithTitle: "Overwriting or deleting read-only files", target: nil, action: nil), \.readOnlyFiles),
-        (NSButton(checkboxWithTitle: "Overwriting or deleting hidden files", target: nil, action: nil), \.hiddenFiles),
-        (NSButton(checkboxWithTitle: "Drag and drop (copying files with the mouse)", target: nil, action: nil), \.dragAndDrop),
-        (NSButton(checkboxWithTitle: "Quitting with ⌘Q (press it twice)", target: nil, action: nil), \.quitWithCommandQ),
+        (UI.checkbox("Moving files to the Trash"), \.moveToTrash),
+        (UI.checkbox("Deleting permanently (and on servers)"), \.deletePermanently),
+        (UI.checkbox("Deleting folders that are not empty"), \.deleteNonEmptyFolders),
+        (UI.checkbox("Overwriting files"), \.overwriteFiles),
+        (UI.checkbox("Overwriting or deleting read-only files"), \.readOnlyFiles),
+        (UI.checkbox("Overwriting or deleting hidden files"), \.hiddenFiles),
+        (UI.checkbox("Drag and drop (copying files with the mouse)"), \.dragAndDrop),
+        (UI.checkbox("Quitting with ⌘Q (press it twice)"), \.quitWithCommandQ),
     ]
 
     init(options: ConfirmationOptions) {
@@ -390,8 +347,8 @@ final class ConfirmationsOptionsPage: NSView {
             box.action = #selector(changed)
         }
         OptionsPageLayout.page("Confirmations", sections: [
-            [OptionsPageLayout.header("Confirm Before")] + boxes.map(\.0),
-            [OptionsPageLayout.hint("""
+            [UI.heading("Confirm Before")] + boxes.map(\.0),
+            [UI.note("""
                 With “Moving files to the Trash” or “Deleting permanently” off, a delete still asks when the items include \
                 one of the kinds still checked below it (a folder that is not empty, a read-only or a hidden file), and the \
                 question names them. With “Overwriting files” off, an existing file is replaced without asking, unless it \

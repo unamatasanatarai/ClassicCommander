@@ -9,16 +9,16 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
     let table = NSTableView()
     /// The files of the selected job.
     let files = NSTableView()
-    let removeCompletedBox = NSButton(checkboxWithTitle: "Remove completed", target: nil, action: nil)
+    let removeCompletedBox = UI.checkbox("Remove completed")
     private let defaults: UserDefaults
     /// Sizes as chosen in Options → Display.
     var sizeFormat: SizeFormat = .readable { didSet { refresh() } }
     /// Rows of `files`: indexes into the selected job's items (completed ones left out when removing them).
     private(set) var fileRows: [Int] = []
-    private let allDoneBadge = NSTextField(labelWithString: "")
-    private let clearButton = NSButton(title: "Clear Finished", target: nil, action: nil)
+    private let allDoneBadge = UI.label("")
+    private let clearButton = UI.button("Clear Finished")
     private var monitor: Any?
-    private let closeButton = NSButton(title: "Close", target: nil, action: nil)
+    private let closeButton = UI.button("Close")
 
     init(manager: TransferManager, defaults: UserDefaults = .standard) {
         self.manager = manager
@@ -170,8 +170,7 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
     private func layOut(splitView: NSSplitView, jobsPane: NSView, detailScroll: NSView) -> NSView {
         let buttons = NSStackView(views: [allDoneBadge, NSView(), removeCompletedBox, closeButton])
         buttons.spacing = 10
-        let separator = NSBox()
-        separator.boxType = .separator
+        let separator = UI.separator()
         separator.translatesAutoresizingMaskIntoConstraints = false
         let root = NSView()
         buttons.translatesAutoresizingMaskIntoConstraints = false
@@ -307,10 +306,8 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
             return
         }
         let totalFailed = manager.jobs.reduce(0) { $0 + $1.failedCount }
-        let text = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: totalFailed > 0 ? NSColor.systemOrange : NSColor.systemGreen])
-        text.append(NSAttributedString(string: totalFailed > 0 ? "Finished (\(totalFailed) failed)" : "All transfers done",
-                                       attributes: [.foregroundColor: NSColor.labelColor]))
-        allDoneBadge.attributedStringValue = text
+        allDoneBadge.attributedStringValue = UI.statusDotText(totalFailed > 0 ? "Finished (\(totalFailed) failed)" : "All transfers done",
+                                                              colour: totalFailed > 0 ? .systemOrange : .systemGreen)
     }
 
     /// "Pending", "Copying 45 %", "Copied", "Moved", "Skipped: …", "Failed: …", "Not done".
@@ -451,11 +448,11 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
             let (text, color) = Self.status(of: job, at: index)
             return Self.statusIcon(Self.symbol(of: job, at: index), color, text)
         case "size":
-            let label = NSTextField(labelWithString: item.isFolder ? "folder" : EntryFormatter.shared.size(item.size, as: sizeFormat))
+            let label = UI.label(item.isFolder ? "folder" : EntryFormatter.shared.size(item.size, as: sizeFormat))
             label.alignment = .right
             return AppWindows.centeredCell(label)
         default:
-            let label = NSTextField(labelWithString: EntryFormatter.visible(item.destination.displayPath))
+            let label = UI.label(EntryFormatter.visible(item.destination.displayPath))
             label.lineBreakMode = .byTruncatingMiddle
             label.toolTip = "From \(item.source.displayPath)"
             return AppWindows.centeredCell(label)
@@ -475,10 +472,10 @@ final class QueueJobCell: NSTableCellView {
 
     init(title: String, status: String, failed: Bool, speed: String, bytes: String, progress: Double,
          onCancel: (() -> Void)? = nil, onRetry: (() -> Void)? = nil) {
-        let titleLabel = NSTextField(labelWithString: title)
-        statusLabel = NSTextField(labelWithString: status)
-        speedLabel = NSTextField(labelWithString: speed)
-        bytesLabel = NSTextField(labelWithString: bytes)
+        let titleLabel = UI.label(title)
+        statusLabel = UI.label(status)
+        speedLabel = UI.label(speed)
+        bytesLabel = UI.label(bytes)
         statusColor = failed ? AppWindows.errorText : .labelColor
         self.onCancel = onCancel
         self.onRetry = onRetry
@@ -490,15 +487,15 @@ final class QueueJobCell: NSTableCellView {
         speedLabel.alignment = .right
         speedLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         bytesLabel.font = .systemFont(ofSize: 11)
-        let bar = Self.progressBar(progress)
+        let bar = UI.progressBar(value: progress, max: 1, small: true)
         statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let line = NSStackView(views: [statusLabel, bar, speedLabel])
         line.spacing = 10
         titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         // Per-job actions as icons on the card itself: they act on this job only, not on the whole queue.
-        if onRetry != nil { iconButtons.append(iconButton("arrow.clockwise.circle.fill", "Retry the failed files of this transfer", #selector(retryTapped))) }
-        if onCancel != nil { iconButtons.append(iconButton("xmark.circle.fill", "Cancel this transfer", #selector(cancelTapped))) }
+        if onRetry != nil { iconButtons.append(UI.plainIconButton(symbol: "arrow.clockwise.circle.fill", tooltip: "Retry the failed files of this transfer", target: self, action: #selector(retryTapped))) }
+        if onCancel != nil { iconButtons.append(UI.plainIconButton(symbol: "xmark.circle.fill", tooltip: "Cancel this transfer", target: self, action: #selector(cancelTapped))) }
         let titleRow = NSStackView(views: [titleLabel] + iconButtons)
         titleRow.spacing = 6
         let stack = NSStackView(views: [titleRow, line, bytesLabel])
@@ -521,24 +518,6 @@ final class QueueJobCell: NSTableCellView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-    private static func progressBar(_ progress: Double) -> NSProgressIndicator {
-        let bar = NSProgressIndicator()
-        bar.isIndeterminate = false
-        bar.minValue = 0
-        bar.maxValue = 1
-        bar.doubleValue = progress
-        bar.controlSize = .small
-        return bar
-    }
-
-    private func iconButton(_ symbol: String, _ tip: String, _ action: Selector) -> NSButton {
-        let button = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage(), target: self, action: action)
-        button.isBordered = false
-        button.toolTip = tip
-        button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 16, weight: .regular)
-        return button
-    }
 
     @objc private func cancelTapped() { onCancel?() }
     @objc private func retryTapped() { onRetry?() }

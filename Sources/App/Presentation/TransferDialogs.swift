@@ -10,13 +10,13 @@ final class TransferDialogController: NSWindowController, NSComboBoxDelegate {
     private let question: TransferQuestion
     private let defaults: UserDefaults
     private let sizeFormat: SizeFormat
-    let targetField = NSComboBox()
-    let maskField = NSComboBox()
-    let statsLabel = NSTextField(labelWithString: "Counting…")
-    let verifyBox = NSButton(checkboxWithTitle: "Verify (read each copy back and compare)", target: nil, action: nil)
-    let okButton = NSButton(title: "OK", target: nil, action: nil)
-    let queueButton = NSButton(title: "Queue (⌃2)", target: nil, action: nil)
-    let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
+    let targetField = UI.comboBox()
+    let maskField = UI.comboBox()
+    let statsLabel = UI.label("Counting…")
+    let verifyBox = UI.checkbox("Verify (read each copy back and compare)")
+    let okButton = UI.primaryButton("OK")
+    let queueButton = UI.button("Queue (⌃2)")
+    let cancelButton = UI.cancelButton()
     private var counting: CancelFlag?
     /// The newest stats shown (tests wait for them).
     private(set) var stats: TransferStats?
@@ -48,7 +48,6 @@ final class TransferDialogController: NSWindowController, NSComboBoxDelegate {
     private func configureActionButtons() {
         okButton.target = self
         okButton.action = #selector(okPressed)
-        okButton.keyEquivalent = "\r"
         queueButton.target = self
         queueButton.action = #selector(queuePressed)
         queueButton.keyEquivalent = "2"
@@ -56,9 +55,7 @@ final class TransferDialogController: NSWindowController, NSComboBoxDelegate {
         queueButton.toolTip = "Add to the queue: runs after the queued jobs before it"
         cancelButton.target = self
         cancelButton.action = #selector(cancelPressed)
-        cancelButton.keyEquivalent = "\u{1b}"
         for b in [okButton, queueButton, cancelButton] {
-            b.bezelStyle = .rounded
             b.widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth).isActive = true
         }
     }
@@ -77,7 +74,7 @@ final class TransferDialogController: NSWindowController, NSComboBoxDelegate {
     }
 
     private func build() -> NSView {
-        let message = NSTextField(labelWithString: question.message)
+        let message = UI.label(question.message)
         configureInputFields()
         configureActionButtons()
         let typeRow = buildTypeRow()
@@ -87,7 +84,7 @@ final class TransferDialogController: NSWindowController, NSComboBoxDelegate {
     }
 
     private func buildTypeRow() -> NSStackView {
-        let typeLabel = NSTextField(labelWithString: "Only files of type:")
+        let typeLabel = UI.label("Only files of type:")
         typeLabel.setContentHuggingPriority(.required, for: .horizontal)
         typeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         statsLabel.setContentHuggingPriority(.required, for: .horizontal)
@@ -280,10 +277,10 @@ final class ConflictDialogController: NSWindowController {
 
     /// The name with what it is, its folder below.
     private func cardText(_ location: TransferLocation, tag: String, newer: Bool, color secondary: NSColor) -> NSStackView {
-        let name = NSTextField(labelWithString: location.name)
+        let name = UI.label(location.name)
         name.font = .systemFont(ofSize: 15, weight: .semibold)
         name.lineBreakMode = .byTruncatingMiddle
-        let what = NSTextField(labelWithString: tag + (newer ? " · newer" : ""))
+        let what = UI.label(tag + (newer ? " · newer" : ""))
         what.font = .systemFont(ofSize: 12)
         what.textColor = secondary
         what.lineBreakMode = .byTruncatingTail
@@ -291,7 +288,7 @@ final class ConflictDialogController: NSWindowController {
         nameRow.spacing = 8
         nameRow.alignment = .firstBaseline
 
-        let folder = NSTextField(labelWithString: Self.folder(of: location))
+        let folder = UI.label(Self.folder(of: location))
         folder.font = .systemFont(ofSize: 12)
         folder.textColor = .secondaryLabelColor
         folder.lineBreakMode = .byTruncatingMiddle
@@ -309,10 +306,10 @@ final class ConflictDialogController: NSWindowController {
 
     /// Size and date, right-aligned.
     private func cardFacts(size: Int64?, date: Date?, color secondary: NSColor) -> NSStackView {
-        let sizeLabel = NSTextField(labelWithString: size.map { EntryFormatter.shared.size($0, as: sizeFormat) } ?? "size unknown")
+        let sizeLabel = UI.label(size.map { EntryFormatter.shared.size($0, as: sizeFormat) } ?? "size unknown")
         sizeLabel.font = .systemFont(ofSize: 12)
         sizeLabel.textColor = .secondaryLabelColor
-        let dateLabel = NSTextField(labelWithString: date.map { Self.dateText($0) } ?? "date unknown")
+        let dateLabel = UI.label(date.map { Self.dateText($0) } ?? "date unknown")
         dateLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         dateLabel.textColor = secondary
         let facts = NSStackView(views: [sizeLabel, dateLabel])
@@ -370,11 +367,10 @@ final class ConflictDialogController: NSWindowController {
         files.alignment = .centerX
         files.spacing = 4
         for c in [existing, incoming] { c.widthAnchor.constraint(equalTo: files.widthAnchor).isActive = true }
-        let filesSeparator = NSBox()
-        filesSeparator.boxType = .separator
+        let filesSeparator = UI.separator()
 
         buttons = Self.buttons.enumerated().map { i, entry in
-            let b = NSButton(title: entry.0, target: self, action: #selector(pressed(_:)))
+            let b = UI.button(entry.0, target: self, action: #selector(pressed(_:)))
             b.bezelStyle = .rounded
             b.tag = 1000 + i
             return b

@@ -363,7 +363,7 @@ public final class CommanderView: NSView {
         let box = NSView()
         box.wantsLayer = true
         box.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.75).cgColor
-        let label = NSTextField(labelWithString: "")
+        let label = UI.label("")
         label.font = .systemFont(ofSize: 15, weight: .semibold)
         label.textColor = .white
         box.addSubview(label)
@@ -890,7 +890,8 @@ public final class CommanderView: NSView {
         alert.alertStyle = .informational
         alert.messageText = "Show only files matching"
         alert.informativeText = "e.g. *.txt *.md   or   *.* | *.tmp *.log  (after | : excluded). Folders are always shown. Empty shows all files."
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 21))
+        let field = UI.textField()
+        field.frame = NSRect(x: 0, y: 0, width: 300, height: SquareControls.boxHeight)   // an alert's accessory is placed by its frame
         field.stringValue = current
         alert.accessoryView = field
         alert.window.initialFirstResponder = field

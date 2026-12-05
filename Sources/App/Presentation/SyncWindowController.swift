@@ -16,29 +16,33 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
     /// Tests compare and synchronize synchronously.
     var runSynchronously = false
 
-    let leftPath = NSComboBox()
-    let rightPath = NSComboBox()
-    let maskField = NSComboBox()
-    private let leftBrowse = NSButton(title: ">>", target: nil, action: nil)
-    private let rightBrowse = NSButton(title: ">>", target: nil, action: nil)
-    let compareButton = NSButton(title: "Compare", target: nil, action: nil)
-    let onlySelectedBox = NSButton(checkboxWithTitle: "Only selected\n(in main window)", target: nil, action: nil)
-    let asymmetricBox = NSButton(checkboxWithTitle: "Asymmetric", target: nil, action: nil)
-    let subdirsBox = NSButton(checkboxWithTitle: "Subdirs", target: nil, action: nil)
-    let byContentBox = NSButton(checkboxWithTitle: "by content", target: nil, action: nil)
-    let ignoreDateBox = NSButton(checkboxWithTitle: "ignore date", target: nil, action: nil)
-    let emptyDirsBox = NSButton(checkboxWithTitle: "empty dirs", target: nil, action: nil)
-    let showRight = NSButton(title: "→", target: nil, action: nil)
-    let showEqual = NSButton(title: "=", target: nil, action: nil)
-    let showDifferent = NSButton(title: "≠", target: nil, action: nil)
-    let showLeft = NSButton(title: "←", target: nil, action: nil)
-    let showDuplicates = NSButton(title: "duplicates", target: nil, action: nil)
-    let showSingles = NSButton(title: "singles", target: nil, action: nil)
-    let synchronizeButton = NSButton(title: "Synchronize…", target: nil, action: nil)
-    private let closeButton = NSButton(title: "Close", target: nil, action: nil)
+    let leftPath = UI.comboBox()
+    let rightPath = UI.comboBox()
+    let maskField = UI.comboBox()
+    /// The two folders, each with its `>>`.
+    private lazy var leftPicker = PickerField(field: leftPath, tooltip: "Choose the left folder", target: self,
+                                              action: #selector(buttonPressed(_:)), minWidth: 210)
+    private lazy var rightPicker = PickerField(field: rightPath, tooltip: "Choose the right folder", target: self,
+                                               action: #selector(buttonPressed(_:)), minWidth: 210)
+    let compareButton = UI.primaryButton("Compare")
+    let onlySelectedBox = UI.checkbox("Only selected\n(in main window)")
+    let asymmetricBox = UI.checkbox("Asymmetric")
+    let subdirsBox = UI.checkbox("Subdirs")
+    let byContentBox = UI.checkbox("by content")
+    let ignoreDateBox = UI.checkbox("ignore date")
+    let emptyDirsBox = UI.checkbox("empty dirs")
+    /// What the list shows: the direction arrows in their action colours, then both sides / one side.
+    let showRight = UI.toggle("→", on: true, colour: .systemGreen)
+    let showEqual = UI.toggle("=", on: true)
+    let showDifferent = UI.toggle("≠", on: true, colour: .systemRed)
+    let showLeft = UI.toggle("←", on: true, colour: .systemBlue)
+    let showDuplicates = UI.toggle("duplicates", on: true, width: 92)
+    let showSingles = UI.toggle("singles", on: true, width: 92)
+    let synchronizeButton = UI.button("Synchronize…")
+    private let closeButton = UI.cancelButton("Close")
     let table = SyncTableView()
-    let statusLabel = NSTextField(labelWithString: "")
-    private let spinner = NSProgressIndicator()
+    let statusLabel = UI.label("")
+    private let spinner = UI.spinner()
 
     private(set) var comparison = SyncComparison()
     private(set) var visibleIndexes: [Int] = []
@@ -115,18 +119,10 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
     }
 
     private func configureActionButtons() {
-        for b in [leftBrowse, rightBrowse, compareButton, synchronizeButton, closeButton] {
-            b.bezelStyle = .rounded
+        for b in [compareButton, synchronizeButton, closeButton] {
             b.target = self
             b.action = #selector(buttonPressed(_:))
         }
-        for (b, side) in [(leftBrowse, "left"), (rightBrowse, "right")] {
-            b.widthAnchor.constraint(equalToConstant: 40).isActive = true
-            b.toolTip = "Choose the \(side) folder"
-            b.setAccessibilityLabel(b.toolTip)
-        }
-        closeButton.keyEquivalent = "\u{1b}"
-        compareButton.keyEquivalent = "\r"
     }
 
     private func configureOptionCheckboxes() {
@@ -141,50 +137,23 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
     }
 
     private func configureFilterToggles() {
-        let toggles: [(NSButton, NSColor, String)] = [
-            (showRight, .systemGreen, "Show files to copy left → right"),
-            (showEqual, .labelColor, "Show identical files"),
-            (showDifferent, .systemRed, "Show different files without a direction"),
-            (showLeft, .systemBlue, "Show files to copy right → left"),
-            (showDuplicates, .labelColor, "Show files that exist on both sides"),
-            (showSingles, .labelColor, "Show files that exist on one side only"),
+        let toggles: [(NSButton, String)] = [
+            (showRight, "Show files to copy left → right"),
+            (showEqual, "Show identical files"),
+            (showDifferent, "Show different files without a direction"),
+            (showLeft, "Show files to copy right → left"),
+            (showDuplicates, "Show files that exist on both sides"),
+            (showSingles, "Show files that exist on one side only"),
         ]
-        for (b, color, tip) in toggles {
-            b.setButtonType(.pushOnPushOff)
-            b.isBordered = false
-            b.wantsLayer = true
-            b.layer?.borderWidth = 1
-            b.state = .on
+        for (b, tip) in toggles {
             b.toolTip = tip
             b.target = self
             b.action = #selector(filterChanged)
-            b.heightAnchor.constraint(equalToConstant: 24).isActive = true
-            if b.title.count == 1 {
-                let font = NSFont.boldSystemFont(ofSize: 15)
-                b.attributedTitle = NSAttributedString(string: b.title, attributes: [
-                    .foregroundColor: color, .font: font,
-                    .baselineOffset: Self.inkCentringOffset(b.title, font: font),
-                ])
-                b.widthAnchor.constraint(equalToConstant: 34).isActive = true
-            } else {
-                b.font = .systemFont(ofSize: 12, weight: .medium)
-                b.widthAnchor.constraint(equalToConstant: 92).isActive = true
-            }
         }
-    }
-
-    /// How far to raise `glyph` so its ink, not its line box, sits in the middle of the button:
-    /// "=" and "≠" sit on the maths axis, lower than the arrows, and looked off-centre.
-    static func inkCentringOffset(_ glyph: String, font: NSFont) -> CGFloat {
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: glyph, attributes: [.font: font]))
-        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-        let lineMid = (font.ascender + font.descender) / 2
-        return (lineMid - ink.midY).rounded()
     }
 
     private func buildContent() -> NSView {
         configureActionButtons()
-        for f in [leftPath, rightPath] { f.widthAnchor.constraint(greaterThanOrEqualToConstant: 210).isActive = true }
         maskField.widthAnchor.constraint(equalToConstant: 120).isActive = true
         maskField.stringValue = "*.*"
         maskField.toolTip = "Files to compare, e.g. *.*  or  *.txt;*.doc  or  * | *.tmp"
@@ -195,7 +164,7 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
         let sideFilters = NSStackView(views: [showDuplicates, showSingles])
         sideFilters.orientation = .vertical
         sideFilters.spacing = 4
-        let showHeading = NSTextField(labelWithString: "Show:")
+        let showHeading = UI.label("Show:")
         showHeading.font = .systemFont(ofSize: 12, weight: .semibold)
         showHeading.textColor = .secondaryLabelColor
         let showRow = NSStackView(views: [arrows, sideFilters])
@@ -221,12 +190,10 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
         // Small vertical stacks must fill and hug, or their buttons have no fixed position
         // (ambiguous layout: Compare once drifted up over the path field).
         finalizeColumns([compareColumn, options], buttons: [synchronizeButton, closeButton])
-        spinner.style = .spinning
-        spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
         spinner.isHidden = true   // beside "Comparing…" while it runs, out of the row otherwise
 
-        let pathsRow = NSStackView(views: [leftPath, leftBrowse, maskField, rightPath, rightBrowse])
+        let pathsRow = NSStackView(views: [leftPicker, maskField, rightPicker])
         pathsRow.spacing = 6
         let controlsRow = NSStackView(views: [compareColumn, options, showGroup, NSView()])
         controlsRow.alignment = .top
@@ -766,26 +733,6 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
     private func updateButtons() {
         synchronizeButton.isEnabled = !isComparing && config != nil && !currentPlan.isEmpty
         for b in [leftPath, rightPath, maskField] { b.isEnabled = !isComparing }
-        updateToggleStyles()
-    }
-
-    private func updateToggleStyles() {
-        let isDark = window?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let colors = Self.toggleColors(isDark: isDark)
-        for b in [showRight, showEqual, showDifferent, showLeft, showDuplicates, showSingles] {
-            let on = b.state == .on
-            b.layer?.backgroundColor = on ? colors.onFill : colors.offFill
-            b.layer?.borderColor = on ? colors.onBorder : colors.offBorder
-            b.alphaValue = on ? 1.0 : 0.45
-        }
-    }
-
-    private static func toggleColors(isDark: Bool) -> (onFill: CGColor, offFill: CGColor, onBorder: CGColor, offBorder: CGColor) {
-        let onFill = (isDark ? NSColor(white: 0.26, alpha: 1.0) : NSColor(white: 1.0, alpha: 0.95)).cgColor
-        let offFill = (isDark ? NSColor(white: 1.0, alpha: 0.06) : NSColor(white: 0.0, alpha: 0.06)).cgColor
-        let onBorder = (isDark ? NSColor(white: 1.0, alpha: 0.25) : NSColor(white: 0.0, alpha: 0.22)).cgColor
-        let offBorder = (isDark ? NSColor(white: 1.0, alpha: 0.10) : NSColor(white: 0.0, alpha: 0.10)).cgColor
-        return (onFill, offFill, onBorder, offBorder)
     }
 
     @objc private func buttonPressed(_ sender: NSButton) {
@@ -796,8 +743,8 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
     }
 
     private func browseTarget(for sender: NSButton) -> NSComboBox? {
-        if sender === leftBrowse { return leftPath }
-        return sender === rightBrowse ? rightPath : nil
+        if sender === leftPicker.button { return leftPath }
+        return sender === rightPicker.button ? rightPath : nil
     }
 
     private func openConfirmation() {
@@ -871,7 +818,7 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
 
     private func makeSyncCell(id: Column, row r: SyncRow) -> NSView {
         let (text, alignment) = cellContent(for: id, row: r)
-        let label = NSTextField(labelWithString: text)
+        let label = UI.label(text)
         label.alignment = alignment
         label.lineBreakMode = id == .leftName || id == .rightName ? .byTruncatingMiddle : .byTruncatingTail
         label.textColor = Self.color(for: r)
@@ -1028,17 +975,17 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
     /// Tests run synchronously.
     var runSynchronously = false
 
-    let leftToRightBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-    let rightToLeftBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-    let deleteBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-    let overwriteBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-    let emptyDirsBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    let leftToRightBox = UI.checkbox("")
+    let rightToLeftBox = UI.checkbox("")
+    let deleteBox = UI.checkbox("")
+    let overwriteBox = UI.checkbox("")
+    let emptyDirsBox = UI.checkbox("")
     let table = NSTableView()
-    let progress = NSProgressIndicator()
+    let progress = UI.progressBar()
     /// "3 operations", then what is being done, then "Done – 3 operations".
-    let statusLabel = NSTextField(labelWithString: "")
-    let startButton = NSButton(title: "Start", target: nil, action: nil)
-    let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
+    let statusLabel = UI.label("")
+    let startButton = UI.primaryButton("Start")
+    let cancelButton = UI.cancelButton()
     private var running = false
     private(set) var finished = false
     private var cancelFlag: CancelFlag?
@@ -1130,8 +1077,8 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
 
     /// A direction: its checkbox, then the file count and size right beside it.
     private func directionRow(_ box: NSButton, _ ops: [SyncOperation], showsSize: Bool) -> NSStackView {
-        let count = NSTextField(labelWithString: Self.files(ops.count))
-        let size = NSTextField(labelWithString: showsSize ? EntryFormatter.shared.compact(SyncPlan.bytes(ops)) : "—")
+        let count = UI.label(Self.files(ops.count))
+        let size = UI.label(showsSize ? EntryFormatter.shared.compact(SyncPlan.bytes(ops)) : "—")
         for label in [count, size] {
             label.alignment = .right
             label.textColor = .secondaryLabelColor
@@ -1147,7 +1094,7 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
     /// LEFT / RIGHT captions over the two folders, ⇆ between them; long paths truncate in the middle.
     private func header() -> NSStackView {
         func side(_ name: String, _ url: URL) -> NSStackView {
-            let path = NSTextField(labelWithString: address(url))
+            let path = UI.label(address(url))
             path.font = .systemFont(ofSize: 15, weight: .semibold)
             path.lineBreakMode = .byTruncatingMiddle
             path.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -1165,7 +1112,7 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
             view.contentTintColor = .secondaryLabelColor
             arrows = view
         } else {
-            arrows = NSTextField(labelWithString: "⇆")
+            arrows = UI.label("⇆")
         }
         let left = side("Left", config.left), right = side("Right", config.right)
         let row = NSStackView(views: [left, arrows, right, NSView()])
@@ -1262,13 +1209,10 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
     /// right under the list, as wide as it.
     private func buildFooter() -> NSStackView {
         for (b, sel) in [(startButton, #selector(start)), (cancelButton, #selector(cancel))] {
-            b.bezelStyle = .rounded
             b.target = self
             b.action = sel
             b.widthAnchor.constraint(equalToConstant: 100).isActive = true
         }
-        startButton.keyEquivalent = "\r"
-        cancelButton.keyEquivalent = "\u{1b}"
         let footer = NSStackView(views: [statusLabel, NSView(), cancelButton, startButton])
         footer.alignment = .centerY
         footer.spacing = AppWindows.Layout.controlSpacing
@@ -1283,14 +1227,12 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
         directions.orientation = .vertical
         directions.alignment = .leading
         directions.spacing = 10
-        let divider = NSBox()
-        divider.boxType = .separator
+        let divider = UI.separator(vertical: true)
         let options = optionsGroup()
         let middle = NSStackView(views: [directions, NSView(), divider, options])
         middle.alignment = .top
         middle.spacing = 20
         divider.heightAnchor.constraint(equalTo: middle.heightAnchor).isActive = true
-        divider.widthAnchor.constraint(equalToConstant: 1).isActive = true   // stays a vertical line
         return middle
     }
 
@@ -1423,7 +1365,7 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         let op = plan.all[row]
         let color: NSColor = op.kind == .delete ? .systemRed : .labelColor
-        let label = NSTextField(labelWithString: "")
+        let label = UI.label("")
         label.textColor = color
         switch column?.identifier.rawValue {
         case "st": fillMark(label, row: row)

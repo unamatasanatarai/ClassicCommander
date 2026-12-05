@@ -11,6 +11,7 @@ The system is already implemented in code. Most of this document is "use the thi
 
 | Concern | Source of truth |
 |---|---|
+| **Every form control** (fields, numbers, pickers, selects, buttons, toggles, labels, notes…) | [`Components/`](../Sources/App/Presentation/Components/) (`UI`, `NumberField`, `PickerField`, `TextArea`) |
 | Colours, layout tokens, button styling, tab order | [`AppWindows`](../Sources/App/Presentation/AppWindows.swift) |
 | Square controls, focus border, control height | [`SquareControls`](../Sources/App/Presentation/SquareControls.swift) |
 | Alerts, sheets, file panels, menus, clipboard, launches | [`Modal`](../Sources/App/Presentation/Modal.swift) |
@@ -22,6 +23,32 @@ If a rule here and the code disagree, the code in those files wins. Fix this doc
 **Screenshots** in this document are rendered from the real dialog code, offscreen, in light and dark:
 `make docs-screenshots` (see [`tools/doc-screenshots`](../tools/doc-screenshots/RenderDocScreenshots.swift)).
 Re-run it whenever you change the look of a control, form or alert, and commit the PNGs with the change.
+
+### The form-controls library (read this first)
+
+Every control in the "All Controls" showcase (§3.1) is built by one module in
+[`Sources/App/Presentation/Components`](../Sources/App/Presentation/Components/). Windows **MUST** build
+their controls there and nowhere else; a test (`ComponentTests`, "no window builds a form control by
+hand") fails the build when a window calls `NSTextField(labelWithString:)`, `NSButton(checkboxWithTitle:)`,
+`NSStepper()`, `NSButton(title: ">>")`, `NSPopUpButton()` and the like itself.
+
+| Control | Module |
+|---|---|
+| Label, wrapping label, heading (13 semibold), secondary, error, help note (11 pt), monospaced, status dot | `UI.label`, `UI.wrappingLabel`, `UI.heading`, `UI.secondaryLabel`, `UI.errorLabel`, `UI.note`, `UI.monoLabel`, `UI.statusDot` |
+| Text, password, search, combo box, date | `UI.textField`, `UI.secureField`, `UI.searchField`, `UI.comboBox`, `UI.dateField` |
+| **Number with arrows** (one control) | `NumberField(range:step:decimals:width:…)` |
+| **Field with `>>`** (one control) | `PickerField(field:tooltip:target:action:width:)` |
+| **Text area** (one control) | `TextArea(_:width:height:monospaced:)` |
+| Select, pull-down, checkbox, radio, segments | `UI.select`, `UI.pullDown`, `UI.checkbox`, `UI.radio`, `UI.segments` |
+| Button, primary (Return), cancel (Esc), `>>`, icon, plain icon, toggle | `UI.button`, `UI.primaryButton`, `UI.cancelButton`, `UI.pickerButton`, `UI.iconButton`, `UI.plainIconButton`, `UI.toggle` |
+| Progress bar, busy bar, spinner, colour well | `UI.progressBar(value:)` (`nil`: busy), `UI.spinner`, `UI.colorWell` |
+| Separator, tabs, titled box, row, form grid | `UI.separator`, `UI.tabView`, `UI.titledBox`, `UI.row`, `UI.formGrid` |
+
+- A control that needs to be wider takes `width:` (exactly) or `minWidth:` (at least). Nothing takes a height.
+- A composite (`NumberField`, `PickerField`) is **one control**: enable, disable, read and set it as a
+  whole; `AppWindows.setTabOrder` visits its parts; form rows line up on its text.
+- A control the library lacks is added to the library (with its test and its showcase row), not built
+  in the window.
 
 ---
 
@@ -89,8 +116,8 @@ Rules:
 | `AppWindows.Layout.controlSpacing` | 8 | Between controls in a group; between buttons in a form's button row |
 | `AppWindows.Layout.buttonMinWidth` | 88 | Minimum width of every push button in a dialog button row |
 | `SquareControls.boxHeight` | 21 | Height of text fields, pop-ups, combo boxes, push buttons, segmented controls |
-| Form grid `rowSpacing` | 8 | Rows of an `NSGridView` form |
-| Form grid `columnSpacing` | 10 | Label column ↔ control column |
+| `AppWindows.Layout.formRowSpacing` | 8 | Rows of a form grid (`UI.formGrid`) |
+| `AppWindows.Layout.formColumnSpacing` | 10 | Label column ↔ control column |
 | Alert stack spacing | 16 | Built by `Modal.dialogWindow`; do not rebuild |
 
 - **MUST** use the named tokens. A new spacing value needs a new token in `AppWindows.Layout`, not a literal.
@@ -178,10 +205,10 @@ Every control, light and dark (from `UIGallery.showcaseRows()`):
 - Paths and commands **SHOULD** use the monospaced font when shown read-only; editable path fields stay 13 pt system.
 - Password fields **MUST** be `NSSecureTextField` (adopted by `SquareSecureTextField`). A "show password"
   toggle swaps in a plain field; never weaken the secure field.
-- A number with a stepper: put the `NSStepper` right after the `NSTextField` in a horizontal stack;
-  `attachSteppers` joins them.
-- Multi-line input: `NSScrollView` with `borderType = .bezelBorder` around an `NSTextView`
-  (`SquareScrollBorder` re-borders and pads it). Set `isRichText = false`.
+- A number with arrows: `NumberField(range:…)`. It keeps the arrows and the typed number in step, limits
+  typing to the range (`limitsTyping: false` leaves typing free) and sends its action on an arrow or Return.
+- Multi-line input: `TextArea` (`SquareScrollBorder` re-borders and pads it; plain text). Put its form
+  label on the first line with `area.alignLabel(label, in: grid)`.
 - History-backed inputs **SHOULD** be `NSComboBox` (opens our `ComboList`, ↓ opens it from the keyboard).
 
 ### 3.4 Picker buttons (`>>`)
@@ -190,12 +217,8 @@ A field whose value can be picked rather than typed (a file, a folder, an execut
 file) gets a **`>>` button** right after it in the same horizontal stack.
 
 ```swift
-let browse = NSButton(title: ">>", target: self, action: #selector(chooseKeyFile))
-browse.bezelStyle = .rounded
-browse.widthAnchor.constraint(equalToConstant: 40).isActive = true
-browse.toolTip = "Choose the private key file"          // what it picks, as a verb phrase
-browse.setAccessibilityLabel(browse.toolTip)              // ">>" alone says nothing to VoiceOver
-let row = NSStackView(views: [keyFileField, browse])
+// The field and its >> as one control: 40 pt, tooltip = accessibility label, enabled together.
+let keyFile = PickerField(tooltip: "Choose the private key file", target: self, action: #selector(chooseKeyFile))
 ```
 
 - The title **MUST** be exactly `>>`. **MUST NOT** use "Choose…", "Browse…", "Select…", "…" or an
@@ -258,15 +281,12 @@ session name), and a short form (Copy):
 A form is an `NSGridView` of `[label, control]` rows inside a vertical `NSStackView`:
 
 ```swift
-let grid = NSGridView(views: [
-    [label("Host name[:Port]:"), hostField],
-    [label("User name:"), userField],
+let grid = UI.formGrid([                                // 8 / 10 spacing, labels right-aligned
+    [UI.label("Host name[:Port]:"), hostField],
+    [UI.label("User name:"), userField],
     [NSGridCell.emptyContentView, savePasswordBox],      // checkbox under the controls column
-    [NSGridCell.emptyContentView, helpNote],             // 11 pt secondary note
+    [NSGridCell.emptyContentView, UI.note("…")],         // 11 pt secondary note
 ])
-grid.rowSpacing = 8
-grid.columnSpacing = 10
-grid.column(at: 0).xPlacement = .trailing              // labels right-aligned to the controls
 
 let m = AppWindows.Layout.margin
 let buttons = NSStackView(views: [secondaryButton, NSView(), cancelButton, okButton])
@@ -458,8 +478,9 @@ So: **write structured text, not custom alert views.** Use an `accessoryView` on
 
 ## 8. Review checklist (copy into the PR)
 
+- [ ] Every control comes from the library (`Components/`); `ComponentTests` passes.
 - [ ] No hard-coded colours; only §2.1 tokens. No `.systemRed` for errors.
-- [ ] No literal spacing; only `AppWindows.Layout` tokens and the grid 8/10 values.
+- [ ] No literal spacing; only `AppWindows.Layout` tokens.
 - [ ] Plain AppKit controls; no custom bezels, corner radii, shadows, focus halos, control heights.
 - [ ] Window title via `AppWindows.title`, placed with `AppWindows.place`, surface background.
 - [ ] Every input has a right-aligned label ending in `:`.
@@ -475,8 +496,18 @@ So: **write structured text, not custom alert views.** Use an `accessoryView` on
 
 ## 9. Known deviations
 
-None open. Migrated to the tokens: status and error text in `FTPProfileEditor`,
+Migrated to the tokens: status and error text in `FTPProfileEditor`,
 `MultiRenameWindowController`, `DiffWindowController`, `TransfersWindow`, `SyncWindowController` and
 `CommandOutputWindowController` (`.systemRed` → `AppWindows.errorText` / `AppWindows.danger`, green
 success text → `.secondaryLabelColor`). The remaining system colours are data colouring (§2.1 exception).
+
+Open (found while building the form-controls library, not yet fixed):
+
+- Dialog button rows are still laid out per window; there is no `ButtonRow` module yet.
+- Command Browser: **Run / Test** sits right of **Save** (the primary must be rightmost); its field
+  labels are 11.5 pt medium above the fields, not 13 pt right-aligned.
+- `CommandOutputWindowController`: the status line is `.systemBlue` while running and `.systemOrange`
+  when cancelled (neutral status should be `.secondaryLabelColor`).
+- Chmod and Shortcuts draw some fills with `NSColor(white:)` / `NSColor(srgbRed:)` instead of tokens.
+
 If you find another deviation, fix it or list it here.

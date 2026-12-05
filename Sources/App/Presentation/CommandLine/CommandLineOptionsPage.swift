@@ -11,22 +11,22 @@ public final class CommandLineOptionsPage: NSView {
     /// main window would save its own entries back).
     public var onClearHistory: (() -> Void)?
 
-    private let showCheckbox = NSButton(checkboxWithTitle: "Show command line", target: nil, action: nil)
-    private let shellPopup = NSPopUpButton()
-    private let shellPathField = NSTextField()
-    private let workDirPopup = NSPopUpButton()
-    private let customWorkDirField = NSTextField()
-    private let historyCheckbox = NSButton(checkboxWithTitle: "Command history", target: nil, action: nil)
-    private let historyLimitField = NSTextField()
-    private let clearHistoryButton = NSButton(title: "Clear history", target: nil, action: nil)
-    private let autocompleteCheckbox = NSButton(checkboxWithTitle: "Autocomplete", target: nil, action: nil)
-    private let executionModePopup = NSPopUpButton()
-    private let keepOutputCheckbox = NSButton(checkboxWithTitle: "Keep output window open", target: nil, action: nil)
-    private let syncCdCheckbox = NSButton(checkboxWithTitle: "Synchronize cd with active panel", target: nil, action: nil)
-    private let terminalNewWindowCheckbox = NSButton(checkboxWithTitle: "Terminal: Use new window", target: nil, action: nil)
-    private let envVarsField = NSTextField()
-    private let rulesField = NSTextField()
-    private let commandBrowserButton = NSButton(title: "Manage User & Internal Commands…", target: nil, action: nil)
+    private let showCheckbox = UI.checkbox("Show command line")
+    private let shellPopup = UI.select()
+    private let shellPathField = UI.textField()
+    private let workDirPopup = UI.select()
+    private let customWorkDirField = UI.textField()
+    private let historyCheckbox = UI.checkbox("Command history")
+    private let historyLimitField = UI.textField()
+    private let clearHistoryButton = UI.button("Clear history")
+    private let autocompleteCheckbox = UI.checkbox("Autocomplete")
+    private let executionModePopup = UI.select()
+    private let keepOutputCheckbox = UI.checkbox("Keep output window open")
+    private let syncCdCheckbox = UI.checkbox("Synchronize cd with active panel")
+    private let terminalNewWindowCheckbox = UI.checkbox("Terminal: Use new window")
+    private let envVarsField = UI.textField()
+    private let rulesField = UI.textField()
+    private let commandBrowserButton = UI.button("Manage User & Internal Commands…")
 
     private var isSyncing = false
 
@@ -87,7 +87,7 @@ public final class CommandLineOptionsPage: NSView {
         commandBrowserButton.action = #selector(commandBrowserPressed)
 
         func row(_ label: String, _ controls: [NSView]) -> NSStackView {
-            let lbl = NSTextField(labelWithString: label)
+            let lbl = UI.label(label)
             lbl.frame.size.width = 175
             lbl.widthAnchor.constraint(equalToConstant: 175).isActive = true
             let h = NSStackView(views: [lbl] + controls)
@@ -106,7 +106,7 @@ public final class CommandLineOptionsPage: NSView {
         stack.addArrangedSubview(row("Default shell:", [shellPopup]))
         stack.addArrangedSubview(row("Shell path:", [shellPathField]))
         stack.addArrangedSubview(row("Initial working directory:", [workDirPopup, customWorkDirField]))
-        stack.addArrangedSubview(row("History:", [historyCheckbox, NSTextField(labelWithString: "Max:"), historyLimitField, clearHistoryButton]))
+        stack.addArrangedSubview(row("History:", [historyCheckbox, UI.label("Max:"), historyLimitField, clearHistoryButton]))
         stack.addArrangedSubview(autocompleteCheckbox)
         stack.addArrangedSubview(row("Execution mode:", [executionModePopup]))
         stack.addArrangedSubview(keepOutputCheckbox)

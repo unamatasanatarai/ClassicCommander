@@ -287,9 +287,9 @@ public final class UIGallery: NSObject {
         let openAll = paletteButton("Open All", action: #selector(openAllWindows))
         openAll.keyEquivalent = "\r"
         let closeAll = paletteButton("Close All", action: #selector(closeAllGalleryWindows))
-        let note = NSTextField(labelWithString: "Popups and menus (◦) open one at a time.")
+        let note = UI.label("Popups and menus (◦) open one at a time.")
         note.textColor = .secondaryLabelColor
-        let onTop = NSButton(checkboxWithTitle: "Always on top", target: self, action: #selector(paletteOnTopToggled(_:)))
+        let onTop = UI.checkbox("Always on top", target: self, action: #selector(paletteOnTopToggled(_:)))
         onTop.state = Self.paletteOnTop ? .on : .off
         let top = NSStackView(views: [openAll, closeAll, note, NSView(), onTop])
         top.spacing = AppWindows.Layout.controlSpacing
@@ -331,7 +331,7 @@ public final class UIGallery: NSObject {
 
     /// A group: its title, "Open group" (when some of its entries open together), and a button per entry.
     private func paletteSection(_ group: Group, index: Int) -> NSView {
-        let title = NSTextField(labelWithString: group.title)
+        let title = UI.label(group.title)
         title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
         var headerViews: [NSView] = [title, NSView()]
         if !group.together.isEmpty {
@@ -356,7 +356,7 @@ public final class UIGallery: NSObject {
     }
 
     private func paletteButton(_ title: String, action: Selector) -> NSButton {
-        let button = NSButton(title: title, target: self, action: action)
+        let button = UI.button(title, target: self, action: action)
         button.bezelStyle = .rounded
         return button
     }
@@ -386,120 +386,57 @@ public final class UIGallery: NSObject {
         win.makeKeyAndOrderFront(nil)
     }
 
+    /// The showcase's first rows, every control built by the `UI` library (as the app builds it).
     static func showcaseRows() -> [[NSView]] {
-        func row(_ views: NSView...) -> NSStackView {
-            let stack = NSStackView(views: views)
-            stack.spacing = 8
-            return stack
+        func row(_ views: NSView...) -> NSStackView { UI.row(views) }
+        func apart(_ views: NSView...) -> NSStackView { UI.row(views, spacing: 16) }
+        func disabled<C: NSControl>(_ control: C) -> C {
+            control.isEnabled = false
+            return control
         }
-        func apart(_ views: NSView...) -> NSStackView {
-            let stack = NSStackView(views: views)
-            stack.spacing = 16
-            return stack
+        func password() -> NSSecureTextField {
+            let field = UI.secureField(width: UI.Width.field)
+            field.stringValue = "secret"
+            return field
         }
-        func field(_ text: String, placeholder: String = "", enabled: Bool = true) -> NSTextField {
-            let f = NSTextField(string: text)
-            f.placeholderString = placeholder
-            f.isEnabled = enabled
-            f.widthAnchor.constraint(equalToConstant: 150).isActive = true
-            return f
-        }
-        let password = NSSecureTextField(string: "secret")
-        password.widthAnchor.constraint(equalToConstant: 150).isActive = true
-        let disabledPassword = NSSecureTextField(string: "secret")
-        disabledPassword.isEnabled = false
-        disabledPassword.widthAnchor.constraint(equalToConstant: 150).isActive = true
-        let search = NSSearchField()
-        search.placeholderString = "Search"
-        search.widthAnchor.constraint(equalToConstant: 310).isActive = true
-        let combo = NSComboBox()
-        combo.addItems(withObjectValues: ["*.txt", "*.swift", "*.md"])
+        let combo = UI.comboBox(["*.txt", "*.swift", "*.md"], width: UI.Width.field)
         combo.stringValue = "*.txt"
-        combo.widthAnchor.constraint(equalToConstant: 150).isActive = true
-        let disabledCombo = NSComboBox()
+        let disabledCombo = disabled(UI.comboBox(width: UI.Width.field))
         disabledCombo.stringValue = "*.md"
-        disabledCombo.isEnabled = false
-        disabledCombo.widthAnchor.constraint(equalToConstant: 150).isActive = true
-        let select = NSPopUpButton()
-        select.addItems(withTitles: ["First choice", "Second choice", "Third choice"])
-        let pullDown = NSPopUpButton(frame: .zero, pullsDown: true)
-        pullDown.addItems(withTitles: ["Actions", "Copy", "Move", "Delete"])
-        let disabledSelect = NSPopUpButton()
-        disabledSelect.addItems(withTitles: ["Disabled"])
-        disabledSelect.isEnabled = false
-        let normal = NSButton(title: "Button", target: nil, action: nil)
-        let primary = NSButton(title: "Active", target: nil, action: nil)   // the main action: Return presses it
-        primary.keyEquivalent = "\r"
-        let disabledButton = NSButton(title: "Disabled", target: nil, action: nil)
-        disabledButton.isEnabled = false
-        func checkbox(_ title: String, _ state: NSControl.StateValue, enabled: Bool = true) -> NSButton {
-            let b = NSButton(checkboxWithTitle: title, target: nil, action: nil)
-            b.allowsMixedState = state == .mixed
-            b.state = state
-            b.isEnabled = enabled
-            return b
+        func checkbox(_ title: String, _ state: NSControl.StateValue) -> NSButton {
+            let box = UI.checkbox(title)
+            box.allowsMixedState = state == .mixed
+            box.state = state
+            return box
         }
-        func radio(_ title: String, on: Bool, enabled: Bool = true) -> NSButton {
-            let b = NSButton(radioButtonWithTitle: title, target: nil, action: nil)
-            b.state = on ? .on : .off
-            b.isEnabled = enabled
-            return b
-        }
-        let segments = NSSegmentedControl(labels: ["Left", "Middle", "Right"], trackingMode: .selectOne, target: nil, action: nil)
-        segments.selectedSegment = 0
-        let number = field("3")
-        number.alignment = .right
-        number.widthAnchor.constraint(equalToConstant: 60).isActive = true
-        let stepper = NSStepper()
-        stepper.integerValue = 3
-        let pressedNumber = field("4")
-        pressedNumber.alignment = .right
-        pressedNumber.widthAnchor.constraint(equalToConstant: 60).isActive = true
-        let pressedStepper = NSStepper()
-        (pressedStepper.cell as? SquareStepperCell)?.shownPressed = true
-        let disabledNumber = field("5", enabled: false)
-        disabledNumber.alignment = .right
-        disabledNumber.widthAnchor.constraint(equalToConstant: 60).isActive = true
-        let disabledStepper = NSStepper()
-        disabledStepper.isEnabled = false
-        let disabledSegments = NSSegmentedControl(labels: ["On", "Off"], trackingMode: .selectOne, target: nil, action: nil)
-        disabledSegments.selectedSegment = 0
-        disabledSegments.isEnabled = false
-        let disabledDate = DateField()
-        disabledDate.dateValue = Date(timeIntervalSince1970: 1_764_806_400)
+        func number(_ value: Int) -> NumberField { NumberField(range: 0...99, value: Double(value)) }
+        let pressedNumber = number(4)
+        (pressedNumber.stepper.cell as? SquareStepperCell)?.shownPressed = true
+        let disabledNumber = number(5)
+        disabledNumber.isEnabled = false
+        let showcaseDate = Date(timeIntervalSince1970: 1_764_806_400)
+        let date = UI.dateField()
+        date.dateValue = showcaseDate
+        let disabledDate = UI.dateField()
+        disabledDate.dateValue = showcaseDate
         disabledDate.isEnabled = false
-        let date = DateField()
-        date.dateValue = Date(timeIntervalSince1970: 1_764_806_400)
-        let well = SquareColorWell()
-        well.color = AppWindows.accent
-        well.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        well.heightAnchor.constraint(equalToConstant: 21).isActive = true
-        let textView = NSTextView()
-        textView.string = "A text area,\nseveral lines."
-        let area = NSScrollView()
-        area.documentView = textView
-        area.hasVerticalScroller = true
-        area.borderType = .bezelBorder
-        area.widthAnchor.constraint(equalToConstant: 310).isActive = true
-        area.heightAnchor.constraint(equalToConstant: 60).isActive = true
-        textView.frame = NSRect(x: 0, y: 0, width: 310, height: 60)
-        textView.autoresizingMask = [.width]
-        let label = { (s: String) in NSTextField(labelWithString: s) }
+        let label = UI.label
         return [
-            [label("Text:"), row(field("Text"), field("", placeholder: "Placeholder"))],
-            [label("Disabled:"), row(field("Disabled", enabled: false), disabledPassword)],
-            [label("Password:"), row(password)],
-            [label("Search:"), search],
+            [label("Text:"), row(UI.textField("Text", width: UI.Width.field), UI.textField(placeholder: "Placeholder", width: UI.Width.field))],
+            [label("Disabled:"), row(disabled(UI.textField("Disabled", width: UI.Width.field)), disabled(password()))],
+            [label("Password:"), row(password())],
+            [label("Search:"), UI.searchField(placeholder: "Search", width: 310)],
             [label("Combo box:"), row(combo, disabledCombo)],
-            [label("Select:"), row(select, pullDown, disabledSelect)],
-            [label("Buttons:"), row(normal, primary, disabledButton)],
-            [label("Checkboxes:"), row(checkbox("Off", .off), checkbox("On", .on), checkbox("Mixed", .mixed), checkbox("Disabled", .on, enabled: false))],
-            [label("Radio buttons:"), row(radio("One", on: true), radio("Two", on: false), radio("Disabled", on: false, enabled: false))],
-            [label("Segments:"), row(segments, disabledSegments)],
-            [label("Number:"), apart(row(number, stepper), row(pressedNumber, pressedStepper), row(disabledNumber, disabledStepper))],
+            [label("Select:"), row(UI.select(["First choice", "Second choice", "Third choice"]),
+                                   UI.pullDown("Actions", items: ["Copy", "Move", "Delete"]), disabled(UI.select(["Disabled"])))],
+            [label("Buttons:"), row(UI.button("Button"), UI.primaryButton("Active"), disabled(UI.button("Disabled")))],
+            [label("Checkboxes:"), row(checkbox("Off", .off), checkbox("On", .on), checkbox("Mixed", .mixed), disabled(checkbox("Disabled", .on)))],
+            [label("Radio buttons:"), row(UI.radio("One", on: true), UI.radio("Two"), disabled(UI.radio("Disabled")))],
+            [label("Segments:"), row(UI.segments(["Left", "Middle", "Right"]), disabled(UI.segments(["On", "Off"])))],
+            [label("Number:"), apart(number(3), pressedNumber, disabledNumber)],
             [label("Date:"), row(date, disabledDate)],
-            [label("Colour:"), well],
-            [label("Text area:"), area],
+            [label("Colour:"), UI.colorWell(AppWindows.accent)],
+            [label("Text area:"), TextArea("A text area,\nseveral lines.")],
         ]
     }
 
@@ -698,16 +635,12 @@ public final class UIGallery: NSObject {
         win.title = AppWindows.title("Pack Files")
         AppWindows.style(win)
         let content = NSView()
-        let label = NSTextField(labelWithString: "Packing release-archive.zip…")
+        let label = UI.label("Packing release-archive.zip…")
         label.font = .systemFont(ofSize: 12, weight: .medium)
         label.lineBreakMode = .byTruncatingMiddle
-        let bar = NSProgressIndicator()
-        bar.style = .bar
-        bar.isIndeterminate = true
+        let bar = UI.progressBar(value: nil)
         bar.startAnimation(nil)
-        let cancelBtn = NSButton(title: "Cancel", target: win, action: #selector(NSWindow.performClose(_:)))
-        cancelBtn.bezelStyle = .rounded
-        cancelBtn.keyEquivalent = "\u{1b}"
+        let cancelBtn = UI.cancelButton(target: win, action: #selector(NSWindow.performClose(_:)))
         cancelBtn.widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth).isActive = true
         let btnRow = NSStackView(views: [NSView(), cancelBtn])
         let m = AppWindows.Layout.margin
@@ -888,7 +821,7 @@ public final class UIGallery: NSObject {
 
     /// A small window with a command field for the list popups to open from.
     private func popupHostField() -> NSTextField {
-        popupHost(NSTextField(string: "cd ~/D"), title: "Command Line")
+        popupHost(UI.textField("cd ~/D"), title: "Command Line")
     }
 
     /// A small window holding `field`, for a popup to open from.
@@ -912,14 +845,14 @@ public final class UIGallery: NSObject {
     // MARK: - Popups & Menus
 
     @objc public func showComboList() {
-        let combo = popupHost(NSComboBox(), title: "Combo Box")
+        let combo = popupHost(UI.comboBox(), title: "Combo Box")
         combo.addItems(withObjectValues: ["*.*", "*.txt;*.md", "*.jpg;*.png", "* | *.tmp"])
         combo.stringValue = "*.*"
         _ = ComboList.open(for: combo)
     }
 
     @objc public func showSelectMenu() {
-        let popup = popupHost(NSPopUpButton(), title: "Select Box")
+        let popup = popupHost(UI.select(), title: "Select Box")
         popup.addItems(withTitles: ["day(s)", "week(s)", "month(s)", "year(s)"])
         popup.performClick(nil)
     }
@@ -1083,7 +1016,8 @@ public final class UIGallery: NSObject {
         profile.host = "ftp.example.com"
         profile.username = "deploy"
         profile.security = .none
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 21))
+        let field = UI.secureField()
+        field.frame = NSRect(x: 0, y: 0, width: 260, height: SquareControls.boxHeight)   // an alert's accessory is placed by its frame
         showModelessAlert(FTPConnectionManagerController.passwordAlert(for: profile, field: field))
     }
 
@@ -1093,7 +1027,8 @@ public final class UIGallery: NSObject {
         profile.connectionProtocol = .sftp
         profile.sshAuth = .keyFile
         profile.keyFile = "~/.ssh/id_ed25519"
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 21))
+        let field = UI.secureField()
+        field.frame = NSRect(x: 0, y: 0, width: 260, height: SquareControls.boxHeight)   // an alert's accessory is placed by its frame
         showModelessAlert(FTPConnectionManagerController.passwordAlert(for: profile, field: field))
     }
 

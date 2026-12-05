@@ -135,16 +135,12 @@ public final class FileCommands {
         progressWindow.title = AppWindows.title("Pack Files")
         AppWindows.style(progressWindow)
         let content = NSView()
-        let label = NSTextField(labelWithString: "Packing \(archiveName)…")
+        let label = UI.label("Packing \(archiveName)…")
         label.font = .systemFont(ofSize: 12, weight: .medium)
         label.lineBreakMode = .byTruncatingMiddle
-        let bar = NSProgressIndicator()
-        bar.style = .bar
-        bar.isIndeterminate = true
+        let bar = UI.progressBar(value: nil)
         bar.startAnimation(nil)
-        let cancelBtn = NSButton(title: "Cancel", target: nil, action: nil)
-        cancelBtn.bezelStyle = .rounded
-        cancelBtn.keyEquivalent = "\u{1b}"
+        let cancelBtn = UI.cancelButton()
         cancelBtn.widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth).isActive = true
         let btnRow = NSStackView(views: [NSView(), cancelBtn])
         let m = AppWindows.Layout.margin
@@ -539,7 +535,7 @@ final class AlertPrompts: FileCommandPrompts {
         alert.informativeText = message
         alert.addButton(withTitle: okTitle)
         alert.addButton(withTitle: "Cancel")
-        let field = NSTextField(string: defaultValue)
+        let field = UI.textField(defaultValue)
         field.frame = NSRect(x: 0, y: 0, width: 300, height: 21)
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
@@ -584,9 +580,9 @@ final class AlertPrompts: FileCommandPrompts {
         alert.addButton(withTitle: "Unpack")
         alert.addButton(withTitle: "Cancel")
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 52))
-        let field = NSTextField(string: defaultTarget)
+        let field = UI.textField(defaultTarget)
         field.frame = NSRect(x: 0, y: 28, width: 320, height: 21)
-        let checkbox = NSButton(checkboxWithTitle: "Overwrite existing files", target: nil, action: nil)
+        let checkbox = UI.checkbox("Overwrite existing files")
         checkbox.state = .off
         checkbox.frame = NSRect(x: 0, y: 0, width: 320, height: 20)
         container.addSubview(field)

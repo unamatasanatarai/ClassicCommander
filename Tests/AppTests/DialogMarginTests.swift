@@ -161,7 +161,7 @@ public enum DialogMarginTests {
                 throw Fail(description: "width \(content.bounds.width): " + outside.map { "\(type(of: $0.0)) \($0.1)" }.joined(separator: "; "))
             }
             // The counter's rows sit evenly, one under the other, in one column of equal width.
-            let counter = [tool.startField.superview!, tool.stepField.superview!, tool.digitsField.superview!].map {
+            let counter = [tool.startNumber, tool.stepNumber, tool.digitsNumber].map {
                 content.convert($0.alignmentRect(forFrame: $0.frame), from: $0.superview)
             }
             let gaps = [counter[0].midY - counter[1].midY, counter[1].midY - counter[2].midY]
@@ -170,7 +170,7 @@ public enum DialogMarginTests {
                 throw Fail(description: "counter rows: \(counter)")
             }
             // Each arrow pair sits beside its number field, not over it.
-            for (field, stepper) in [(tool.startField, tool.startStepper), (tool.stepField, tool.stepStepper), (tool.digitsField, tool.digitsStepper)] {
+            for (field, stepper) in [tool.startNumber, tool.stepNumber, tool.digitsNumber].map({ ($0.field, $0.stepper) }) {
                 let f = content.convert(field.alignmentRect(forFrame: field.frame), from: field.superview)
                 let s = content.convert(stepper.alignmentRect(forFrame: stepper.frame), from: stepper.superview)
                 guard s.width >= 10, s.minX >= f.maxX - 1.5, f.width >= 60 else {

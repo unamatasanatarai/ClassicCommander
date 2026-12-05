@@ -148,7 +148,7 @@ enum Modal {
     }
 
     private static func makeRemainingBodyLabel(_ remaining: [String], contentWidth: CGFloat) -> NSTextField {
-        let bodyLabel = NSTextField(wrappingLabelWithString: remaining.joined(separator: "\n"))
+        let bodyLabel = UI.wrappingLabel(remaining.joined(separator: "\n"))
         bodyLabel.font = .systemFont(ofSize: 14)
         bodyLabel.textColor = .secondaryLabelColor   // the subtitle's grey, as the theme has it
         bodyLabel.isSelectable = false
@@ -173,13 +173,13 @@ enum Modal {
         iconView.widthAnchor.constraint(equalToConstant: 48).isActive = true
         iconView.heightAnchor.constraint(equalToConstant: 48).isActive = true
 
-        let titleLabel = NSTextField(wrappingLabelWithString: alert.messageText)
+        let titleLabel = UI.wrappingLabel(alert.messageText)
         titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
         titleLabel.isSelectable = false
 
         var headerTextViews: [NSView] = [titleLabel]
         if let subText = subtitle {
-            let sub = NSTextField(wrappingLabelWithString: subText)
+            let sub = UI.wrappingLabel(subText)
             sub.font = .systemFont(ofSize: 13)
             sub.textColor = .secondaryLabelColor
             sub.isSelectable = false
@@ -266,7 +266,7 @@ enum Modal {
     }
 
     private static func makeDialogButton(at i: Int, title: String, alert: NSAlert, handler: AlertButtonHandler) -> NSButton {
-        let b = NSButton(title: title, target: handler, action: #selector(AlertButtonHandler.pressed(_:)))
+        let b = UI.button(title, target: handler, action: #selector(AlertButtonHandler.pressed(_:)))
         b.tag = Int(NSApplication.ModalResponse.alertFirstButtonReturn.rawValue) + i
         b.bezelStyle = .rounded
         b.widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth).isActive = true
@@ -286,12 +286,12 @@ enum Modal {
 
         var rows: [[NSView]] = []
         for (k, v) in pairs {
-            let keyLabel = NSTextField(labelWithString: k)
+            let keyLabel = UI.label(k)
             keyLabel.font = .systemFont(ofSize: 13)
             keyLabel.textColor = .secondaryLabelColor
             keyLabel.widthAnchor.constraint(equalToConstant: 86).isActive = true
 
-            let valLabel = NSTextField(wrappingLabelWithString: v)
+            let valLabel = UI.wrappingLabel(v)
             valLabel.isSelectable = false
             valLabel.preferredMaxLayoutWidth = width - 86 - 40
             if k.lowercased().contains("sha") || k.lowercased().contains("fingerprint") {
@@ -340,11 +340,11 @@ enum Modal {
             icon.widthAnchor.constraint(equalToConstant: 16).isActive = true
             icon.heightAnchor.constraint(equalToConstant: 16).isActive = true
 
-            let title = NSTextField(labelWithString: parts[0])
+            let title = UI.label(parts[0])
             title.font = .systemFont(ofSize: 13, weight: .semibold)
             var textViews: [NSView] = [title]
             if parts.count > 1 {
-                let sub = NSTextField(wrappingLabelWithString: parts[1])
+                let sub = UI.wrappingLabel(parts[1])
                 sub.font = parts[1].hasPrefix("/") ? .monospacedSystemFont(ofSize: 12, weight: .regular) : .systemFont(ofSize: 12)
                 sub.textColor = .secondaryLabelColor
                 sub.preferredMaxLayoutWidth = width - 56

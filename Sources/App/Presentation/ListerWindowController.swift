@@ -19,9 +19,9 @@ public final class ListerWindowController: NSWindowController, NSWindowDelegate,
     public private(set) var wrap = true
 
     let modeControl = NSSegmentedControl()
-    let encodingPopup = NSPopUpButton()
-    let wrapBox = NSButton(checkboxWithTitle: "Wrap (w)", target: nil, action: nil)
-    let statusLabel = NSTextField(labelWithString: "")
+    let encodingPopup = UI.select()
+    let wrapBox = UI.checkbox("Wrap (w)")
+    let statusLabel = UI.label("")
     let textView: NSTextView
     private let textScroll: NSScrollView
     let hexTable = NSTableView()
@@ -80,7 +80,7 @@ public final class ListerWindowController: NSWindowController, NSWindowDelegate,
         wrapBox.target = self
         wrapBox.action = #selector(toggleWrap)
         wrapBox.state = .on
-        let bar = NSStackView(views: [modeControl, NSTextField(labelWithString: "Encoding:"), encodingPopup, wrapBox])
+        let bar = NSStackView(views: [modeControl, UI.label("Encoding:"), encodingPopup, wrapBox])
         bar.spacing = 10
 
         textView.isEditable = false
@@ -366,7 +366,7 @@ public final class ListerWindowController: NSWindowController, NSWindowDelegate,
     public func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         let id = NSUserInterfaceItemIdentifier("hexline")
         let label = (tableView.makeView(withIdentifier: id, owner: nil) as? NSTextField) ?? {
-            let l = NSTextField(labelWithString: "")
+            let l = UI.label("")
             l.identifier = id
             l.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
             return l

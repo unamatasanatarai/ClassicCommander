@@ -15,18 +15,18 @@ public final class TransferProgressWindowController: NSWindowController {
     private var onCancel: (() -> Void)?
     private var isPreparing = false
 
-    private let statusLabel = NSTextField(labelWithString: "")
-    private let fromLabel = NSTextField(labelWithString: "From: ")
-    private let toLabel = NSTextField(labelWithString: "To: ")
-    private let fileProgress = NSProgressIndicator()
-    private let filePercentLabel = NSTextField(labelWithString: "0 %")
-    private let totalProgress = NSProgressIndicator()
-    private let totalPercentLabel = NSTextField(labelWithString: "0 %")
-    private let filesCountLabel = NSTextField(labelWithString: "")
-    private let bytesCountLabel = NSTextField(labelWithString: "")
-    private let pauseButton = NSButton()
-    private let cancelButton = NSButton()
-    private let backgroundButton = NSButton()
+    private let statusLabel = UI.label("")
+    private let fromLabel = UI.label("From: ")
+    private let toLabel = UI.label("To: ")
+    private let fileProgress = UI.progressBar()
+    private let filePercentLabel = UI.label("0 %")
+    private let totalProgress = UI.progressBar()
+    private let totalPercentLabel = UI.label("0 %")
+    private let filesCountLabel = UI.label("")
+    private let bytesCountLabel = UI.label("")
+    private let pauseButton = UI.button("Pause", minWidth: AppWindows.Layout.buttonMinWidth)
+    private let cancelButton = UI.cancelButton()
+    private let backgroundButton = UI.button("Background", minWidth: 96)
 
     public init(job: TransferJob, onBackground: @escaping () -> Void) {
         self.job = job
@@ -120,9 +120,6 @@ public final class TransferProgressWindowController: NSWindowController {
             lbl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
 
-        fileProgress.isIndeterminate = false
-        fileProgress.minValue = 0
-        fileProgress.maxValue = 100
         fileProgress.heightAnchor.constraint(equalToConstant: 16).isActive = true
 
         filePercentLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
@@ -133,9 +130,6 @@ public final class TransferProgressWindowController: NSWindowController {
         fileRow.spacing = 8
         fileRow.alignment = NSLayoutConstraint.Attribute.centerY
 
-        totalProgress.isIndeterminate = false
-        totalProgress.minValue = 0
-        totalProgress.maxValue = 100
         totalProgress.heightAnchor.constraint(equalToConstant: 18).isActive = true
 
         totalPercentLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
@@ -157,21 +151,12 @@ public final class TransferProgressWindowController: NSWindowController {
         statsRow.spacing = 8
         statsRow.alignment = NSLayoutConstraint.Attribute.centerY
 
-        pauseButton.title = "Pause"
-        pauseButton.bezelStyle = .rounded
         pauseButton.target = self
         pauseButton.action = #selector(pausePressed)
-        pauseButton.widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth).isActive = true
 
-        backgroundButton.title = "Background"
-        backgroundButton.bezelStyle = .rounded
         backgroundButton.target = self
         backgroundButton.action = #selector(backgroundPressed)
-        backgroundButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 96).isActive = true
 
-        cancelButton.title = "Cancel"
-        cancelButton.bezelStyle = .rounded
-        cancelButton.keyEquivalent = "\u{1b}"
         cancelButton.target = self
         cancelButton.action = #selector(cancelPressed)
         cancelButton.widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth).isActive = true
