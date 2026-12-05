@@ -6,7 +6,7 @@ import AppKit
 ///   Feed to listbox under it, and a status line at the bottom.
 /// Searches run in the background and results appear as they are found; Cancel stops a running
 /// search (and closes the dialog when nothing runs). Settings and histories are remembered.
-public final class FindFilesWindowController: NSWindowController, NSWindowDelegate,
+public final class FindFilesWindowController: NSWindowController, NSWindowDelegate, NSTabViewDelegate,
     NSTableViewDataSource, NSTableViewDelegate {
 
     struct Row {
@@ -56,10 +56,8 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
 
     // Advanced
     let dateBetweenBox = NSButton(checkboxWithTitle: "Date between:", target: nil, action: nil)
-    let dateFromPicker = NSDatePicker()
-    let dateToPicker = NSDatePicker()
-    let dateFromButton = NSButton(title: ">>", target: nil, action: nil)
-    private let dateToButton = NSButton(title: ">>", target: nil, action: nil)
+    let dateFromPicker = DateField()
+    let dateToPicker = DateField()
     let notOlderBox = NSButton(checkboxWithTitle: "Not older than:", target: nil, action: nil)
     let notOlderField = NSTextField()
     private let notOlderStepper = NSStepper()
@@ -81,7 +79,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
     let sameContentsBox = NSButton(checkboxWithTitle: "same contents", target: nil, action: nil)
 
     // Frame
-    let tabs = NSTabView()
+    let tabs = SquareTabView()
     let startButton = NSButton(title: "Start search", target: nil, action: nil)
     let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
     let table = ResultsTableView()
@@ -90,9 +88,8 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
     private let newSearchButton = NSButton(title: "New search", target: nil, action: nil)
     private let goToButton = NSButton(title: "Go to file", target: nil, action: nil)
     private let feedButton = NSButton(title: "Feed to listbox", target: nil, action: nil)
-    private let calendarPopover = NSPopover()
-    private let calendar = NSDatePicker()
-    private weak var calendarTarget: NSDatePicker?
+    /// The calendar both date fields open when clicked.
+    let dateCalendar = DateFieldCalendar()
 
     private enum Key {
         static let config = "findFiles.configuration"
@@ -178,8 +175,21 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         }
     }
 
-    /// Height of the tab strip plus the padding around a tab's content (10 above, 8 below).
-    static let tabChrome: CGFloat = 48
+    /// Padding above a tab's content (under the strip's own gap) and below it.
+    static let pageTop: CGFloat = 2, pageBottom: CGFloat = 8
+    /// Height of the tab strip plus the padding around a tab's content.
+    static let tabChrome: CGFloat = SquareTabView.stripHeight + SquareTabView.stripGap + pageTop + pageBottom
+
+    /// The tab strip and padding plus each page's own height, by tab.
+    private(set) var pageHeights: [CGFloat] = []
+    private var tabsHeightConstraint = NSLayoutConstraint()
+
+    /// Another tab: the tabs take its page's height (Advanced is shorter than General).
+    public func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+        guard let item = tabViewItem else { return }
+        let index = tabView.indexOfTabViewItem(item)
+        if pageHeights.indices.contains(index) { tabsHeightConstraint.constant = pageHeights[index] }
+    }
 
     private func buildContent() -> NSView {
         tabs.drawsBackground = false
@@ -187,7 +197,11 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
 
         let pages = [("General", buildGeneral()), ("Advanced", buildAdvanced())]
         // As tall as the taller tab needs (its padding and the tab strip included), not more.
-        let tabsHeight = (pages.map { $0.1.fittingSize.height }.max() ?? 0) + Self.tabChrome
+        // (Styled first: the styling pass makes boxes 21 points and fonts 13, which makes pages taller.)
+        pages.forEach { AppWindows.styleButtons(in: $0.1) }
+        // Each tab as tall as its page: the results list below gets what a shorter page leaves.
+        pageHeights = pages.map { $0.1.fittingSize.height + Self.tabChrome }
+        let tabsHeight = pageHeights.first ?? Self.tabChrome
         for (title, view) in pages {
             let item = NSTabViewItem(identifier: title)
             item.label = title
@@ -197,8 +211,8 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
             NSLayoutConstraint.activate([
                 view.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 10),
                 view.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -10),
-                view.topAnchor.constraint(equalTo: container.topAnchor, constant: 10),
-                view.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor, constant: -8),
+                view.topAnchor.constraint(equalTo: container.topAnchor, constant: Self.pageTop),
+                view.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor, constant: -Self.pageBottom),
             ])
             item.view = container
             tabs.addTabViewItem(item)
@@ -210,9 +224,11 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         for b in allButtons { b.bezelStyle = .rounded }
         startButton.keyEquivalent = "\r"
         cancelButton.keyEquivalent = "\u{1b}"
+        // Start search beside "Search for", Cancel beside "Search in": the same rows' tops.
+        let rows = Self.rowTops(in: pages[0].1, first: searchFor, second: searchIn)
         let side = NSStackView(views: [startButton, cancelButton])
         side.orientation = .vertical
-        side.spacing = 6
+        side.spacing = rows.spacing
         for b in [startButton, cancelButton] { b.widthAnchor.constraint(equalToConstant: 128).isActive = true }
         // As wide as its buttons: a wider window widens the tabs, not this column.
         side.widthAnchor.constraint(equalToConstant: 128).isActive = true
@@ -247,6 +263,8 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         statusBox.contentViewMargins = NSSize(width: 4, height: 2)
         statusBox.contentView = statusLabel
 
+        tabsHeightConstraint = tabs.heightAnchor.constraint(equalToConstant: tabsHeight)
+        tabs.delegate = self
         let root = NSView()
         let resultsLabel = label("Search results:")
         for v in [tabs, side, resultsLabel, scroll, resultButtons, statusBox] as [NSView] {
@@ -257,9 +275,10 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
             tabs.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
             tabs.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
             tabs.trailingAnchor.constraint(equalTo: side.leadingAnchor, constant: -10),
-            tabs.heightAnchor.constraint(equalToConstant: tabsHeight),
+            tabsHeightConstraint,
             side.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
-            side.topAnchor.constraint(equalTo: tabs.topAnchor, constant: 30),
+            side.topAnchor.constraint(equalTo: tabs.topAnchor,
+                                      constant: SquareTabView.stripHeight + SquareTabView.stripGap + Self.pageTop + rows.top),
 
             resultsLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             resultsLabel.topAnchor.constraint(equalTo: tabs.bottomAnchor, constant: 6),
@@ -278,16 +297,20 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
             statusBox.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -6),
             statusBox.heightAnchor.constraint(equalToConstant: 24),
         ])
-
-        calendar.datePickerStyle = .clockAndCalendar
-        calendar.datePickerElements = .yearMonthDay
-        calendar.target = self
-        calendar.action = #selector(calendarPicked)
-        let calendarController = NSViewController()
-        calendarController.view = calendar
-        calendarPopover.contentViewController = calendarController
-        calendarPopover.behavior = .transient
         return root
+    }
+
+    /// How far below the top of `page` the box of `first` starts, and the gap between its box and
+    /// `second`'s below it (21-point boxes, as the buttons beside them).
+    static func rowTops(in page: NSView, first: NSView, second: NSView) -> (top: CGFloat, spacing: CGFloat) {
+        page.frame.size = page.fittingSize
+        page.layoutSubtreeIfNeeded()
+        func box(_ v: NSView) -> NSRect {
+            let r = page.convert(SquareControls.bezelRect(v.bounds, in: v), from: v)
+            return page.isFlipped ? r : NSRect(x: r.minX, y: page.bounds.height - r.maxY, width: r.width, height: r.height)
+        }
+        let a = box(first), b = box(second)
+        return (a.minY.rounded(), max(0, (b.minY - a.maxY).rounded()))
     }
 
     private func buildGeneral() -> NSView {
@@ -324,6 +347,8 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         let searchInRow = NSStackView(views: [searchIn, browseButton, drivesButton])
         searchInRow.spacing = 6
         browseButton.widthAnchor.constraint(equalToConstant: 40).isActive = true
+        browseButton.toolTip = "Choose the folder to search in"
+        browseButton.setAccessibilityLabel(browseButton.toolTip)
 
         let grid = NSGridView(views: [
             [label("Search for:"), searchFor],
@@ -350,7 +375,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
             return s
         }
         let grid = NSGridView(views: [
-            [dateBetweenBox, row([dateFromPicker, dateFromButton, label("   and   "), dateToPicker, dateToButton])],
+            [dateBetweenBox, row([dateFromPicker, label("   and   "), dateToPicker])],
             [notOlderBox, row([notOlderField, notOlderStepper, notOlderUnit])],
             [olderBox, row([olderField, olderStepper, olderUnit])],
             [separator(), NSGridCell.emptyContentView],
@@ -358,10 +383,14 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
             [separator(), NSGridCell.emptyContentView],
             [attributesBox, attrGrid],
             [separator(), NSGridCell.emptyContentView],
-            [duplicatesBox, NSGridCell.emptyContentView],
-            [NSGridCell.emptyContentView, row([sameNameBox, sameSizeBox, sameContentsBox])],
+            [duplicatesBox, row([sameNameBox, sameSizeBox, sameContentsBox])],
         ])
         let form = Self.labelledForm(grid)
+        // The attribute boxes start level with "Attributes:" (by baseline the grid of boxes sank a row).
+        if let attributes = (0..<grid.numberOfRows).first(where: { grid.cell(atColumnIndex: 0, rowIndex: $0).contentView === attributesBox }) {
+            grid.row(at: attributes).rowAlignment = .none
+            grid.row(at: attributes).yPlacement = .top
+        }
         // Rows of small controls keep their size and stay at the start; only the separators span.
         form.column(at: 1).xPlacement = .leading
         return form
@@ -555,13 +584,9 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
     }
 
     private func configureDatePickers() {
-        for (p, b) in [(dateFromPicker, dateFromButton), (dateToPicker, dateToButton)] {
-            p.datePickerStyle = .textField
-            p.datePickerElements = .yearMonthDay
+        for p in [dateFromPicker, dateToPicker] {
+            dateCalendar.attach(p)
             p.dateValue = Date()
-            b.bezelStyle = .rounded
-            b.target = self
-            b.action = #selector(showCalendar(_:))
         }
     }
 
@@ -630,7 +655,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
 
     private func updateAdvancedAndResultEnabled() {
         let dates = dateBetweenBox.state == .on
-        for v in [dateFromPicker, dateToPicker, dateFromButton, dateToButton] as [NSControl] { v.isEnabled = dates }
+        for v in [dateFromPicker, dateToPicker] { v.isEnabled = dates }
         for v in [notOlderField, notOlderStepper, notOlderUnit] as [NSControl] { v.isEnabled = notOlderBox.state == .on }
         for v in [olderField, olderStepper, olderUnit] as [NSControl] { v.isEnabled = olderBox.state == .on }
         for v in [sizeOperator, sizeField, sizeStepper, sizeUnit] as [NSControl] { v.isEnabled = sizeBox.state == .on }
@@ -895,8 +920,10 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         table.scrollRowToVisible(idx)
     }
 
+    /// The table line showing `url` (the summary and group separators are lines too).
     private func rowIndex(for url: URL) -> Int? {
-        rows.firstIndex { $0.item.url == url }
+        guard let i = rows.firstIndex(where: { $0.item.url == url }) else { return nil }
+        return displayRows.firstIndex { if case .item(i) = $0 { return true } else { return false } }
     }
 
     /// Keys in the results list: the View shortcut opens Lister, Return goes to the file.
@@ -949,16 +976,6 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         }
     }
 
-    @objc private func showCalendar(_ sender: NSButton) {
-        calendarTarget = sender === dateFromButton ? dateFromPicker : dateToPicker
-        calendar.dateValue = calendarTarget?.dateValue ?? Date()
-        calendarPopover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .maxY)
-    }
-
-    @objc private func calendarPicked() {
-        calendarTarget?.dateValue = calendar.dateValue
-    }
-
     private func show(_ error: SearchValidationError) {
         if runSynchronously {
             statusLabel.stringValue = error.message
@@ -989,7 +1006,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
     public func windowWillClose(_ notification: Notification) {
         // Cancel keeps the configuration (remembered), and stops any running search.
         cancelFlag?.cancel()
-        calendarPopover.close()
+        dateCalendar.close()
         readUI()
         if let data = try? JSONEncoder().encode(config) { defaults.set(data, forKey: Key.config) }
     }

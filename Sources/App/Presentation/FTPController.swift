@@ -16,31 +16,43 @@ public final class FTPController {
     }
     /// Shows a message (errors, results). Replaceable in tests.
     public var showMessage: (String, String) -> Void = { title, text in
+        Modal.run(FTPController.messageAlert(title: title, text: text))
+    }
+    /// Asks whether to trust an unverified certificate (summary). Replaceable in tests.
+    public var askTrust: (String) -> Bool = { summary in
+        Modal.run(FTPController.trustAlert(summary: summary)) == .alertSecondButtonReturn
+    }
+    /// Asks whether to trust an SSH server's host key (fingerprints). Replaceable in tests.
+    public var askHostKeyTrust: (String) -> Bool = { text in
+        Modal.run(FTPController.hostKeyAlert(text: text)) == .alertSecondButtonReturn
+    }
+
+    static func messageAlert(title: String, text: String) -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = title
         alert.informativeText = text
-        Modal.run(alert)
+        return alert
     }
-    /// Asks whether to trust an unverified certificate (summary). Replaceable in tests.
-    public var askTrust: (String) -> Bool = { summary in
+
+    static func trustAlert(summary: String) -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "The server's certificate could not be verified"
         alert.informativeText = summary + "\n\nOnly trust it if you know this is the right server. ClassicCommander will remember exactly this key and refuse a different one later."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Trust")
-        return Modal.run(alert) == .alertSecondButtonReturn
+        return alert
     }
-    /// Asks whether to trust an SSH server's host key (fingerprints). Replaceable in tests.
-    public var askHostKeyTrust: (String) -> Bool = { text in
+
+    static func hostKeyAlert(text: String) -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = "Unknown SSH host key"
         alert.informativeText = text + "\n\nOnly trust it if the fingerprint is right. ClassicCommander will remember these keys and refuse different ones later."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Trust")
-        return Modal.run(alert) == .alertSecondButtonReturn
+        return alert
     }
     public private(set) lazy var managerWindow = FTPConnectionManagerController(ftp: self)
     public private(set) lazy var transfersWindow = TransfersWindowController(manager: transfers)
@@ -53,7 +65,7 @@ public final class FTPController {
         transfers.onChange = { [weak self] job in self?.jobChanged(job) }
         // "Target file exists": asked through the commander's prompts (the real dialog in the app).
         transfers.resolveConflict = { [weak self] conflict in
-            self?.commander?.fileCommands.prompts.resolveConflict(conflict) ?? .skip
+            self?.commander?.fileCommands.resolveConflict(conflict) ?? .skip
         }
     }
 
@@ -191,6 +203,8 @@ public final class FTPController {
     ) {
         let session = RemoteSession(client: client)
         session.store(listing, for: client.startPath)
+        // Options → FTP → "Open new connections in a new tab": the folder on this Mac keeps its own tab.
+        if FTPOptions.current.openConnectionsIn == .newTab && !panel.model.isRemote { commander.newTab(side) }
         replaceSession(in: panel, with: session, side: side)
         panel.model.switchSource(RemoteLister(session: session), to: session.url(for: client.startPath), visibleRows: panel.visibleRows)
         panel.remote = (session.statusLabel, session.addressLabel, !profile.isEncrypted)
@@ -601,7 +615,7 @@ public final class FTPController {
         }
     }
 
-    private func runRemoteTransferPlan(
+    func runRemoteTransferPlan(
         sources: [TransferPlanner.Source],
         what: String,
         destination: TransferLocation,
@@ -733,9 +747,13 @@ public final class FTPController {
         let items = panel.model.operationTargets
         guard !items.isEmpty else { NSSound.beep(); return true }
         let place = session.addressLabel + RemoteSession.path(of: panel.model.directory)
-        guard prompts.confirm(title: "Delete on server",
-                              message: "Permanently delete \(FileCommands.describe(items)) from \(place)?\nThis cannot be undone (there is no Trash on the server).",
-                              okTitle: "Delete") else { return true }
+        let message = "Permanently delete \(FileCommands.describe(items)) from \(place)?\nThis cannot be undone (there is no Trash on the server)."
+        // Options → Confirmations: deleting on a server counts as deleting permanently.
+        if let notes = ConfirmationPolicy.deleteNotes(items.map(ConfirmationPolicy.facts(for:)), permanently: true,
+                                                      options: commander.settings.operation.confirmations) {
+            guard prompts.confirm(title: "Delete on server", message: ([message] + notes).joined(separator: "\n"),
+                                  okTitle: "Delete") else { return true }
+        }
         background({ Self.deleteRemoteItems(items, session: session) }) { [weak self] result in
             self?.finishRemoteDelete(result, panel: panel, prompts: prompts)
         }

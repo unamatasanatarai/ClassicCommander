@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help build run kill test coverage crap crap-baseline dmg release revoke clean
+.PHONY: help build run kill test coverage docs-screenshots crap crap-baseline dmg release revoke clean
 
 APP_NAME  ?= $(shell bash -c 'source ./scripts/config.sh && echo "$$APP_NAME"')
 BUNDLE_ID ?= $(shell bash -c 'source ./scripts/config.sh && echo "$$BUNDLE_ID"')
@@ -34,6 +34,10 @@ kill:
 ## test: Run native Swift unit test suite
 test:
 	@./scripts/test.sh
+
+## docs-screenshots: Render the design-system screenshots in docs/images/design-system (offscreen)
+docs-screenshots:
+	@./scripts/doc_screenshots.sh
 
 ## coverage: Run the tests with code coverage; fails unless every function and closure is called
 coverage:

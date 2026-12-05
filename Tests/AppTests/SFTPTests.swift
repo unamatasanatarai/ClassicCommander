@@ -274,6 +274,9 @@ public enum SFTPTests {
             try client.makeDirectory(www + "/made")
             try client.rename(www + "/new dir/deep/up *.txt", to: www + "/made/renamed.txt")
             try expect(FileManager.default.fileExists(atPath: www + "/made/renamed.txt"), "rename")
+            try client.chmod(0o640, of: www + "/made/renamed.txt")
+            let perms = try FileManager.default.attributesOfItem(atPath: www + "/made/renamed.txt")[.posixPermissions] as? Int
+            try expect(perms == 0o640, "chmod on the server: \(String(describing: perms))")
             try client.deleteFile(www + "/made/renamed.txt")
             try client.removeDirectory(www + "/made")
             try expect(!FileManager.default.fileExists(atPath: www + "/made"), "delete and rmdir")

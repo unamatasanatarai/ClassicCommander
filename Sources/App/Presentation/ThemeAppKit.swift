@@ -23,8 +23,10 @@ struct Palette {
     let headerBackground, headerText, chrome, chromeText, lines, markText: NSColor
     /// Marked text on the cursor bar: the mark colour, adjusted until it is readable on the bar.
     let markOnCursorText: NSColor
-    /// Bevel shades derived from the window colour, for frames and buttons (never the panel line colour).
-    let chromeLight, chromeShadow: NSColor
+    /// The × that closes a tab, under the mouse.
+    let tabCloseHover: NSColor
+    /// Highlight derived from the window colour (bevels, etched edges); frames and dividers use `lines`.
+    let chromeLight: NSColor
     /// Header gets a soft top-to-bottom gradient like the reference's column buttons.
     let headerGradient: NSGradient
 
@@ -48,8 +50,8 @@ struct Palette {
         lines = t.lines.nsColor
         markText = t.markText.nsColor
         chromeLight = chrome.blended(withFraction: 0.6, of: .white) ?? chrome
-        chromeShadow = chrome.blended(withFraction: 0.35, of: .black) ?? chrome
         markOnCursorText = t.markOnCursorText.nsColor
+        tabCloseHover = t.tabCloseHover.nsColor
         let bottom = headerBackground.blended(withFraction: 0.12, of: .black) ?? headerBackground
         headerGradient = NSGradient(starting: headerBackground, ending: bottom) ?? NSGradient(colors: [headerBackground])!
     }

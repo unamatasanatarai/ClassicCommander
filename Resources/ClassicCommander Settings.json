@@ -1,5 +1,38 @@
 {
+  "commandLine" : {
+    "autocompleteEnabled" : true,
+    "customWorkingDirectory" : "",
+    "environmentVariables" : {
+
+    },
+    "executionMode" : "automatic",
+    "executionRules" : [
+
+    ],
+    "historyEnabled" : true,
+    "historyLimit" : 1000,
+    "keepOutputWindowOpen" : false,
+    "shell" : "bash",
+    "shellPath" : "\/bin\/bash",
+    "showCommandLine" : true,
+    "synchronizeCdWithActivePanel" : true,
+    "terminalUseNewWindow" : true,
+    "userCommands" : [
+
+    ],
+    "workingDirectoryMode" : "activePanel"
+  },
   "display" : {
+    "formats" : {
+      "dateParts" : [
+        "dd",
+        "mm",
+        "yyyy"
+      ],
+      "decimalSeparator" : ".",
+      "twelveHourClock" : false
+    },
+    "language" : "en",
     "showDockIcon" : true,
     "showFolderBrackets" : true,
     "showFunctionKeyBar" : true,
@@ -9,17 +42,63 @@
     "tabBar" : "whenSeveral"
   },
   "format" : "ClassicCommander settings",
+  "ftp" : {
+    "defaultTransferMode" : "binary",
+    "externalAddress" : "",
+    "limitPorts" : false,
+    "logPath" : "~\/Library\/Logs\/ClassicCommander FTP.log",
+    "openConnectionsIn" : "activePanel",
+    "passiveByDefault" : true,
+    "portRangeEnd" : 11000,
+    "portRangeStart" : 10000,
+    "resumeStalled" : true,
+    "retries" : 2,
+    "retryDelay" : 5,
+    "stallSeconds" : 90,
+    "useExternalAddress" : false,
+    "writeLog" : false
+  },
   "keys" : {
+    "autocompleteCommand" : [
+      {
+        "keyCode" : 48,
+        "modifiers" : 0
+      }
+    ],
+    "clearCommandLine" : [
+      {
+        "keyCode" : 8,
+        "modifiers" : 1
+      }
+    ],
     "closeTab" : [
       {
         "keyCode" : 13,
         "modifiers" : 8
       }
     ],
+    "commandHistoryNext" : [
+      {
+        "keyCode" : 45,
+        "modifiers" : 1
+      }
+    ],
+    "commandHistoryPrevious" : [
+      {
+        "keyCode" : 35,
+        "modifiers" : 1
+      }
+    ],
     "compareByDate" : [
 
     ],
     "compareBySize" : [
+
+    ],
+    "compareHideSame" : [
+
+    ],
+    "compareShowStatus" : [
 
     ],
     "copy" : [
@@ -143,6 +222,22 @@
         "modifiers" : 0
       }
     ],
+    "executeCommand" : [
+      {
+        "keyCode" : 36,
+        "modifiers" : 0
+      },
+      {
+        "keyCode" : 76,
+        "modifiers" : 0
+      }
+    ],
+    "executeInTerminal" : [
+      {
+        "keyCode" : 36,
+        "modifiers" : 4
+      }
+    ],
     "findFiles" : [
       {
         "keyCode" : 26,
@@ -161,6 +256,12 @@
       {
         "keyCode" : 5,
         "modifiers" : 8
+      }
+    ],
+    "focusCommandLine" : [
+      {
+        "keyCode" : 38,
+        "modifiers" : 1
       }
     ],
     "ftpConnect" : [
@@ -196,6 +297,30 @@
         "modifiers" : 8
       }
     ],
+    "insertActivePanelPath" : [
+
+    ],
+    "insertFileName" : [
+      {
+        "keyCode" : 36,
+        "modifiers" : 1
+      }
+    ],
+    "insertFullFilePath" : [
+      {
+        "keyCode" : 36,
+        "modifiers" : 5
+      }
+    ],
+    "insertInactivePanelPath" : [
+      {
+        "keyCode" : 17,
+        "modifiers" : 3
+      }
+    ],
+    "insertSelectedFiles" : [
+
+    ],
     "invertSelection" : [
       {
         "keyCode" : 28,
@@ -214,6 +339,12 @@
       {
         "keyCode" : 5,
         "modifiers" : 12
+      }
+    ],
+    "leaveCommandLine" : [
+      {
+        "keyCode" : 53,
+        "modifiers" : 0
       }
     ],
     "leftLocationMenu" : [
@@ -266,6 +397,9 @@
         "modifiers" : 0
       }
     ],
+    "openCommandBrowser" : [
+
+    ],
     "openInFinder" : [
       {
         "keyCode" : 31,
@@ -316,6 +450,10 @@
       {
         "keyCode" : 1,
         "modifiers" : 1
+      },
+      {
+        "keyCode" : 44,
+        "modifiers" : 0
       }
     ],
     "refresh" : [
@@ -390,6 +528,16 @@
     "showAllFiles" : [
 
     ],
+    "showCommandHistory" : [
+      {
+        "keyCode" : 100,
+        "modifiers" : 2
+      },
+      {
+        "keyCode" : 125,
+        "modifiers" : 1
+      }
+    ],
     "showCustomFilter" : [
 
     ],
@@ -447,6 +595,9 @@
         "modifiers" : 6
       }
     ],
+    "toggleCommandLine" : [
+
+    ],
     "toggleFolderBrackets" : [
 
     ],
@@ -485,8 +636,17 @@
   },
   "operation" : {
     "autoRefresh" : "everything",
+    "confirmations" : {
+      "deleteNonEmptyFolders" : true,
+      "deletePermanently" : true,
+      "dragAndDrop" : true,
+      "hiddenFiles" : true,
+      "moveToTrash" : true,
+      "overwriteFiles" : true,
+      "readOnlyFiles" : true
+    },
     "contextMenuBarDelay" : 100,
-    "contextMenuHold" : 0.5,
+    "contextMenuHold" : 0.69999999999999996,
     "editorApp" : "\/Users\/citizen\/dev\/Notepad\/build\/Notepad.app",
     "finderOpensIn" : "right",
     "maskSelectsFolders" : true,
@@ -508,9 +668,12 @@
     }
   ],
   "quickSearch" : {
-    "activation" : "off",
+    "activation" : "option",
     "filterByDefault" : true
   },
+  "savedSchemes" : [
+
+  ],
   "theme" : {
     "accent" : "#0A63E0",
     "activePathBackground" : "#0000A8",
@@ -528,9 +691,10 @@
     "headerText" : "#000000",
     "inactivePathBackground" : "#0000A8",
     "inactivePathText" : "#FFFFFF",
-    "lines" : "#55FFFF",
+    "lines" : "#E5E5E5",
     "markOnCursorText" : "#FFFF55",
     "markText" : "#FFFF55",
+    "tabCloseHover" : "#E0301E",
     "text" : "#FFFFFF"
   },
   "version" : 1

@@ -18,16 +18,27 @@ it, not in a corner. Older builds didn't have the `ClassicCommander - ` prefix; 
 | Compare (View in Synchronize) | `ClassicCommander - Compare: <file name>` | window |
 | Lister (View) | `ClassicCommander - Lister - [<path>]` | window |
 | Multi-Rename Tool (⌃M) | `ClassicCommander - Multi-Rename Tool` | window |
+| Change permissions | `ClassicCommander - Change permissions` | window (modal) |
 | Copy / move queue (Net → Queue) | `ClassicCommander - Queue` | window |
 | Copy / Move dialog | `ClassicCommander - Copy`, `ClassicCommander - Move` | window (modal) |
+| Copy / move progress | `ClassicCommander - Copy`, `… - Move`, then `… - Copying`, `… - Moving` | window |
+| Pack progress | `ClassicCommander - Pack Files` | window |
 | Target file exists | `ClassicCommander - Target file exists` | window (modal) |
+| Command Browser | `ClassicCommander - Command Browser` | window |
+| Command output | `ClassicCommander - Command Output` | window |
 | Options | `ClassicCommander - Options` | window |
 | FTP connection manager (⌃F) | `ClassicCommander - Connect to FTP server` | window |
 | FTP connection settings | `ClassicCommander - Connection settings` | sheet on the connection manager |
+| About | `ClassicCommander - About` | window |
+| Alerts, prompts and confirmations | `ClassicCommander - <alert title>`, e.g. `… - Pack Files`, `… - New Folder`; `… - Alert` when it has no title | window (modal) |
+| UI Debug Palette and its sample windows | `ClassicCommander - …` | window |
 
-Sheets and alerts (confirmations, password prompts, errors) are attached to their window or
-reported to macOS as dialogs. yabai leaves those alone, so the rules below are only needed
-for the windows marked *window*.
+ClassicCommander draws its own alerts, prompts and confirmations (square controls, its colours)
+instead of using system alerts, so they are ordinary windows to yabai, titled like the rest.
+Rules 1 and 2 below float them with everything else; with rule 3, add a rule for each alert you
+see tiled (the title is its heading), or use rule 1. Menus, the calendar, the combo-box list and the
+command-line popups are borderless popup windows, which yabai never tiles. Only the two sheets
+(Synchronize confirmation, connection settings) are attached to their window.
 
 Rules go in `~/.yabairc` (or `~/.config/yabai/yabairc`). The regular expressions use the app
 name as it appears in `yabai -m query --windows` (`"app"`). If you build the app under
@@ -67,6 +78,10 @@ yabai -m rule --add label=cc-ftp-edit app="^ClassicCommander$" title="^ClassicCo
 yabai -m rule --add label=cc-copy     app="^ClassicCommander$" title="^ClassicCommander - (Copy|Move)$" manage=off
 yabai -m rule --add label=cc-rename   app="^ClassicCommander$" title="^ClassicCommander - Multi-Rename Tool$" manage=off
 yabai -m rule --add label=cc-exists   app="^ClassicCommander$" title="^ClassicCommander - Target file exists$" manage=off
+yabai -m rule --add label=cc-chmod    app="^ClassicCommander$" title="^ClassicCommander - Change permissions$" manage=off
+yabai -m rule --add label=cc-progress app="^ClassicCommander$" title="^ClassicCommander - (Copying|Moving|Pack Files)$" manage=off
+yabai -m rule --add label=cc-cmds     app="^ClassicCommander$" title="^ClassicCommander - Command (Browser|Output)$" manage=off
+yabai -m rule --add label=cc-about    app="^ClassicCommander$" title="^ClassicCommander - About$" manage=off
 ```
 
 The Synchronize confirmation and the connection settings normally open as sheets, which yabai
@@ -77,7 +92,7 @@ doesn't tile anyway. Their rules only matter if you have yabai manage sheets.
 The short-lived dialogs float; Synchronize, Compare and Lister stay tiled:
 
 ```sh
-yabai -m rule --add label=cc-copy    app="^ClassicCommander$" title="^ClassicCommander - (Copy|Move|Target file exists)$" manage=off
+yabai -m rule --add label=cc-copy    app="^ClassicCommander$" title="^ClassicCommander - (Copy|Move|Copying|Moving|Pack Files|Target file exists|Change permissions)$" manage=off
 yabai -m rule --add label=cc-find    app="^ClassicCommander$" title="^ClassicCommander - Find Files$" manage=off
 yabai -m rule --add label=cc-options app="^ClassicCommander$" title="^ClassicCommander - Options$" manage=off
 yabai -m rule --add label=cc-ftp     app="^ClassicCommander$" title="^ClassicCommander - Connect to FTP server$" manage=off
@@ -86,12 +101,13 @@ yabai -m rule --add label=cc-queue   app="^ClassicCommander$" title="^ClassicCom
 
 ### Working windows only
 
-Synchronize directories, Compare and Lister float; the dialogs stay tiled:
+Synchronize directories, Compare, Lister and the command output float; the dialogs stay tiled:
 
 ```sh
 yabai -m rule --add label=cc-sync   app="^ClassicCommander$" title="^ClassicCommander - Synchronize directories$" manage=off
 yabai -m rule --add label=cc-diff   app="^ClassicCommander$" title="^ClassicCommander - Compare: " manage=off
 yabai -m rule --add label=cc-lister app="^ClassicCommander$" title="^ClassicCommander - Lister - " manage=off
+yabai -m rule --add label=cc-output app="^ClassicCommander$" title="^ClassicCommander - Command Output$" manage=off
 ```
 
 ## 4. Float and keep above the main window

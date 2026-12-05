@@ -261,7 +261,6 @@ final class ConflictDialogController: NSWindowController {
         let bar = NSView()
         bar.wantsLayer = true
         bar.layer?.backgroundColor = tint.cgColor
-        bar.layer?.cornerRadius = 2
         let row = NSStackView(views: [Self.cardIcon(tint), cardText(location, tag: tag, newer: newer, color: secondary), NSView(),
                                       cardFacts(size: size, date: date, color: secondary)])
         row.alignment = .centerY
@@ -328,7 +327,6 @@ final class ConflictDialogController: NSWindowController {
         let box = NSBox()
         box.boxType = .custom
         box.titlePosition = .noTitle
-        box.cornerRadius = 10
         box.borderWidth = 1
         box.borderColor = AppWindows.Palette.cardBorder
         box.fillColor = AppWindows.Palette.card

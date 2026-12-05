@@ -18,10 +18,16 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
     private var monitor: Any?
     private(set) var recordingAction: CommandAction?
 
-    /// The rows shown: every action, or those matching the filter field (best match first).
+    /// The rows shown: every action, or those matching the filter field (exact matches first, then
+    /// partial, then fuzzy), sorted by the clicked column within each of those groups.
     private(set) var actions = CommandAction.allCases
     /// Fuzzy filter over command names and their keys ("copy", "F5", "⌥7", "nwfl").
     let filterField = NSSearchField()
+
+    /// The context menu of one row (what a right click on it opens).
+    func rowMenu(at row: Int) -> NSMenu {
+        table.buildRowMenu(for: actions[row], page: self)
+    }
 
     init() {
         super.init(frame: .zero)
@@ -32,13 +38,22 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
 
         let actionColumn = NSTableColumn(identifier: .init("action"))
         actionColumn.title = "Command"
-        actionColumn.width = 300
+        actionColumn.width = 230
+        let scopeColumn = NSTableColumn(identifier: .init("scope"))
+        scopeColumn.title = "Where"
+        scopeColumn.width = 110
         let keysColumn = NSTableColumn(identifier: .init("keys"))
         keysColumn.title = "Keys"
-        keysColumn.width = 280
+        keysColumn.width = 200
+        // Click a column title to sort by it (again: the other way round).
+        for column in [actionColumn, scopeColumn, keysColumn] {
+            column.sortDescriptorPrototype = NSSortDescriptor(key: column.identifier.rawValue, ascending: true)
+        }
         table.addTableColumn(actionColumn)
         table.addTableColumn(keysColumn)
+        table.addTableColumn(scopeColumn)
         table.rowHeight = 26
+        table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle   // Command takes the room; Keys and Where stay readable
         table.usesAlternatingRowBackgroundColors = true
         table.dataSource = self
         table.delegate = self
@@ -60,7 +75,7 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         note.textColor = .secondaryLabelColor
         note.lineBreakMode = .byWordWrapping
 
-        filterField.placeholderString = "Filter commands or keys — fuzzy, e.g. copy, F5, ⌥7, nwfl"
+        filterField.placeholderString = "Filter commands or keys — exact matches first, then fuzzy, e.g. copy, F5, ⌥7, nwfl"
         filterField.target = self
         filterField.action = #selector(filterChanged)
         filterField.sendsSearchStringImmediately = true
@@ -99,6 +114,12 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         let action = actions[row]
         if column?.identifier.rawValue == "keys" {
             return keysCell(for: action)
+        }
+        if column?.identifier.rawValue == "scope" {
+            let label = NSTextField(labelWithString: Self.placeName(action.scope))
+            label.textColor = .secondaryLabelColor
+            label.lineBreakMode = .byTruncatingTail
+            return AppWindows.centeredCell(label)
         }
         let label = NSTextField(labelWithString: action.label)
         label.lineBreakMode = .byTruncatingTail
@@ -155,11 +176,21 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         table.selectedRow >= 0 ? actions[table.selectedRow] : nil
     }
 
-    /// Searchable text of a command: its name, its keys (as shown and spelled out) and its id.
+    /// Searchable text of a command: its name, where it works, its keys (as shown and spelled out) and its id.
     func searchText(for action: CommandAction) -> String {
         let keys = bindings.keys(for: action)
         let spelled = keys.map(Self.spelledModifiers(for:))
-        return ([action.label] + keys.map(\.displayName) + spelled + [action.rawValue]).joined(separator: "  ")
+        return ([action.label, Self.placeName(action.scope)] + keys.map(\.displayName) + spelled + [action.rawValue])
+            .joined(separator: "  ")
+    }
+
+    /// The Where column: command line keys only work while typing there, so they may repeat panel keys.
+    static func placeName(_ scope: ShortcutScope) -> String {
+        switch scope {
+        case .panel: return "Panels"
+        case .commandLine: return "Command line"
+        case .everywhere: return "Both"
+        }
     }
 
     private static func spelledModifiers(for combo: KeyCombo) -> String {
@@ -177,10 +208,23 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         refilter()
     }
 
-    /// Applies the filter text, keeping the selected command selected when it is still listed.
+    /// Applies the filter text and the column sort, keeping the selected command selected when it is still listed.
+    /// Exact matches come first, then partial, then fuzzy ones; a clicked column sorts each of those groups
+    /// (without a filter: the whole list).
     func refilter() {
         let selected = selectedAction
-        actions = FuzzyMatch.filter(CommandAction.allCases, query: filterField.stringValue) { searchText(for: $0) }
+        let found = FuzzyMatch.ranked(CommandAction.allCases, query: filterField.stringValue) { searchText(for: $0) }
+        if let order = table.sortDescriptors.first, let key = order.key {
+            let sorted = found.enumerated().sorted { a, b in
+                if a.element.rank.tier != b.element.rank.tier { return a.element.rank.tier > b.element.rank.tier }
+                let result = compare(a.element.item, b.element.item, by: key)
+                if result != .orderedSame { return order.ascending ? result == .orderedAscending : result == .orderedDescending }
+                return a.offset < b.offset
+            }
+            actions = sorted.map(\.element.item)
+        } else {
+            actions = found.map(\.item)
+        }
         reloadKeepingScroll()
         if let s = selected, let row = actions.firstIndex(of: s) {
             table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
@@ -188,6 +232,26 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
             table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
         }
         updateButtons()
+    }
+
+    /// Column order: Command by name, Keys by the first key (commands without keys last), Where by place.
+    func compare(_ a: CommandAction, _ b: CommandAction, by column: String) -> ComparisonResult {
+        switch column {
+        case "keys":
+            let ka = bindings.keys(for: a).first?.displayName, kb = bindings.keys(for: b).first?.displayName
+            switch (ka, kb) {
+            case let (x?, y?): return x.localizedStandardCompare(y)
+            case (nil, nil): return .orderedSame
+            case (nil, _): return .orderedDescending
+            case (_, nil): return .orderedAscending
+            }
+        case "scope": return Self.placeName(a.scope).localizedStandardCompare(Self.placeName(b.scope))
+        default: return a.label.localizedStandardCompare(b.label)
+        }
+    }
+
+    func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
+        refilter()
     }
 
     func select(_ action: CommandAction) {
@@ -239,6 +303,11 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
 
     private func assignCombo(_ combo: KeyCombo, to action: CommandAction) {
         let previous = bindings.add(combo, to: action)
+        // Command line keys sit beside panel keys: say so, so ↑ for history doesn't look like a clash.
+        if previous == nil, action.scope == .commandLine, let panelOwner = bindings.action(for: combo, in: .panel) {
+            note.stringValue = "\(combo.displayName) added to “\(action.label)”; in the panels it stays “\(panelOwner.label)”."
+            return changed()
+        }
         note.stringValue = previous.map { "\(combo.displayName) moved here from “\($0.label)”." }
             ?? "\(combo.displayName) added to “\(action.label)”."
         changed()
@@ -278,7 +347,7 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
     private func presentRemoveMenuIfMouse(keys: [KeyCombo]) -> Bool {
         guard shouldShowRemoveMenu(count: keys.count) else { return false }
         let menu = makeRemoveMenu(for: keys)
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: removeButton.bounds.height + 2), in: removeButton)
+        Modal.popUp(menu, at: NSPoint(x: 0, y: removeButton.isFlipped ? removeButton.bounds.height + 2 : -2), in: removeButton)
         return true
     }
 
@@ -291,7 +360,7 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         return t == .leftMouseUp || t == .leftMouseDown
     }
 
-    private func makeRemoveMenu(for keys: [KeyCombo]) -> NSMenu {
+    func makeRemoveMenu(for keys: [KeyCombo]) -> NSMenu {
         let menu = NSMenu(title: "Remove Shortcut")
         keys.map(makeRemoveItem).forEach(menu.addItem)
         menu.addItem(.separator())
@@ -385,7 +454,7 @@ final class KeyPillView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        let pillPath = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
+        let pillPath = NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5))
 
         // Pill background: always crisp control background in the active appearance (never black on scroll)
         NSColor.controlBackgroundColor.setFill()
@@ -430,6 +499,15 @@ final class KeyPillView: NSView {
 private final class ShortcutsTableView: NSTableView {
     weak var shortcutsPage: ShortcutsPage?
 
+    /// The row's menu is ours (`Modal.popUpContextMenu`), square, not AppKit's.
+    override func rightMouseDown(with event: NSEvent) {
+        if let menu = menu(for: event) { Modal.popUpContextMenu(menu, for: event, in: self) } else { super.rightMouseDown(with: event) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) { rightMouseDown(with: event) } else { super.mouseDown(with: event) }
+    }
+
     override func menu(for event: NSEvent) -> NSMenu? {
         let point = convert(event.locationInWindow, from: nil)
         let row = self.row(at: point)
@@ -440,7 +518,7 @@ private final class ShortcutsTableView: NSTableView {
         return buildRowMenu(for: page.actions[row], page: page)
     }
 
-    private func buildRowMenu(for action: CommandAction, page: ShortcutsPage) -> NSMenu {
+    fileprivate func buildRowMenu(for action: CommandAction, page: ShortcutsPage) -> NSMenu {
         let keys = page.bindings.keys(for: action)
         let menu = NSMenu(title: action.label)
         let addItem = NSMenuItem(title: "Add Shortcut…", action: #selector(page.addPressed), keyEquivalent: "")

@@ -100,7 +100,15 @@ public final class FileCommands {
         }
         DispatchQueue.global(qos: .userInitiated).async {
             var packError: Error?
-            do { try ZipArchive.pack(items: items, from: sourceDir, to: archiveURL) { runningProcess = $0 } }
+            do {
+                try ZipArchive.pack(items: items, from: sourceDir, to: archiveURL) { process in
+                    // Both flags live on the main thread; Cancel pressed before the process started stops it now.
+                    DispatchQueue.main.async {
+                        runningProcess = process
+                        if cancelled { process.terminate() }
+                    }
+                }
+            }
             catch { packError = error }
             DispatchQueue.main.async {
                 _ = cancelHandler
@@ -194,8 +202,10 @@ public final class FileCommands {
     /// Files dropped on a panel: 5 Copy (6 Move) of exactly those files into the drop's folder,
     /// with the usual dialog. Works for servers on either side.
     public func drop(_ drop: PanelDrop) {
-        if commander?.ftp.transfer(move: drop.move, prompts: prompts, drop: drop) == true { return }
-        transfer(move: drop.move, drop: drop)
+        // Options → Confirmations → Drag and drop off: straight into the drop's folder, no dialog.
+        let ask: FileCommandPrompts = confirmations.dragAndDrop ? prompts : TargetAsGiven(prompts)
+        if commander?.ftp.transfer(move: drop.move, prompts: ask, drop: drop) == true { return }
+        transfer(move: drop.move, drop: drop, ask: ask)
     }
 
     /// 5 / 6 on local folders: the marked entries of the active panel to the other panel,
@@ -208,7 +218,7 @@ public final class FileCommands {
 
     /// 5 / 6 on local folders: the marked entries of the active panel to the other panel, or the
     /// files of a drop into its folder. Planned in the background, then handed to the queue.
-    private func transfer(move: Bool, drop: PanelDrop?) {
+    private func transfer(move: Bool, drop: PanelDrop?, ask: FileCommandPrompts? = nil) {
         guard let commander = commander else { return NSSound.beep() }
         let (source, items, folder) = resolveLocalTransferTarget(drop: drop, commander: commander)
         guard !items.isEmpty else { return NSSound.beep() }
@@ -217,12 +227,12 @@ public final class FileCommands {
             return
         }
         if ZipArchive.split(folder) != nil { NSSound.beep(); return }
-        promptAndRunLocalTransfer(items: items, source: source, folder: folder, move: move)
+        promptAndRunLocalTransfer(items: items, source: source, folder: folder, move: move, ask: ask ?? prompts)
     }
 
-    private func promptAndRunLocalTransfer(items: [FileEntry], source: PanelView?, folder: URL, move: Bool) {
+    private func promptAndRunLocalTransfer(items: [FileEntry], source: PanelView?, folder: URL, move: Bool, ask: FileCommandPrompts) {
         let verb = move ? "Move" : "Copy"
-        guard let answer = prompts.askTransfer(Self.question(verb: verb, items: items, target: Self.defaultLocalTarget(folder))) else { return }
+        guard let answer = ask.askTransfer(Self.question(verb: verb, items: items, target: Self.defaultLocalTarget(folder))) else { return }
         let (planned, create, title) = planLocalTransfer(items: items, target: answer.target, base: source?.model.directory ?? folder, move: move, verb: verb)
         if !planned.isEmpty {
             runNonEmptyLocalTransfer(planned, items: items, source: source, title: title, create: create, move: move, answer: answer)
@@ -334,8 +344,8 @@ public final class FileCommands {
         guard let targetDir = resolveZipExtractTarget(items: items, folder: folder, isDrop: isDrop),
               ZipArchive.split(targetDir) == nil else { NSSound.beep(); return }
         do {
-            try ZipArchive.extractItems(items, to: targetDir, resolveConflict: { [prompts] conflict in
-                prompts.resolveConflict(conflict)
+            try ZipArchive.extractItems(items, to: targetDir, resolveConflict: { [weak self] conflict in
+                self?.resolveConflict(conflict) ?? .skip
             })
             source?.model.clearMarks()
             reloadBothPanels(in: commander)
@@ -441,8 +451,34 @@ public final class FileCommands {
             ? "Permanently delete \(Self.describe(items))?\nThey don't go to the Trash and can't be restored."
             : "Move \(Self.describe(items)) to the Trash?"
         let okTitle = permanently ? "Delete Permanently" : "Move to Trash"
-        guard prompts.confirm(title: title, message: message, okTitle: okTitle) else { return nil }
+        // Options → Confirmations: no question at all, or one that points out folders that aren't
+        // empty, read-only and hidden items.
+        if let notes = ConfirmationPolicy.deleteNotes(items.map(ConfirmationPolicy.facts(for:)), permanently: permanently,
+                                                      options: confirmations) {
+            let full = ([message] + notes).joined(separator: "\n")
+            guard prompts.confirm(title: title, message: full, okTitle: okTitle) else { return nil }
+        }
         return (permanently ? remove : trash)(items.map(\.url))
+    }
+
+    /// Options → Confirmations, as set now.
+    var confirmations: ConfirmationOptions { commander?.settings.operation.confirmations ?? .standard }
+
+    /// "Target file exists": asked unless Options → Confirmations turned it off for this target, in
+    /// which case the file is replaced. Every copy and move (local, server, archive) comes here.
+    public func resolveConflict(_ conflict: TransferConflict) -> ConflictDecision {
+        guard ConfirmationPolicy.asksBeforeOverwrite(Self.targetFacts(conflict.target), options: confirmations) else { return .replace }
+        return prompts.resolveConflict(conflict)
+    }
+
+    /// What is known about an existing target: everything on this Mac, the name on a server.
+    static func targetFacts(_ target: TransferLocation) -> ConfirmationPolicy.Facts? {
+        switch target {
+        case .local(let url): return ConfirmationPolicy.facts(atLocal: url)
+        case let .remote(_, path):
+            let name = (path as NSString).lastPathComponent
+            return ConfirmationPolicy.Facts(name: name, isHidden: name.hasPrefix("."))
+        }
     }
 
     // MARK: Shared
@@ -468,9 +504,35 @@ public final class FileCommands {
     }
 }
 
+/// Another set of prompts that takes the suggested target without showing the Copy / Move dialog
+/// (drag and drop with its confirmation turned off); every other question goes to `base`.
+final class TargetAsGiven: FileCommandPrompts {
+    let base: FileCommandPrompts
+    init(_ base: FileCommandPrompts) { self.base = base }
+
+    func askTransfer(_ question: TransferQuestion) -> TransferAnswer? { TransferAnswer(target: question.defaultTarget) }
+    func askText(title: String, message: String, defaultValue: String, okTitle: String) -> String? {
+        base.askText(title: title, message: message, defaultValue: defaultValue, okTitle: okTitle)
+    }
+    func confirm(title: String, message: String, okTitle: String) -> Bool { base.confirm(title: title, message: message, okTitle: okTitle) }
+    func askUnpack(archiveName: String, defaultTarget: String) -> (target: String, overwrite: Bool)? {
+        base.askUnpack(archiveName: archiveName, defaultTarget: defaultTarget)
+    }
+    func resolveConflict(_ conflict: TransferConflict) -> ConflictDecision { base.resolveConflict(conflict) }
+    func showProblems(title: String, report: OperationReport) { base.showProblems(title: title, report: report) }
+}
+
 /// Real dialogs for file commands.
 final class AlertPrompts: FileCommandPrompts {
     func askText(title: String, message: String, defaultValue: String, okTitle: String) -> String? {
+        let (alert, field) = Self.textAlert(title: title, message: message, defaultValue: defaultValue, okTitle: okTitle)
+        guard Modal.run(alert) == .alertFirstButtonReturn else { return nil }
+        let text = field.stringValue.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : text
+    }
+
+    /// The one-line text prompt (new folder, rename, masks, …) and its field.
+    static func textAlert(title: String, message: String, defaultValue: String, okTitle: String) -> (NSAlert, NSTextField) {
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = title
@@ -478,22 +540,25 @@ final class AlertPrompts: FileCommandPrompts {
         alert.addButton(withTitle: okTitle)
         alert.addButton(withTitle: "Cancel")
         let field = NSTextField(string: defaultValue)
-        field.frame = NSRect(x: 0, y: 0, width: 300, height: 24)
+        field.frame = NSRect(x: 0, y: 0, width: 300, height: 21)
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
-        guard Modal.run(alert) == .alertFirstButtonReturn else { return nil }
-        let text = field.stringValue.trimmingCharacters(in: .whitespaces)
-        return text.isEmpty ? nil : text
+        return (alert, field)
     }
 
     func confirm(title: String, message: String, okTitle: String) -> Bool {
+        Modal.run(Self.confirmAlert(title: title, message: message, okTitle: okTitle)) == .alertFirstButtonReturn
+    }
+
+    /// The yes/cancel question (delete, …): critical when it deletes permanently.
+    static func confirmAlert(title: String, message: String, okTitle: String) -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = title.lowercased().contains("permanently") ? .critical : .informational
         alert.messageText = title
         alert.informativeText = message
         alert.addButton(withTitle: okTitle)
         alert.addButton(withTitle: "Cancel")
-        return Modal.run(alert) == .alertFirstButtonReturn
+        return alert
     }
 
     /// Sizes in the dialogs (Options → Display).
@@ -504,6 +569,14 @@ final class AlertPrompts: FileCommandPrompts {
     }
 
     func askUnpack(archiveName: String, defaultTarget: String) -> (target: String, overwrite: Bool)? {
+        let (alert, field, checkbox) = Self.unpackAlert(archiveName: archiveName, defaultTarget: defaultTarget)
+        guard Modal.run(alert) == .alertFirstButtonReturn else { return nil }
+        let text = field.stringValue.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : (text, checkbox.state == .on)
+    }
+
+    /// Unpack: the target folder field and "Overwrite existing files".
+    static func unpackAlert(archiveName: String, defaultTarget: String) -> (NSAlert, NSTextField, NSButton) {
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = "Unpack Files"
@@ -512,7 +585,7 @@ final class AlertPrompts: FileCommandPrompts {
         alert.addButton(withTitle: "Cancel")
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 52))
         let field = NSTextField(string: defaultTarget)
-        field.frame = NSRect(x: 0, y: 28, width: 320, height: 24)
+        field.frame = NSRect(x: 0, y: 28, width: 320, height: 21)
         let checkbox = NSButton(checkboxWithTitle: "Overwrite existing files", target: nil, action: nil)
         checkbox.state = .off
         checkbox.frame = NSRect(x: 0, y: 0, width: 320, height: 20)
@@ -520,9 +593,7 @@ final class AlertPrompts: FileCommandPrompts {
         container.addSubview(checkbox)
         alert.accessoryView = container
         alert.window.initialFirstResponder = field
-        guard Modal.run(alert) == .alertFirstButtonReturn else { return nil }
-        let text = field.stringValue.trimmingCharacters(in: .whitespaces)
-        return text.isEmpty ? nil : (text, checkbox.state == .on)
+        return (alert, field, checkbox)
     }
 
     func resolveConflict(_ conflict: TransferConflict) -> ConflictDecision {
@@ -533,6 +604,11 @@ final class AlertPrompts: FileCommandPrompts {
     }
 
     func showProblems(title: String, report: OperationReport) {
+        Modal.run(Self.problemsAlert(title: title, report: report))
+    }
+
+    /// The list of items an operation could not process.
+    static func problemsAlert(title: String, report: OperationReport) -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = title
@@ -549,6 +625,6 @@ final class AlertPrompts: FileCommandPrompts {
         textView.string = report.errors.joined(separator: "\n")
         scroll.documentView = textView
         alert.accessoryView = scroll
-        Modal.run(alert)
+        return alert
     }
 }

@@ -17,8 +17,9 @@ public final class FunctionKeyBar: NSView {
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     public func title(for action: CommandAction) -> String {
-        guard let key = keys.keys(for: action).first else { return action.buttonTitle }
-        return "\(key.displayName) \(action.buttonTitle)"
+        let name = L10n.tr(action.buttonTitle)
+        guard let key = keys.keys(for: action).first else { return name }
+        return "\(key.displayName) \(name)"
     }
 
     private func buttonRect(_ index: Int) -> NSRect {

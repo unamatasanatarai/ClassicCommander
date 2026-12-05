@@ -143,7 +143,11 @@ public struct FTPProfile: Codable, Equatable {
     /// SFTP: server host keys the user trusted ("ssh-ed25519 AAAA…"), besides ~/.ssh/known_hosts.
     public var trustedHostKeys: [String] = []
 
-    public init() {}
+    /// A new connection starts with the defaults of Options → FTP.
+    public init() {
+        passive = FTPOptions.current.passiveByDefault
+        transferMode = FTPOptions.current.defaultTransferMode
+    }
 
     // Profiles saved by older versions lack newer fields: every field falls back to its default.
     private enum CodingKeys: String, CodingKey {

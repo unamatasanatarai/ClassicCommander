@@ -12,6 +12,7 @@ public final class CommanderView: NSView {
     public var onOpenFile: ((URL) -> Void)?
 
     public let functionBar = FunctionKeyBar()
+    public private(set) lazy var commandLine = CommandLineController(commander: self)
     public private(set) lazy var fileCommands = FileCommands(commander: self)
     private(set) lazy var multiRename = MultiRenameWindowController(commander: self)
     public private(set) lazy var findFiles = FindFilesWindowController(commander: self)
@@ -41,6 +42,9 @@ public final class CommanderView: NSView {
     }
 
     private func applySettingsToPanels(oldValue: Settings) {
+        if settings.display.formats != EntryFormatter.shared.formats {
+            EntryFormatter.shared = EntryFormatter(locale: .current, formats: settings.display.formats)
+        }
         for view in [leftView, rightView] {
             if !view.model.isRemote, (view.model.lister as? FileSystemLister)?.showHidden != settings.display.showHiddenFiles {
                 view.model.setLister(localLister, visibleRows: view.visibleRows)
@@ -60,6 +64,7 @@ public final class CommanderView: NSView {
         functionBar.theme = settings.theme
         functionBar.keys = settings.keys
         functionBar.isHidden = !settings.display.showFunctionKeyBar
+        commandLine.syncFromCommander()
         if ftp.transfers.limits != settings.operation.transferLimits { ftp.transfers.limits = settings.operation.transferLimits }
         _ = oldValue
     }
@@ -87,6 +92,7 @@ public final class CommanderView: NSView {
         for (view, side) in [(leftView, CommanderModel.Side.left), (rightView, .right)] {
             addSubview(view)
             wirePanel(view, side: side)
+            view.willDraw = { [weak self] in self?.updateComparison() }
         }
         for (bar, side) in [(leftTabBar, CommanderModel.Side.left), (rightTabBar, .right)] {
             let pView = view(for: side)
@@ -104,6 +110,8 @@ public final class CommanderView: NSView {
             self?.window?.makeFirstResponder(self)
             self?.perform(action)
         }
+        addSubview(commandLine.bar)
+        commandLine.syncFromCommander()
         syncActive()
     }
 
@@ -152,6 +160,7 @@ public final class CommanderView: NSView {
         tabs[side]?.update(folder: view.model.directory, focus: view.model.currentEntry?.name)
         tabsChanged(side)
         onFolderChange?(side, view.model.directory)
+        if side == model.activeSide { commandLine.syncFromCommander() }
     }
 
     @available(*, unavailable)
@@ -192,8 +201,10 @@ public final class CommanderView: NSView {
         let width = max(0, bounds.width - 2 * margin - gap)
         let left = Self.leftWidth(ratio: splitRatio, total: width)
         let barHeight = settings.display.showFunctionKeyBar ? FunctionKeyBar.height : 0
+        let cmdHeight = settings.commandLine.showCommandLine ? CommandLineBarView.height : 0
         functionBar.frame = NSRect(x: margin, y: bounds.height - barHeight, width: bounds.width - 2 * margin, height: barHeight)
-        let height = max(0, bounds.height - margin - barHeight)
+        commandLine.bar.frame = NSRect(x: margin, y: bounds.height - barHeight - cmdHeight, width: bounds.width - 2 * margin, height: cmdHeight)
+        let height = max(0, bounds.height - margin - barHeight - cmdHeight)
         for (side, x, w) in [(CommanderModel.Side.left, margin, left), (.right, margin + left + gap, width - left)] {
             let pView = view(for: side)
             let tabHeight = showsTabs(side) ? TabBarView.height : 0
@@ -352,7 +363,6 @@ public final class CommanderView: NSView {
         let box = NSView()
         box.wantsLayer = true
         box.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.75).cgColor
-        box.layer?.cornerRadius = 8
         let label = NSTextField(labelWithString: "")
         label.font = .systemFont(ofSize: 15, weight: .semibold)
         label.textColor = .white
@@ -368,6 +378,7 @@ public final class CommanderView: NSView {
         leftTabBar.isActive = leftView.isActive
         rightTabBar.isActive = rightView.isActive
         updateFunctionBar()
+        commandLine.syncFromCommander()
     }
 
     /// The button bar gets "FTP Disconnect" while the active panel shows a server.
@@ -494,6 +505,7 @@ public final class CommanderView: NSView {
             panel.needsDisplay = true
             return
         }
+        if commandLine.handle(action) { return }
         if performNavigation(action, in: panel, rows: rows)
             || performSelection(action, in: panel, rows: rows)
             || performViewAndSort(action, in: panel, rows: rows) {
@@ -769,6 +781,8 @@ public final class CommanderView: NSView {
             .openInFinder: { self.openInFinder() },
             .compareByDate: { self.compareDirectories(by: .date) },
             .compareBySize: { self.compareDirectories(by: .size) },
+            .compareShowStatus: { self.toggleComparison() },
+            .compareHideSame: { self.selectNewHideSame() },
         ]
         handlers[action]?()
     }
@@ -855,27 +869,34 @@ public final class CommanderView: NSView {
     }
 
     /// Applies a settings change made here and has it saved (Options shows it too).
-    private func change(_ new: Settings) {
+    func change(_ new: Settings) {
         settings = new
         onSettingsChange?(new)
     }
 
     /// View → Show → Custom (⌃F12): asks for a mask like "*.txt *.md" or "*.* | *.tmp".
     private func askShowMask() -> String? {
-        let alert = NSAlert()
-        alert.alertStyle = .informational
-        alert.messageText = "Show only files matching"
-        alert.informativeText = "e.g. *.txt *.md   or   *.* | *.tmp *.log  (after | : excluded). Folders are always shown. Empty shows all files."
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
-        if case .mask(let current) = activeView.model.showFilter { field.stringValue = current } else { field.stringValue = lastShowMask }
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        alert.addButton(withTitle: "Show")
-        alert.addButton(withTitle: "Cancel")
+        var current = lastShowMask
+        if case .mask(let mask) = activeView.model.showFilter { current = mask }
+        let (alert, field) = Self.showMaskAlert(current: current)
         guard Modal.run(alert) == .alertFirstButtonReturn else { return nil }
         let text = field.stringValue.trimmingCharacters(in: .whitespaces)
         if !text.isEmpty { lastShowMask = text }
         return text
+    }
+
+    static func showMaskAlert(current: String) -> (NSAlert, NSTextField) {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "Show only files matching"
+        alert.informativeText = "e.g. *.txt *.md   or   *.* | *.tmp *.log  (after | : excluded). Folders are always shown. Empty shows all files."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 21))
+        field.stringValue = current
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.addButton(withTitle: "Show")
+        alert.addButton(withTitle: "Cancel")
+        return (alert, field)
     }
 
     /// Opens the configured terminal app in the active panel's folder (Options → Operation).
@@ -886,8 +907,15 @@ public final class CommanderView: NSView {
             return NSSound.beep()
         }
         let ops = settings.operation
-        let launch = TerminalLauncher.launch(appPath: ops.terminalApp, template: ops.terminalArguments, folder: panel.model.directory)
-        Modal.launch(launch, failed: reportTerminalFailure)
+        TerminalAppRunner.openTerminalWithFallback(
+            appPath: ops.terminalApp,
+            template: ops.terminalArguments,
+            folder: panel.model.directory
+        ) { [weak self] result in
+            if case .failure(let err) = result {
+                self?.reportTerminalFailure(err)
+            }
+        }
     }
 
     // MARK: Edit (4) and Edit new file (⇧4)
@@ -896,15 +924,19 @@ public final class CommanderView: NSView {
     private func configuredEditor() -> URL? {
         let path = settings.operation.editorApp
         guard !path.isEmpty else {
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = "You must select default text editor"
-            alert.informativeText = "Choose it in Options → Operation → Editor."
-            alert.addButton(withTitle: "OK")
-            Modal.run(alert)
+            Modal.run(Self.noEditorAlert())
             return nil
         }
         return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+    }
+
+    static func noEditorAlert() -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "You must select default text editor"
+        alert.informativeText = "Choose it in Options → Operation → Editor."
+        alert.addButton(withTitle: "OK")
+        return alert
     }
 
     private func open(_ file: URL, withEditor app: URL) {
@@ -1079,6 +1111,54 @@ public final class CommanderView: NSView {
         }
         showHint(result.isIdentical ? "The folders contain the same files"
                  : "Different: \(result.left.count) on the left, \(result.right.count) on the right", duration: 3)
+    }
+
+    /// Select → Show Same and Different Files: both panels mark every entry with a coloured bar
+    /// (green same, red newer, orange older, blue only on this side) and keep it up to date while
+    /// either panel changes folder or reloads. The same command turns it off.
+    public private(set) var showsComparison = false
+    private var comparedRevisions: (Int, Int, URL, URL)?
+
+    func toggleComparison() {
+        showsComparison.toggle()
+        comparedRevisions = nil
+        if showsComparison {
+            updateComparison()
+            if let left = leftView.comparison, let right = rightView.comparison {
+                showHint(PanelComparison.summary((left, right)) + " — green same, red newer, orange older, blue only here", duration: 5)
+            }
+        } else {
+            for view in [leftView, rightView] { view.comparison = nil }
+        }
+    }
+
+    /// Works the comparison out again when either panel's entries changed since the last time
+    /// (each panel calls it before drawing).
+    func updateComparison() {
+        guard showsComparison else { return }
+        let l = leftView.model, r = rightView.model
+        let key = (l.revision, r.revision, l.directory, r.directory)
+        if let last = comparedRevisions, last == key { return }
+        comparedRevisions = key
+        let remote = l.isRemote || r.isRemote
+        let statuses = PanelComparison.statuses(left: l.allEntries, right: r.allEntries, tolerance: remote ? 60 : 2)
+        leftView.comparison = statuses.left
+        rightView.comparison = statuses.right
+    }
+
+    /// Select → Select New, Hide Same Files: marks what is newer or only on one side (as Compare by
+    /// date) and shows only those, in both panels. Esc shows everything again.
+    func selectNewHideSame() {
+        let remote = leftView.model.isRemote || rightView.model.isRemote
+        let result = PanelComparison.compare(left: leftView.model.allEntries, right: rightView.model.allEntries,
+                                             by: .date, tolerance: remote ? 60 : 2)
+        for (view, marks) in [(leftView, result.left), (rightView, result.right)] {
+            view.model.setMarks(marks)
+            view.model.showMarkedOnly(true, visibleRows: view.visibleRows)
+            view.needsDisplay = true
+        }
+        showHint(result.isIdentical ? "The folders contain the same files"
+                 : "New: \(result.left.count) on the left, \(result.right.count) on the right (Esc shows all)", duration: 3)
     }
 
     /// ⌘A (Edit → Select All) in a panel selects everything.

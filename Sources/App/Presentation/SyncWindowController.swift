@@ -120,7 +120,11 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
             b.target = self
             b.action = #selector(buttonPressed(_:))
         }
-        for b in [leftBrowse, rightBrowse] { b.widthAnchor.constraint(equalToConstant: 40).isActive = true }
+        for (b, side) in [(leftBrowse, "left"), (rightBrowse, "right")] {
+            b.widthAnchor.constraint(equalToConstant: 40).isActive = true
+            b.toolTip = "Choose the \(side) folder"
+            b.setAccessibilityLabel(b.toolTip)
+        }
         closeButton.keyEquivalent = "\u{1b}"
         compareButton.keyEquivalent = "\r"
     }
@@ -130,7 +134,6 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
             b.target = self
             b.action = #selector(optionChanged)
         }
-        onlySelectedBox.font = .systemFont(ofSize: 11)
         asymmetricBox.toolTip = "Left is the master: the right side becomes an exact copy; files only on the right are marked for deletion."
         byContentBox.toolTip = "Files of equal size are also compared byte by byte."
         ignoreDateBox.toolTip = "Only size (and content) decides; dates are ignored."
@@ -150,7 +153,6 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
             b.setButtonType(.pushOnPushOff)
             b.isBordered = false
             b.wantsLayer = true
-            b.layer?.cornerRadius = 5
             b.layer?.borderWidth = 1
             b.state = .on
             b.toolTip = tip
@@ -158,8 +160,10 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
             b.action = #selector(filterChanged)
             b.heightAnchor.constraint(equalToConstant: 24).isActive = true
             if b.title.count == 1 {
+                let font = NSFont.boldSystemFont(ofSize: 15)
                 b.attributedTitle = NSAttributedString(string: b.title, attributes: [
-                    .foregroundColor: color, .font: NSFont.boldSystemFont(ofSize: 15),
+                    .foregroundColor: color, .font: font,
+                    .baselineOffset: Self.inkCentringOffset(b.title, font: font),
                 ])
                 b.widthAnchor.constraint(equalToConstant: 34).isActive = true
             } else {
@@ -167,6 +171,15 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
                 b.widthAnchor.constraint(equalToConstant: 92).isActive = true
             }
         }
+    }
+
+    /// How far to raise `glyph` so its ink, not its line box, sits in the middle of the button:
+    /// "=" and "≠" sit on the maths axis, lower than the arrows, and looked off-centre.
+    static func inkCentringOffset(_ glyph: String, font: NSFont) -> CGFloat {
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: glyph, attributes: [.font: font]))
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        let lineMid = (font.ascender + font.descender) / 2
+        return (lineMid - ink.midY).rounded()
     }
 
     private func buildContent() -> NSView {
@@ -211,17 +224,18 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
+        spinner.isHidden = true   // beside "Comparing…" while it runs, out of the row otherwise
 
         let pathsRow = NSStackView(views: [leftPath, leftBrowse, maskField, rightPath, rightBrowse])
         pathsRow.spacing = 6
-        let controlsRow = NSStackView(views: [compareColumn, options, showGroup, spinner, NSView()])
+        let controlsRow = NSStackView(views: [compareColumn, options, showGroup, NSView()])
         controlsRow.alignment = .top
         controlsRow.spacing = 16
 
         let columns: [(Column, String, CGFloat, NSTextAlignment)] = [
-            (.leftName, "Name", 180, .left), (.leftSize, "Size", 70, .right), (.leftDate, "Date", 110, .left),
+            (.leftName, "Name", 180, .left), (.leftSize, "Size", 70, .right), (.leftDate, "Date", Self.dateColumnWidth(), .left),
             (.action, "<=>", 44, .center),
-            (.rightDate, "Date", 110, .left), (.rightSize, "Size", 70, .right), (.rightName, "Name", 180, .left),
+            (.rightDate, "Date", Self.dateColumnWidth(), .left), (.rightSize, "Size", 70, .right), (.rightName, "Name", 180, .left),
         ]
         for (id, title, width, align) in columns {
             let c = NSTableColumn(identifier: .init(id.rawValue))
@@ -229,6 +243,7 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
             c.width = width
             c.headerCell.alignment = align
             if id == .action { c.minWidth = 44; c.maxWidth = 60 }
+            if id == .leftDate || id == .rightDate { c.minWidth = width; c.resizingMask = .userResizingMask }
             c.sortDescriptorPrototype = NSSortDescriptor(key: id.rawValue, ascending: true)
             table.addTableColumn(c)
         }
@@ -250,7 +265,7 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
         scroll.borderType = .bezelBorder
 
         statusLabel.lineBreakMode = .byTruncatingTail
-        let bottomBar = NSStackView(views: [statusLabel, NSView(), actions])
+        let bottomBar = NSStackView(views: [spinner, statusLabel, NSView(), actions])
         bottomBar.spacing = AppWindows.Layout.controlSpacing
         bottomBar.alignment = .centerY
         let m = AppWindows.Layout.margin
@@ -338,6 +353,7 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
         isComparing = true
         compareButton.title = "Stop"
         statusLabel.stringValue = "Comparing…"
+        spinner.isHidden = false
         spinner.startAnimation(nil)
         updateButtons()
 
@@ -363,6 +379,7 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
         cancelFlag = nil
         compareButton.title = "Compare"
         spinner.stopAnimation(nil)
+        spinner.isHidden = true
         switch result {
         case .success(let c): applyCompareSuccess(c, config: cfg)
         case .failure(let error): applyCompareFailure(error)
@@ -487,14 +504,18 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
     private func copyProperties(toRight: Bool) {
         let pairs = selectedRows.compactMap { Self.localPair(of: $0, toRight: toRight) }
         guard !pairs.isEmpty else { return NSSound.beep() }
-        let alert = NSAlert()
-        alert.messageText = "Copy properties \(toRight ? "left → right" : "right → left")?"
-        alert.informativeText = "Date and permissions of \(EntryFormatter.counted(pairs.count, "file")) will be copied."
-        alert.addButton(withTitle: "Copy")
-        alert.addButton(withTitle: "Cancel")
-        guard Modal.run(alert) == .alertFirstButtonReturn else { return }
+        guard Modal.run(Self.copyPropertiesAlert(toRight: toRight, files: pairs.count)) == .alertFirstButtonReturn else { return }
         let failed = pairs.filter { (try? SyncEngine.copyProperties(from: $0.0, to: $0.1)) == nil }.count
         statusLabel.stringValue = Self.copyPropertiesResult(copied: pairs.count, failed: failed)
+    }
+
+    static func copyPropertiesAlert(toRight: Bool, files: Int) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "Copy properties \(toRight ? "left → right" : "right → left")?"
+        alert.informativeText = "Date and permissions of \(EntryFormatter.counted(files, "file")) will be copied."
+        alert.addButton(withTitle: "Copy")
+        alert.addButton(withTitle: "Cancel")
+        return alert
     }
 
     /// The selected rows that are visible.
@@ -631,6 +652,11 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
             table.selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false)
         }
         guard !table.selectedRowIndexes.isEmpty else { return }
+        fillContextMenu(menu)
+    }
+
+    /// The context menu's commands (they act on the selected rows).
+    func fillContextMenu(_ menu: NSMenu) {
         addMenuItems([
             ("Remove selection", #selector(unmark), "⌃M"),
             ("Copy default direction", #selector(markDefault), "⌃D"),
@@ -850,6 +876,8 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
         label.lineBreakMode = id == .leftName || id == .rightName ? .byTruncatingMiddle : .byTruncatingTail
         label.textColor = Self.color(for: r)
         if id == .action { label.font = .boldSystemFont(ofSize: 15) }
+        // Dates and sizes in fixed-width digits, so they line up from row to row.
+        if [.leftDate, .rightDate, .leftSize, .rightSize].contains(id) { label.font = Self.numberFont }
         return AppWindows.centeredCell(label)
     }
 
@@ -878,6 +906,17 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
     private static func formatSyncSize(_ i: SyncFileInfo?) -> String {
         guard let i = i else { return "" }
         return i.isDirectory ? "<DIR>" : EntryFormatter.shared.grouped(i.size)
+    }
+
+    /// Dates and sizes: the system font with fixed-width digits.
+    static let numberFont = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+
+    /// As wide as the widest date in the list's font and the user's date format, plus the cell's padding,
+    /// so a date is never cut and the column has no slack.
+    static func dateColumnWidth(font: NSFont = numberFont) -> CGFloat {
+        let widest = DateComponents(calendar: Calendar(identifier: .gregorian), year: 2088, month: 12, day: 28, hour: 23, minute: 58).date ?? Date()
+        let text = EntryFormatter.shared.date(FileEntry(name: "", url: URL(fileURLWithPath: "/"), kind: .file, modified: widest))
+        return ceil((text as NSString).size(withAttributes: [.font: font]).width) + 12
     }
 
     private static func formatSyncDate(_ i: SyncFileInfo?) -> String {
@@ -952,6 +991,19 @@ public final class SyncTableView: NSTableView {
     public override func keyDown(with event: NSEvent) {
         if owner?.handleTableKey(event) == true { return }
         super.keyDown(with: event)
+    }
+
+    /// The context menu is ours (`Modal.popUpContextMenu`), square, not AppKit's: the row under the
+    /// mouse is selected first (unless it already is), as AppKit does for its menu.
+    public override func rightMouseDown(with event: NSEvent) {
+        guard let menu = menu else { return super.rightMouseDown(with: event) }
+        let row = row(at: convert(event.locationInWindow, from: nil))
+        if row >= 0 && !selectedRowIndexes.contains(row) { selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
+        Modal.popUpContextMenu(menu, for: event, in: self)
+    }
+
+    public override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) { rightMouseDown(with: event) } else { super.mouseDown(with: event) }
     }
 }
 
@@ -1298,7 +1350,7 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
         }
         progress.doubleValue = progress.maxValue
         statusLabel.stringValue = Self.summary(of: report, operations: statuses.count)
-        statusLabel.textColor = report.errors.isEmpty ? .labelColor : .systemRed
+        statusLabel.textColor = report.errors.isEmpty ? .labelColor : AppWindows.errorText
         let problems = report.skipped + report.errors
         statusLabel.toolTip = problems.isEmpty ? nil : problems.prefix(30).joined(separator: "\n")
         cancelButton.title = "Close"

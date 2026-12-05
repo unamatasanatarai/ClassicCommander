@@ -93,8 +93,8 @@ final class TabBarView: NSView {
         let rects = tabRects
         guard rects.indices.contains(tabs.active), bounds.width > 0 else { return }
         let r = rects[tabs.active]
-        if r.minX < 2 {
-            scrollOffset = max(0, scrollOffset - (2 - r.minX))
+        if r.minX < 0 {
+            scrollOffset = max(0, scrollOffset + r.minX)
             cachedTabRects = nil
         } else if r.maxX > bounds.width - 2 {
             scrollOffset = min(max(0, totalTabsWidth - bounds.width), scrollOffset + (r.maxX - (bounds.width - 2)))
@@ -105,7 +105,7 @@ final class TabBarView: NSView {
     /// Where each tab is drawn.
     var tabRects: [NSRect] {
         if let cached = cachedTabRects { return cached }
-        var x: CGFloat = 2 - scrollOffset
+        var x: CGFloat = -scrollOffset   // the first tab starts on the panel's left border
         let h = bounds.height
         let hasClose = tabs.count > 1
         let rects = tabs.tabs.indices.map { i -> NSRect in
@@ -125,7 +125,10 @@ final class TabBarView: NSView {
         guard tabs.count > 1, tabRects.indices.contains(i) else { return nil }
         let r = tabRects[i]
         let size: CGFloat = 12
-        return NSRect(x: r.maxX - size - 6, y: floor(r.midY - size / 2), width: size, height: size)
+        // Centred on the tab as drawn: it starts below the strip's top (the active tab higher up).
+        let top: CGFloat = i == tabs.active ? 1.5 : 3.5
+        let midY = (top + r.maxY) / 2
+        return NSRect(x: r.maxX - size - 6, y: (midY - size / 2).rounded(), width: size, height: size)
     }
 
     func tab(at point: NSPoint) -> Int? { tabRects.firstIndex { $0.contains(point) } }
@@ -137,25 +140,13 @@ final class TabBarView: NSView {
         return style.copy() as! NSParagraphStyle
     }()
 
-    /// Builds a tab outline: square bottom corners at maxY, rounded top corners at minY.
-    private func tabPath(rect: NSRect, cornerRadius r: CGFloat = 3.5) -> NSBezierPath {
+    /// Builds a tab outline: left, top and right edges (the bottom, at maxY, stays open). Square corners.
+    private func tabPath(rect: NSRect) -> NSBezierPath {
         let path = NSBezierPath()
-        let minX = rect.minX
-        let maxX = rect.maxX
-        let minY = rect.minY
-        let maxY = rect.maxY
-        let radius = min(r, min(rect.width / 2, rect.height / 2))
-
-        path.move(to: NSPoint(x: minX, y: maxY))
-        path.line(to: NSPoint(x: minX, y: minY + radius))
-        path.appendArc(from: NSPoint(x: minX, y: minY),
-                       to: NSPoint(x: minX + radius, y: minY),
-                       radius: radius)
-        path.line(to: NSPoint(x: maxX - radius, y: minY))
-        path.appendArc(from: NSPoint(x: maxX, y: minY),
-                       to: NSPoint(x: maxX, y: minY + radius),
-                       radius: radius)
-        path.line(to: NSPoint(x: maxX, y: maxY))
+        path.move(to: NSPoint(x: rect.minX, y: rect.maxY))
+        path.line(to: NSPoint(x: rect.minX, y: rect.minY))
+        path.line(to: NSPoint(x: rect.maxX, y: rect.minY))
+        path.line(to: NSPoint(x: rect.maxX, y: rect.maxY))
         return path
     }
 
@@ -168,7 +159,7 @@ final class TabBarView: NSView {
         let baseline = NSBezierPath()
         baseline.move(to: NSPoint(x: 0, y: bounds.height - 0.5))
         baseline.line(to: NSPoint(x: bounds.width, y: bounds.height - 0.5))
-        palette.chromeShadow.setStroke()
+        palette.lines.setStroke()
         baseline.lineWidth = 1
         baseline.stroke()
 
@@ -188,17 +179,17 @@ final class TabBarView: NSView {
 
     private func drawInactiveTab(at i: Int, rect r: NSRect, palette: Palette) {
         let tabRect = NSRect(x: r.minX, y: 3.5, width: r.width, height: bounds.height - 3.5)
-        let fillPath = tabPath(rect: tabRect, cornerRadius: 3.0)
+        let fillPath = tabPath(rect: tabRect)
         fillPath.line(to: NSPoint(x: tabRect.minX, y: tabRect.maxY))
         fillPath.close()
 
         palette.chrome.setFill()
         fillPath.fill()
 
-        let strokePath = tabPath(rect: tabRect.insetBy(dx: 0.5, dy: 0), cornerRadius: 3.0)
+        let strokePath = tabPath(rect: tabRect.insetBy(dx: 0.5, dy: 0))
         strokePath.line(to: NSPoint(x: tabRect.minX + 0.5, y: tabRect.maxY))
         strokePath.close()
-        palette.chromeShadow.setStroke()
+        palette.lines.setStroke()
         strokePath.lineWidth = 1
         strokePath.stroke()
 
@@ -211,7 +202,7 @@ final class TabBarView: NSView {
     private func drawActiveTab(at activeIndex: Int, rect r: NSRect, palette: Palette) {
         // Active tab is taller and reaches all the way to the bottom edge, covering the baseline
         let tabRect = NSRect(x: r.minX, y: 1.5, width: r.width, height: bounds.height - 1.5)
-        let fillPath = tabPath(rect: tabRect, cornerRadius: 3.5)
+        let fillPath = tabPath(rect: tabRect)
         fillPath.line(to: NSPoint(x: tabRect.minX, y: tabRect.maxY))
         fillPath.close()
 
@@ -220,12 +211,15 @@ final class TabBarView: NSView {
         fillPath.fill()
 
         // Stroke left, top-left, top, top-right, right (bottom is open to merge with the panel below)
-        let strokePath = tabPath(rect: tabRect.insetBy(dx: 0.5, dy: 0), cornerRadius: 3.5)
-        palette.chromeShadow.setStroke()
+        let strokePath = tabPath(rect: tabRect.insetBy(dx: 0.5, dy: 0))
+        palette.lines.setStroke()
         strokePath.lineWidth = 1
         strokePath.stroke()
 
         let textColor = isActive ? palette.activeTabText : palette.chromeText
+        // A dark line along the top marks the active tab.
+        palette.activeTabText.setFill()
+        NSRect(x: tabRect.minX, y: tabRect.minY - 0.5, width: tabRect.width, height: 2).fill()
         drawTabTitle(at: activeIndex, in: tabRect, font: PanelFont.bold, color: textColor)
         if let cr = closeRect(for: activeIndex) {
             drawCloseButton(in: cr, isHovered: hoveredCloseTab == activeIndex, isActiveTab: true, palette: palette)
@@ -246,18 +240,13 @@ final class TabBarView: NSView {
 
     private func drawCloseButton(in cr: NSRect, isHovered: Bool, isActiveTab: Bool, palette: Palette) {
         let baseColor = (isActiveTab && isActive) ? palette.activeTabText : palette.chromeText
-        if isHovered {
-            let bg = NSBezierPath(ovalIn: cr.insetBy(dx: -1, dy: -1))
-            baseColor.withAlphaComponent(0.18).setFill()
-            bg.fill()
-        }
         let cross = NSBezierPath()
         let pad: CGFloat = 3.0
         cross.move(to: NSPoint(x: cr.minX + pad, y: cr.minY + pad))
         cross.line(to: NSPoint(x: cr.maxX - pad, y: cr.maxY - pad))
         cross.move(to: NSPoint(x: cr.minX + pad, y: cr.maxY - pad))
         cross.line(to: NSPoint(x: cr.maxX - pad, y: cr.minY + pad))
-        let strokeColor = isHovered ? baseColor : baseColor.withAlphaComponent(0.65)
+        let strokeColor = isHovered ? palette.tabCloseHover : baseColor.withAlphaComponent(0.65)
         strokeColor.setStroke()
         cross.lineWidth = 1.3
         cross.lineCapStyle = .round

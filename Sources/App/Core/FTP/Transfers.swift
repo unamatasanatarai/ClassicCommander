@@ -652,16 +652,37 @@ public final class TransferManager {
         let cancel = job.cancelFlag
         switch (item.source, destination) {
         case let (.local(url), .remote(session, path)):
-            try session.client.upload(url, to: path, resume: job.resume, cancel: cancel, progress: progress)
+            try Self.resumingWhenStalled(first: job.resume, cancel: cancel) { resume in
+                try session.client.upload(url, to: path, resume: resume, cancel: cancel, progress: progress)
+            }
             session.invalidate((path as NSString).deletingLastPathComponent)
         case let (.remote(session, path), .local(url)):
-            try session.client.download(path, to: url, expectedSize: item.size, resume: job.resume, cancel: cancel, progress: progress)
+            try Self.resumingWhenStalled(first: job.resume, cancel: cancel) { resume in
+                try session.client.download(path, to: url, expectedSize: item.size, resume: resume, cancel: cancel, progress: progress)
+            }
         case let (.remote(from, path), .remote(to, target)):
             try performRemoteToRemote(from: from, path: path, to: to, target: target, item: item, job: job, progress: progress)
         case let (.local(src), .local(dst)):
             try performLocalToLocal(from: src, to: dst, item: item, job: job, progress: progress)
         }
     }
+
+    /// Options → FTP "resume a stalled transfer": a file whose transfer stalled (no data for the set
+    /// time) or lost its connection is tried again from where it stopped, up to `maxResumes` times.
+    static func resumingWhenStalled(first resume: Bool, cancel: CancelFlag?, options: FTPOptions = .current,
+                                    _ transfer: (_ resume: Bool) throws -> Void) throws {
+        var attempt = 0
+        while true {
+            do {
+                return try transfer(resume || attempt > 0)
+            } catch let error as FTPError where options.resumeStalled && attempt < maxResumes
+                        && cancel?.isCancelled != true && [.timeout, .connectionLost].contains(error) {
+                attempt += 1
+            }
+        }
+    }
+
+    static let maxResumes = 3
 
     private func createFolder(at destination: TransferLocation) throws {
         switch destination {

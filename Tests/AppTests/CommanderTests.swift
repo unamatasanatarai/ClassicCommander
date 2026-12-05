@@ -429,17 +429,27 @@ public enum CommanderTests {
             try expect(yellow.readable(on: RGBColor(hex: "#0000A8")!) == yellow, "already readable stays")
         }
 
-        testRunner("Classic Blue is the default theme, with white text") {
-            try expect(Theme.standard == .classicBlue, "default theme is Classic Blue")
+        testRunner("Classic Blue (cyan cursor) is the default theme, with white text") {
+            try expect(Theme.standard == .classicBlueCyan, "default theme is Classic Blue (cyan cursor)")
             try expect(Theme.classicBlue.text.hex == "#FFFFFF", "Classic Blue text is white")
             try expect(Theme.classicBlue.background.hex == "#0000A8", "Classic Blue background is blue")
-            try expect(Theme.presets.first?.name == "Classic Blue", "Classic Blue listed first")
+            try expect(Theme.presets.first?.name == "Classic Blue (cyan cursor)", "the default listed first")
             try expect(Theme.classicBlue.cursorBackground.hex == "#FFFFFF", "Classic Blue has a white cursor bar")
-            try expect(Theme.classicBlueCyan.cursorBackground.hex == "#00A8A8", "the earlier cyan cursor stays as a preset")
+            let cyan = Theme.classicBlueCyan
+            try expect(cyan.cursorBackground.hex == "#00A8A8" && cyan.activePathBackground.hex == "#0000A8"
+                       && cyan.activePathText.hex == "#FFFFFF" && cyan.lines.hex == "#E5E5E5", "the default's cursor, path bar and lines")
+            // Dark Mode: dark controls everywhere, readable text, the marks readable on the cursor bar.
+            let dark = Theme.darkMode
+            try expect(AppWindows.appearance(for: dark)?.name == .darkAqua && AppWindows.appearance(for: cyan)?.name == .aqua,
+                       "Dark Mode turns the windows and dialogs dark")
+            try expect(dark.chrome.hex == Theme.darkSurface && Theme.presets.last?.name == "Dark Mode", "framed like the dark dialogs, listed last")
             // The copy of the default kept in the repo imports as exactly the default.
             let copy = try Data(contentsOf: URL(fileURLWithPath: "docs/themes/classic-blue.json"))
             try expect(try SettingsFile.importing(copy, onto: Settings(theme: .totalCommander)).theme == .classicBlue,
-                       "docs/themes/classic-blue.json is the default theme")
+                       "docs/themes/classic-blue.json is Classic Blue")
+            let defaultCopy = try Data(contentsOf: URL(fileURLWithPath: "docs/themes/classic-blue-cyan.json"))
+            try expect(try SettingsFile.importing(defaultCopy, onto: Settings(theme: .totalCommander)).theme == .classicBlueCyan,
+                       "docs/themes/classic-blue-cyan.json is the default theme")
             try expect(DisplayOptions.standard.showFolderBrackets, "brackets on by default")
         }
 
@@ -476,7 +486,7 @@ public enum CommanderTests {
             try expect(SettingsStore(defaults: defaults).settings == custom, "reloaded from defaults")
             defaults.set(Data("garbage".utf8), forKey: "colorTheme")
             let partial = SettingsStore(defaults: defaults)
-            try expect(partial.theme == .classicBlue && partial.operation == custom.operation,
+            try expect(partial.theme == .standard && partial.operation == custom.operation,
                        "a bad section resets only itself")
         }
 
@@ -489,7 +499,7 @@ public enum CommanderTests {
             try expect(round == .totalCommander, "round trip")
         }
 
-        testRunner("Options dialog is live: each change is saved at once; Cancel restores; OK keeps; no Apply") {
+        testRunner("Options dialog is live: each change is saved at once; Cancel restores; Apply and OK keep") {
             let suite = "CommanderTests-\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: suite)!
             defer { defaults.removePersistentDomain(forName: suite) }
@@ -501,11 +511,13 @@ public enum CommanderTests {
             let root = options.window!.contentView!
             try expect(options.working == store.settings && notified == 0, "opening saves nothing")
             try expect(options.visiblePageTitle == "General", "opens on General")
-            for (i, title) in ["Panels", "Selection & Mouse", "Quick Search", "Operations", "Appearance", "Shortcuts"].enumerated() {
+            for (i, title) in ["Panels", "Formats", "Selection & Mouse", "Quick Search", "Operations", "Confirmations", "FTP",
+                               "Appearance", "Shortcuts"].enumerated() {
                 options.showPage(i + 1)
                 try expect(options.visiblePageTitle == title, "page \(title)")
             }
-            try expect(allViews(NSButton.self, in: root).first { $0.title == "Apply" } == nil, "no Apply button")
+            let apply = try findView(NSButton.self, in: root, where: { $0.title == "Apply" })
+            try expect(!apply.isEnabled, "nothing to apply yet")
 
             let brackets = try findView(NSButton.self, in: root, where: { $0.title.contains("square brackets") })
             let sizes = try findView(NSButton.self, in: root, where: { $0.title.contains("size of folders") })
@@ -515,7 +527,7 @@ public enum CommanderTests {
             try expect(!store.display.showFolderBrackets && notified == 1, "checkbox saved immediately")
 
             let popup = try findView(NSPopUpButton.self, in: root, where: { $0.itemTitles.contains("Classic Blue") })
-            try expect(popup.itemTitles == ["Classic Blue", "Classic Blue (cyan cursor)", "Total Commander"], "presets: \(popup.itemTitles)")
+            try expect(popup.itemTitles == ["Classic Blue (cyan cursor)", "Classic Blue", "Total Commander", "Dark Mode"], "presets: \(popup.itemTitles)")
             popup.selectItem(withTitle: "Total Commander")
             popup.sendAction(popup.action, to: popup.target)
             try expect(store.theme == .totalCommander, "preset applied immediately")
@@ -547,6 +559,18 @@ public enum CommanderTests {
             try press("Cancel", in: root)
             try expect(store.operation.spaceCalculatesFolderSize && store.display.showFolderBrackets,
                        "Cancel only undoes this session's changes")
+
+            // Apply keeps what changed so far: Cancel afterwards only undoes later changes.
+            options.present()
+            sizes.performClick(nil)
+            try expect(apply.isEnabled && options.hasUnappliedChanges, "a change to apply")
+            try press("Apply", in: root)
+            try expect(!apply.isEnabled && options.window?.isVisible == true, "applied; the dialog stays open")
+            down.performClick(nil)
+            try expect(apply.isEnabled, "another change")
+            try press("Cancel", in: root)
+            try expect(!store.operation.spaceCalculatesFolderSize && !store.operation.spaceMovesCursorDown,
+                       "Cancel goes back to the last Apply, not to when the dialog opened")
         }
 
         testRunner("Shortcuts page: recording moves a key between actions; menu keys refused; Esc cancels; OK saves") {
@@ -971,6 +995,7 @@ public enum CommanderTests {
             var s = Settings.standard
             s.keys.remove(KeyCombo(KeyCode.five), from: .copy)
             s.display.showFunctionKeyBar = false
+            s.commandLine.showCommandLine = false
             view.settings = s
             view.layout()
             try expect(view.functionBar.title(for: .copy) == "F5 Copy", "title follows bindings")

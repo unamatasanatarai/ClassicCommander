@@ -335,7 +335,8 @@ enum WindowAndDragTests {
             try expect(AppWindows.handleButtonNav(keyEvent(124), in: win), "Arrow focuses first push button")
             try expect(win.firstResponder === bTopLeft, "First button focused")
 
-            // initialFirstResponder branch
+            // initialFirstResponder branch (no active button chosen yet: the arrows start there)
+            ActiveButton.reset(in: win)
             win.initialFirstResponder = bBottomRight
             win.makeFirstResponder(nil)
             try expect(AppWindows.handleButtonNav(keyEvent(123), in: win), "Arrow focuses initialFirstResponder")
@@ -347,10 +348,62 @@ enum WindowAndDragTests {
             try expect(AppWindows.handleButtonNav(keyEvent(125), in: win) && win.firstResponder === bBottomLeft, "Down to BL")
             try expect(AppWindows.handleButtonNav(keyEvent(124), in: win) && win.firstResponder === bBottomRight, "Right to BR")
 
-            // Return on focused non-default button clicks it
+            // The arrows made each button they reached the active one.
+            try expect(ActiveButton.isActive(bBottomRight), "the arrows move the active button")
+
+            // Return presses the active button, wherever the focus is.
+            ActiveButton.reset(in: win)
+            try expect(ActiveButton.active(in: win) == nil, "no main action, nothing chosen: no active button")
+            try expect(!ActiveButton.handleReturn(keyEvent(36), in: win), "no active button: Return left alone")
             win.makeFirstResponder(bTopRight)
-            try expect(AppWindows.handleButtonNav(keyEvent(36), in: win), "Return clicks focused button")
-            try expect(clicked, "Button action fired")
+            ActiveButton.followFocus(in: win)   // what Tab does after it moved the focus
+            try expect(ActiveButton.isActive(bTopRight), "Tab onto a button: active")
+            let field = NSTextField(frame: NSRect(x: 20, y: 5, width: 100, height: 22))
+            win.contentView?.addSubview(field)
+            win.makeFirstResponder(field)
+            ActiveButton.followFocus(in: win)
+            try expect(ActiveButton.isActive(bTopRight), "focus in a field: the active button stays")
+            try expect(AppWindows.handleDialogKey(keyEvent(36), in: win), "Return from the field")
+            try expect(clicked, "the active button was pressed")
+            clicked = false
+            try expect(!ActiveButton.handleReturn(keyEvent(36, mods: .shift), in: win), "⇧Return left alone")
+            try expect(!ActiveButton.handleReturn(keyEvent(49), in: win), "not Return")
+            // A text area types the new line; ⌘Return presses the button.
+            let area = NSTextView(frame: NSRect(x: 130, y: 5, width: 100, height: 30))
+            win.contentView?.addSubview(area)
+            win.makeFirstResponder(area)
+            try expect(!ActiveButton.handleReturn(keyEvent(36), in: win), "Return in a text area: a new line")
+            try expect(ActiveButton.handleReturn(keyEvent(36, mods: .command), in: win) && clicked, "⌘Return in a text area")
+            clicked = false
+            // A list keeps Return for itself.
+            let list = NSTableView()
+            list.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("c")))
+            let listScroll = NSScrollView(frame: NSRect(x: 240, y: 5, width: 50, height: 40))
+            listScroll.documentView = list
+            win.contentView?.addSubview(listScroll)
+            win.makeFirstResponder(list)
+            try expect(!ActiveButton.handleReturn(keyEvent(36), in: win), "Return in a list: the list's (\(String(describing: win.firstResponder)))")
+            // A disabled active button: Return does nothing, the arrows still move on from it.
+            bTopRight.isEnabled = false
+            win.makeFirstResponder(nil)
+            try expect(ActiveButton.handleReturn(keyEvent(76), in: win) && !clicked, "disabled: Enter used up, nothing pressed")
+            try expect(AppWindows.handleButtonNav(keyEvent(123), in: win) && win.firstResponder === bTopLeft,
+                       "an arrow moves on from the disabled active button")
+            bTopRight.isEnabled = true
+            // With no focus, an arrow first focuses the active button.
+            win.makeFirstResponder(nil)
+            try expect(AppWindows.handleButtonNav(keyEvent(124), in: win) && win.firstResponder === bTopLeft, "arrow: the active button takes the focus")
+            // Tab is left to AppKit (the active button follows once it has moved the focus).
+            try expect(!AppWindows.handleDialogKey(keyEvent(48), in: win), "Tab passes through")
+            try expect(AppWindows.handleDialogKey(keyEvent(125), in: win), "an arrow moves between buttons")
+            // The main action starts active, and is found inside stacks but not in hidden views.
+            bBottomLeft.keyEquivalent = "\r"
+            ActiveButton.reset(in: win)
+            try expect(ActiveButton.isActive(bBottomLeft), "the Return button starts active")
+            bBottomLeft.isHidden = true
+            try expect(ActiveButton.mainAction(in: win.contentView!) == nil, "a hidden main action doesn't count")
+            bBottomLeft.isHidden = false
+            ActiveButton.reset(in: win)
         }
     }
 }

@@ -20,11 +20,11 @@ final class HeldMenu {
         let view: HeldMenuView
         var highlighted: Int? { didSet { if highlighted != oldValue { view.highlighted = highlighted } } }
 
-        init(menu: NSMenu, appearance: NSAppearance?) {
+        init(menu: NSMenu, appearance: NSAppearance?, minWidth: CGFloat = 0) {
             menu.update()   // validates the items (autoenablesItems), as NSMenu does before showing
             self.menu = menu
             items = menu.items.filter { !$0.isHidden }
-            view = HeldMenuView(items: items)
+            view = HeldMenuView(items: items, minWidth: minWidth)
             window = NSPanel(contentRect: NSRect(origin: .zero, size: view.frame.size),
                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
             window.level = .popUpMenu
@@ -39,7 +39,6 @@ final class HeldMenu {
             effect.state = .active
             effect.blendingMode = .behindWindow
             effect.wantsLayer = true
-            effect.layer?.cornerRadius = 6
             effect.layer?.masksToBounds = true
             effect.addSubview(view)
             window.contentView = effect
@@ -67,29 +66,34 @@ final class HeldMenu {
     private(set) var chosen: NSMenuItem?
     /// The menu is closing (an item was picked or it was dismissed).
     private(set) var done = false
+    /// A select box's menu: the highlighted item (its current value) stays lit while the mouse is
+    /// outside the menu, until the mouse goes over another item.
+    var keepsHighlightOutside = false
     /// Tests: whether the app is still frontmost (the menu closes when it is not).
     var isActive: () -> Bool = { NSApp.isActive }
     private let appearance: NSAppearance?
     private var lastMouse: NSPoint?
 
     /// `point` is in screen coordinates: the menu's top-left corner (the mouse position).
-    init(_ menu: NSMenu, at point: NSPoint, appearance: NSAppearance? = nil) {
+    /// `minWidth`: a select box's menu is at least as wide as the box.
+    init(_ menu: NSMenu, at point: NSPoint, appearance: NSAppearance? = nil, minWidth: CGFloat = 0) {
         self.appearance = appearance
-        let root = Level(menu: menu, appearance: appearance)
+        let root = Level(menu: menu, appearance: appearance, minWidth: minWidth)
         levels = [root]
         lastMouse = point
         place(root, topLeft: point, besides: nil)
     }
 
-    /// Shows the menu, tracks it until an item is picked or it is dismissed, then sends the action.
-    func run() {
+    /// Shows the menu, tracks it until an item is picked or it is dismissed, then sends the action
+    /// (unless `performing` is false: the caller reads `chosen`, as a select box does).
+    func run(performing: Bool = true) {
         for level in levels { level.window.orderFront(nil) }
         while !done {
             stepEventLoop()
             if !isActive() { done = true }
         }
         close()
-        perform()
+        if performing { perform() }
     }
 
     private func stepEventLoop() {
@@ -140,7 +144,7 @@ final class HeldMenu {
     func hover(at point: NSPoint) {
         lastMouse = point
         guard let depth = levels.lastIndex(where: { $0.window.frame.contains(point) }) else {
-            clearHighlightIfNoSubmenu()
+            if !keepsHighlightOutside { clearHighlightIfNoSubmenu() }
             return
         }
         let level = levels[depth]
@@ -175,8 +179,22 @@ final class HeldMenu {
         switch event.keyCode {
         case 53: done = true                                        // Esc
         case 36, 76, 49: activateHighlightedItem(in: level)         // Return, Enter, Space
-        default: typeSelect(event.charactersIgnoringModifiers ?? "", in: level)
+        default:
+            if let item = Self.item(forKey: event, in: level) { choose(item); return }
+            typeSelect(event.charactersIgnoringModifiers ?? "", in: level)
         }
+    }
+
+    /// The usable item whose key equivalent (with its modifiers) is the key pressed, as in a system menu.
+    static func item(forKey event: NSEvent, in level: Level) -> NSMenuItem? {
+        let key = (event.charactersIgnoringModifiers ?? "").lowercased()
+        let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard !key.isEmpty else { return nil }
+        return level.items.indices.first { row in
+            let item = level.items[row]
+            return level.selectable(row) && item.submenu == nil && item.keyEquivalent.lowercased() == key
+                && item.keyEquivalentModifierMask.intersection([.command, .option, .control, .shift]) == mods
+        }.map { level.items[$0] }
     }
 
     private func handleNavigationKey(_ keyCode: UInt16, level: Level, depth: Int) -> Bool {
@@ -299,13 +317,18 @@ final class HeldMenuView: NSView {
     var highlighted: Int? { didSet { needsDisplay = true } }
     private let rows: [NSRect]
     private let textX: CGFloat
+    /// Where an item's icon goes: after the tick column when some item is ticked (a select box's menu).
+    private let imageX: CGFloat
 
-    init(items: [NSMenuItem]) {
+    init(items: [NSMenuItem], minWidth: CGFloat = 0) {
         self.items = items
         let hasImages = items.contains { $0.image != nil }
-        textX = hasImages ? 42 : 20
+        let hasTicks = items.contains { $0.state != .off }
+        imageX = hasTicks ? 28 : 20
+        textX = imageX + (hasImages ? 22 : 0)
         let textWidth = items.map { ($0.title as NSString).size(withAttributes: [.font: Self.font]).width }.max() ?? 0
-        let width = max(160, ceil(textX + textWidth + 36))
+        let keyWidth = items.map { ($0.keyEquivalentLabel as NSString).size(withAttributes: [.font: Self.font]).width }.max() ?? 0
+        let width = max(160, minWidth, ceil(textX + textWidth + 36 + (keyWidth > 0 ? keyWidth + 24 : 0)))
         var y = Self.padding
         var rows: [NSRect] = []
         for item in items {
@@ -344,9 +367,19 @@ final class HeldMenuView: NSView {
         let lit = row == highlighted && item.isEnabled
         if lit { drawHighlight(in: rect) }
         let color = itemColor(enabled: item.isEnabled, lit: lit)
+        if item.state == .on { drawCheckmark(in: rect, color: color) }
         drawItemIcon(item.image, enabled: item.isEnabled, in: rect)
         drawItemTitle(item.title, in: rect, color: color)
-        if item.submenu != nil { drawSubmenuArrow(in: rect, color: color) }
+        if item.submenu != nil { drawSubmenuArrow(in: rect, color: color) } else { drawKeyEquivalent(item.keyEquivalentLabel, in: rect, lit: lit, enabled: item.isEnabled) }
+    }
+
+    /// The item's shortcut, right-aligned and dimmed, as in a system menu.
+    private func drawKeyEquivalent(_ label: String, in rect: NSRect, lit: Bool, enabled: Bool) {
+        guard !label.isEmpty else { return }
+        let colour: NSColor = lit ? .selectedMenuItemTextColor : (enabled ? .secondaryLabelColor : .disabledControlTextColor)
+        let attrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: colour]
+        let size = (label as NSString).size(withAttributes: attrs)
+        (label as NSString).draw(at: NSPoint(x: rect.maxX - 16 - size.width, y: rect.midY - size.height / 2), withAttributes: attrs)
     }
 
     private func drawSeparator(in rect: NSRect) {
@@ -355,8 +388,8 @@ final class HeldMenuView: NSView {
     }
 
     private func drawHighlight(in rect: NSRect) {
-        NSColor.selectedContentBackgroundColor.setFill()
-        NSBezierPath(roundedRect: rect.insetBy(dx: 5, dy: 0), xRadius: 4, yRadius: 4).fill()
+        AppWindows.accent.setFill()   // the theme's accent, as the lists and the selected segment
+        rect.insetBy(dx: 5, dy: 0).fill()
     }
 
     private func itemColor(enabled: Bool, lit: Bool) -> NSColor {
@@ -365,7 +398,7 @@ final class HeldMenuView: NSView {
     }
 
     private func drawItemIcon(_ image: NSImage?, enabled: Bool, in rect: NSRect) {
-        image?.draw(in: NSRect(x: 20, y: rect.midY - 8, width: 16, height: 16), from: .zero,
+        image?.draw(in: NSRect(x: imageX, y: rect.midY - 8, width: 16, height: 16), from: .zero,
                     operation: .sourceOver, fraction: enabled ? 1 : 0.5, respectFlipped: true, hints: nil)
     }
 
@@ -374,6 +407,20 @@ final class HeldMenuView: NSView {
         let size = title.size(withAttributes: [.font: Self.font])
         title.draw(at: NSPoint(x: textX, y: rect.midY - size.height / 2),
                    withAttributes: [.font: Self.font, .foregroundColor: color])
+    }
+
+    /// The tick before the chosen item (a select box's current value).
+    private func drawCheckmark(in rect: NSRect, color: NSColor) {
+        let tick = NSBezierPath()
+        // In the tick column, well inside the highlight (which starts 5 points in).
+        tick.move(to: NSPoint(x: 12, y: rect.midY))
+        tick.line(to: NSPoint(x: 15, y: rect.midY + 3))
+        tick.line(to: NSPoint(x: 20, y: rect.midY - 4))
+        tick.lineWidth = 1.6
+        tick.lineCapStyle = .round
+        tick.lineJoinStyle = .round
+        color.setStroke()
+        tick.stroke()
     }
 
     private func drawSubmenuArrow(in rect: NSRect, color: NSColor) {
@@ -386,5 +433,19 @@ final class HeldMenuView: NSView {
         arrow.lineJoinStyle = .round
         color.setStroke()
         arrow.stroke()
+    }
+}
+
+extension NSMenuItem {
+    /// The key equivalent as a menu shows it: its modifiers' symbols, then the key (capitalised).
+    var keyEquivalentLabel: String {
+        guard !keyEquivalent.isEmpty else { return "" }
+        let mask = keyEquivalentModifierMask
+        var label = ""
+        if mask.contains(.control) { label += "⌃" }
+        if mask.contains(.option) { label += "⌥" }
+        if mask.contains(.shift) { label += "⇧" }
+        if mask.contains(.command) { label += "⌘" }
+        return label + keyEquivalent.uppercased()
     }
 }

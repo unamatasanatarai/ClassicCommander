@@ -39,6 +39,10 @@ public struct DisplayOptions: Equatable, Codable {
     public var sizeFormat: SizeFormat = .readable
     /// The tab bar above each panel: with two or more tabs, or always.
     public var tabBar: TabBarMode = .whenSeveral
+    /// Date and number formats of the panels (Options → Formats).
+    public var formats: DisplayFormats = .standard
+    /// The language of menus and dialogs.
+    public var language: AppLanguage = .english
 
     public init(showFolderBrackets: Bool = true, showFunctionKeyBar: Bool = true, showStatusBarIcon: Bool = true,
                 showHiddenFiles: Bool = false, sizeFormat: SizeFormat = .readable) {
@@ -68,6 +72,8 @@ public struct DisplayOptions: Equatable, Codable {
         if !showDockIcon && !showStatusBarIcon { showDockIcon = true }
         sizeFormat = (try? c.decodeIfPresent(SizeFormat.self, forKey: .sizeFormat)) ?? .readable
         tabBar = (try? c.decodeIfPresent(TabBarMode.self, forKey: .tabBar)) ?? .whenSeveral
+        formats = (try? c.decodeIfPresent(DisplayFormats.self, forKey: .formats)) ?? .standard
+        language = (try? c.decodeIfPresent(AppLanguage.self, forKey: .language)) ?? .english
     }
 
     private static func decodeBool<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K, default fallback: Bool) throws -> Bool {
@@ -119,6 +125,8 @@ public struct OperationOptions: Equatable, Codable {
     public var renameSelectsExtension = false
     /// Panels re-read their folder when files in it change (folders on this Mac).
     public var autoRefresh: AutoRefresh = .structure
+    /// Which questions are asked before deleting, overwriting and drag and drop.
+    public var confirmations: ConfirmationOptions = .standard
 
     public static let contextMenuHoldRange: ClosedRange<Double> = 0.2...10
 
@@ -164,6 +172,7 @@ public struct OperationOptions: Equatable, Codable {
         maskSelectsFolders = opt(.maskSelectsFolders, true)
         renameSelectsExtension = opt(.renameSelectsExtension, false)
         autoRefresh = opt(.autoRefresh, .structure)
+        confirmations = opt(.confirmations, .standard)
     }
 
     public static let standard = OperationOptions()
@@ -222,16 +231,25 @@ public struct Settings: Equatable {
     public var quickSearch: QuickSearchOptions
     /// The directory hotlist, in the order shown.
     public var quickLocations: [QuickLocation]
+    /// Integrated command line options.
+    public var commandLine: CommandLineOptions
+    /// Colour schemes saved under the user's own names (`SchemeLibrary`).
+    public var savedSchemes: [SavedScheme]
+    /// Options → FTP.
+    public var ftp: FTPOptions = .standard
 
     public init(theme: Theme = .standard, display: DisplayOptions = .standard,
                 operation: OperationOptions = .standard, keys: KeyBindings = .standard,
-                quickSearch: QuickSearchOptions = .standard, quickLocations: [QuickLocation] = []) {
+                quickSearch: QuickSearchOptions = .standard, quickLocations: [QuickLocation] = [],
+                commandLine: CommandLineOptions = .standard, savedSchemes: [SavedScheme] = []) {
         self.quickLocations = quickLocations
+        self.savedSchemes = savedSchemes
         self.theme = theme
         self.display = display
         self.operation = operation
         self.keys = keys
         self.quickSearch = quickSearch
+        self.commandLine = commandLine
     }
 
     public static let standard = Settings()
@@ -255,12 +273,16 @@ public enum SettingsFile {
         var keys: KeyBindings?
         var quickSearch: QuickSearchOptions?
         var quickLocations: [QuickLocation]?
+        var commandLine: CommandLineOptions?
+        var savedSchemes: [SavedScheme]?
+        var ftp: FTPOptions?
     }
 
     public static func export(_ settings: Settings) throws -> Data {
         let file = File(format: format, version: version, theme: settings.theme, display: settings.display,
                         operation: settings.operation, keys: settings.keys, quickSearch: settings.quickSearch,
-                        quickLocations: settings.quickLocations)
+                        quickLocations: settings.quickLocations, commandLine: settings.commandLine,
+                        savedSchemes: settings.savedSchemes, ftp: settings.ftp)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try encoder.encode(file)
@@ -300,6 +322,9 @@ public enum SettingsFile {
         if let k = file.keys { s.keys = k }
         if let q = file.quickSearch { s.quickSearch = q }
         if let l = file.quickLocations { s.quickLocations = l }
+        if let c = file.commandLine { s.commandLine = c }
+        if let schemes = file.savedSchemes { s.savedSchemes = schemes }
+        if let ftp = file.ftp { s.ftp = ftp }
     }
 }
 
@@ -318,9 +343,13 @@ public final class SettingsStore {
         static let keys = "keyBindings"
         static let quickSearch = "quickSearchOptions"
         static let quickLocations = "quickLocations"
+        static let commandLine = "commandLineOptions"
+        static let savedSchemes = "savedColourSchemes"
+        static let ftp = "ftpOptions"
         static let headerMigration = "migrations.totalCommanderHeader"
         static let holdMigration = "migrations.contextMenuHold1s"
         static let chromeMigration = "migrations.brightChrome"
+        static let linesMigration = "migrations.greyBorders"
         static func sortOrder(_ side: CommanderModel.Side) -> String { side == .left ? "sortOrder.left" : "sortOrder.right" }
         static func lastFolder(_ side: CommanderModel.Side) -> String { side == .left ? "lastFolder.left" : "lastFolder.right" }
     }
@@ -336,7 +365,8 @@ public final class SettingsStore {
         var theme = initial
         let header = migrateHeader(&theme, defaults: defaults)
         let chrome = migrateChrome(&theme, defaults: defaults)
-        if header || chrome, let data = try? JSONEncoder().encode(theme) { defaults.set(data, forKey: Key.theme) }
+        let lines = migrateLines(&theme, defaults: defaults)
+        if header || chrome || lines, let data = try? JSONEncoder().encode(theme) { defaults.set(data, forKey: Key.theme) }
         return theme
     }
 
@@ -360,6 +390,16 @@ public final class SettingsStore {
         return true
     }
 
+    /// Once: the old cyan line colour (only drop targets used it) becomes the border grey, now that
+    /// "Lines and borders" draws every frame; a colour picked by hand stays. True when it changed.
+    private static func migrateLines(_ theme: inout Theme, defaults: UserDefaults) -> Bool {
+        guard !defaults.bool(forKey: Key.linesMigration) else { return false }
+        defaults.set(true, forKey: Key.linesMigration)
+        guard theme.lines == RGBColor(hex: Theme.formerLines) else { return false }
+        theme.lines = Theme.classicBlue.lines
+        return true
+    }
+
     private static func migrateOperation(_ initial: OperationOptions, defaults: UserDefaults) -> OperationOptions {
         var operation = initial
         guard !defaults.bool(forKey: Key.holdMigration) else { return operation }
@@ -372,14 +412,18 @@ public final class SettingsStore {
     }
 
     private static func loadSettings(theme: Theme, operation: OperationOptions, defaults: UserDefaults) -> Settings {
-        Settings(
+        var settings = Settings(
             theme: theme,
             display: load(DisplayOptions.self, Key.display, defaults) ?? .standard,
             operation: operation,
             keys: load(KeyBindings.self, Key.keys, defaults) ?? .standard,
             quickSearch: load(QuickSearchOptions.self, Key.quickSearch, defaults) ?? .standard,
-            quickLocations: load([QuickLocation].self, Key.quickLocations, defaults) ?? []
+            quickLocations: load([QuickLocation].self, Key.quickLocations, defaults) ?? [],
+            commandLine: load(CommandLineOptions.self, Key.commandLine, defaults) ?? .standard,
+            savedSchemes: load([SavedScheme].self, Key.savedSchemes, defaults) ?? []
         )
+        settings.ftp = load(FTPOptions.self, Key.ftp, defaults) ?? .standard
+        return settings
     }
 
     /// The folder a panel showed last, to open there at the next launch. A folder that is gone
@@ -436,6 +480,7 @@ public final class SettingsStore {
     public var display: DisplayOptions { settings.display }
     public var operation: OperationOptions { settings.operation }
     public var keys: KeyBindings { settings.keys }
+    public var commandLine: CommandLineOptions { settings.commandLine }
 
     public func save(_ new: Settings) {
         guard new != settings else { return }
@@ -445,6 +490,9 @@ public final class SettingsStore {
         storeIfChanged(new.keys, settings.keys, Key.keys)
         storeIfChanged(new.quickSearch, settings.quickSearch, Key.quickSearch)
         storeIfChanged(new.quickLocations, settings.quickLocations, Key.quickLocations)
+        storeIfChanged(new.commandLine, settings.commandLine, Key.commandLine)
+        storeIfChanged(new.savedSchemes, settings.savedSchemes, Key.savedSchemes)
+        storeIfChanged(new.ftp, settings.ftp, Key.ftp)
         settings = new
         NotificationCenter.default.post(name: Self.didChange, object: self)
     }

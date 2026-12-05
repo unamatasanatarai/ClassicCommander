@@ -11,6 +11,8 @@ enum Modal {
     /// Tests: what would have been opened with its default app / launched / quit.
     static var opened: ((URL) -> Void)?
     static var launched: ((TerminalLauncher.Launch) -> Void)?
+    /// Tests: with `launched` set, launches report this error (nil: they succeed).
+    static var launchFailure: Error?
     static var terminated: (() -> Void)?
     /// Tests: the activation policy the app would have switched to (Dock icon on or off).
     static var policySet: ((NSApplication.ActivationPolicy) -> Void)?
@@ -57,6 +59,7 @@ enum Modal {
             headerRow: headerRow, buttonRow: buttonRow, accessoryView: alert.accessoryView
         )
         configureDialogFocus(firstInput: firstInput, buttons: visualButtons, in: win)
+        win.escapeButton = escapeButton(in: visualButtons)
         AppWindows.fitToContent(win)
         return win
     }
@@ -73,8 +76,14 @@ enum Modal {
         AppWindows.styleButtons(in: win)
     }
 
-    private static func makeBaseDialogWindow(title: String, width: CGFloat, surfaceColor: NSColor) -> NSWindow {
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 150),
+    /// The button Esc presses: the one titled "Cancel" wherever it is (first too, when the safe answer
+    /// is the default), or the only button of an acknowledgement; none otherwise.
+    static func escapeButton(in buttons: [NSButton]) -> NSButton? {
+        buttons.first { $0.title == "Cancel" || $0.title == L10n.tr("Cancel") } ?? (buttons.count == 1 ? buttons.first : nil)
+    }
+
+    private static func makeBaseDialogWindow(title: String, width: CGFloat, surfaceColor: NSColor) -> DialogWindow {
+        let win = DialogWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 150),
                            styleMask: [.titled, .closable], backing: .buffered, defer: false)
         win.title = AppWindows.title(title.isEmpty ? "Alert" : title)
         win.backgroundColor = surfaceColor
@@ -141,6 +150,7 @@ enum Modal {
     private static func makeRemainingBodyLabel(_ remaining: [String], contentWidth: CGFloat) -> NSTextField {
         let bodyLabel = NSTextField(wrappingLabelWithString: remaining.joined(separator: "\n"))
         bodyLabel.font = .systemFont(ofSize: 14)
+        bodyLabel.textColor = .secondaryLabelColor   // the subtitle's grey, as the theme has it
         bodyLabel.isSelectable = false
         bodyLabel.preferredMaxLayoutWidth = contentWidth
         return bodyLabel
@@ -155,9 +165,8 @@ enum Modal {
     }
 
     private static func makeDialogHeader(alert: NSAlert, subtitle: String?) -> NSStackView {
-        let iconImage: NSImage = (alert.alertStyle == .warning || alert.alertStyle == .critical)
-            ? warningTriangleIcon()
-            : (NSApp.applicationIconImage ?? NSImage())
+        // Every dialog shows the app's icon (warnings included): what is wrong is in the words.
+        let iconImage = (NSApp.applicationIconImage?.copy() as? NSImage) ?? NSImage()
         iconImage.size = NSSize(width: 48, height: 48)
         let iconView = NSImageView(image: iconImage)
         iconView.translatesAutoresizingMaskIntoConstraints = false
@@ -200,6 +209,9 @@ enum Modal {
         }
         if infoLines.contains(where: { $0.contains(": ") && !$0.hasPrefix("•") }) {
             let (subtitle, kvPairs, remaining) = parseKVBody(infoLines)
+            // A colon in a sentence ("could not be read: it is not valid JSON") is no detail line:
+            // with no details, the whole text is the grey subtitle under the title.
+            if kvPairs.isEmpty { return (text, [], [], []) }
             return (subtitle, kvPairs, [], remaining)
         }
         return (text.isEmpty ? nil : text, [], [], [])
@@ -260,7 +272,6 @@ enum Modal {
         b.widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth).isActive = true
         if i == 0 {
             b.keyEquivalent = "\r"
-            b.bezelColor = alert.alertStyle == .critical ? AppWindows.danger : AppWindows.accent
         } else if title == "Cancel" {
             b.keyEquivalent = "\u{1b}"
         }
@@ -271,7 +282,6 @@ enum Modal {
         let box = NSBox()
         box.boxType = .custom
         box.borderWidth = 0
-        box.cornerRadius = 10
         box.fillColor = background
 
         var rows: [[NSView]] = []
@@ -315,7 +325,6 @@ enum Modal {
         let box = NSBox()
         box.boxType = .custom
         box.borderWidth = 0
-        box.cornerRadius = 10
         box.fillColor = background
 
         let list = NSStackView()
@@ -361,27 +370,6 @@ enum Modal {
         return box
     }
 
-    static func warningTriangleIcon() -> NSImage {
-        NSImage(size: NSSize(width: 48, height: 48), flipped: false) { _ in
-            let p = NSBezierPath()
-            p.move(to: NSPoint(x: 24, y: 43))
-            p.line(to: NSPoint(x: 45, y: 7))
-            p.line(to: NSPoint(x: 3, y: 7))
-            p.close()
-            p.lineJoinStyle = .round
-            p.lineWidth = 2
-            NSColor(srgbRed: 245/255, green: 184/255, blue: 0, alpha: 1).setFill()
-            p.fill()
-            NSColor(srgbRed: 184/255, green: 130/255, blue: 0, alpha: 1).setStroke()
-            p.stroke()
-            let bar = NSBezierPath(roundedRect: NSRect(x: 22.5, y: 18, width: 3, height: 13), xRadius: 1.5, yRadius: 1.5)
-            NSColor(srgbRed: 58/255, green: 46/255, blue: 0, alpha: 1).setFill()
-            bar.fill()
-            NSBezierPath(ovalIn: NSRect(x: 22, y: 11, width: 4, height: 4)).fill()
-            return true
-        }
-    }
-
     static func errorCircleIcon() -> NSImage {
         NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in
             AppWindows.danger.setFill()
@@ -409,6 +397,24 @@ enum Modal {
 
     private final class AlertContainerView: NSView {
         var handler: AlertButtonHandler?
+    }
+
+    /// An alert's window: Esc presses its `escapeButton`, from a text field (cancelOperation) or with a
+    /// button focused (keyDown), even when that button's own key is Return.
+    final class DialogWindow: NSWindow {
+        weak var escapeButton: NSButton?
+
+        override func cancelOperation(_ sender: Any?) {
+            escapeButton?.performClick(nil)
+        }
+
+        override func keyDown(with event: NSEvent) {
+            guard event.keyCode == KeyCode.escape,
+                  event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else {
+                return super.keyDown(with: event)
+            }
+            cancelOperation(nil)
+        }
     }
 
     /// Tests: the button code a modal window (Copy / Move dialog, "target file exists") ends with;
@@ -526,28 +532,27 @@ enum Modal {
 
     /// Starts an app (the terminal for "Open terminal here"); `failed` gets launch errors.
     static func launch(_ launch: TerminalLauncher.Launch, failed: @escaping (Error) -> Void) {
-        if let launched = launched { launched(launch); return }
+        if let launched = launched {
+            launched(launch)
+            if let error = launchFailure { failed(error) }
+            return
+        }
         performWorkspaceLaunch(launch, result: LaunchResult(failed: failed))
     }
 
-    static func performWorkspaceLaunch(
-        _ launch: TerminalLauncher.Launch,
-        result: LaunchResult,
-        openFolder: ([URL], URL, NSWorkspace.OpenConfiguration, @escaping (NSRunningApplication?, Error?) -> Void) -> Void = { urls, app, cfg, cb in
-            NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: cfg, completionHandler: cb)
-        },
-        openApp: (URL, NSWorkspace.OpenConfiguration, @escaping (NSRunningApplication?, Error?) -> Void) -> Void = { app, cfg, cb in
-            NSWorkspace.shared.openApplication(at: app, configuration: cfg, completionHandler: cb)
-        }
-    ) {
+    /// Opens apps and folders: `NSWorkspace.shared` in the app. Tests put a fake here, so no test ever
+    /// opens a real app or folder (or shows macOS's "can't be found" dialogs).
+    static var workspace: WorkspaceOpening = NSWorkspace.shared
+
+    static func performWorkspaceLaunch(_ launch: TerminalLauncher.Launch, result: LaunchResult) {
         let config = NSWorkspace.OpenConfiguration()
         switch launch {
         case let .openFolder(app, folder):
-            openFolder([folder], app, config, result.finished)
+            workspace.open([folder], withApplicationAt: app, configuration: config, completionHandler: result.finished)
         case let .run(app, arguments):
             config.arguments = arguments
             config.createsNewApplicationInstance = true
-            openApp(app, config, result.finished)
+            workspace.openApplication(at: app, configuration: config, completionHandler: result.finished)
         }
     }
 
@@ -568,10 +573,25 @@ enum Modal {
         popUp(menu, at: panel.menuAnchor, in: panel, selecting: menu.items.first)
     }
 
-    /// Shows a pop-up menu at a point of a view.
+    /// Shows a pop-up menu at a point of a view (its top-left corner): our own square menu
+    /// (`HeldMenu`), as every menu the app opens, not AppKit's rounded one. `item` starts highlighted.
     static func popUp(_ menu: NSMenu, at point: NSPoint, in view: NSView, selecting item: NSMenuItem? = nil) {
         if let poppedUp = poppedUp { poppedUp(menu); return }
-        menu.popUp(positioning: item, at: point, in: view)
+        guard let window = view.window else { return }
+        let screenPoint = window.convertPoint(toScreen: view.convert(point, to: nil))
+        let held = HeldMenu(menu, at: screenPoint, appearance: view.effectiveAppearance)
+        if let item = item, let root = held.levels.first, let row = root.items.firstIndex(of: item), root.selectable(row) {
+            root.highlighted = row
+        }
+        held.run()
+    }
+
+    /// A view's context menu (right click, control-click) as our own menu at the mouse: the menu's
+    /// delegate fills it first, as AppKit's would.
+    static func popUpContextMenu(_ menu: NSMenu, for event: NSEvent, in view: NSView) {
+        menu.delegate?.menuNeedsUpdate?(menu)
+        guard !menu.items.isEmpty else { return }
+        popUpHeld(menu, at: view.convert(event.locationInWindow, from: nil), in: view)
     }
 
     /// Shows a context menu that opens while the mouse button is still held (long right click) and
@@ -581,6 +601,24 @@ enum Modal {
         guard let window = view.window else { return }
         let screenPoint = window.convertPoint(toScreen: view.convert(point, to: nil))
         HeldMenu(menu, at: screenPoint, appearance: view.effectiveAppearance).run()
+    }
+
+    /// Tests: picks what a select box's menu would have returned.
+    static var pickedFromSelect: ((NSMenu) -> NSMenuItem?)?
+
+    /// Shows a select box's menu (our own, as the long right click's) under `rect` of `view`, at least
+    /// as wide; returns the item picked, nil when dismissed.
+    static func popUpSelect(_ menu: NSMenu, under rect: NSRect, in view: NSView, selected: NSMenuItem?) -> NSMenuItem? {
+        if let pick = pickedFromSelect { return pick(menu) }
+        guard let window = view.window else { return nil }
+        let box = window.convertToScreen(view.convert(rect, to: nil))
+        let held = HeldMenu(menu, at: NSPoint(x: box.minX, y: box.minY), appearance: view.effectiveAppearance, minWidth: box.width)
+        if let item = selected, let root = held.levels.first, let row = root.items.firstIndex(of: item), root.selectable(row) {
+            root.highlighted = row
+        }
+        held.keepsHighlightOutside = true   // the mouse starts on the box, outside the menu
+        held.run(performing: false)
+        return held.chosen
     }
 
     /// Shows a menu-bar icon's menu under it (the menu is only attached while it is open, so the next
@@ -624,3 +662,13 @@ enum Modal {
         NSApp.terminate(nil)
     }
 }
+
+/// The two `NSWorkspace` calls that launch: `NSWorkspace` has them already, tests fake them.
+protocol WorkspaceOpening {
+    func open(_ urls: [URL], withApplicationAt applicationURL: URL, configuration: NSWorkspace.OpenConfiguration,
+              completionHandler: ((NSRunningApplication?, Error?) -> Void)?)
+    func openApplication(at applicationURL: URL, configuration: NSWorkspace.OpenConfiguration,
+                         completionHandler: ((NSRunningApplication?, Error?) -> Void)?)
+}
+
+extension NSWorkspace: WorkspaceOpening {}

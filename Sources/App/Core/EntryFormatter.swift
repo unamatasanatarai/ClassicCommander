@@ -3,7 +3,8 @@ import Foundation
 /// Text for the panel columns, drive bar and status line, in Total Commander's format.
 /// Numbers follow the locale (e.g. "15.965" and "88,4 k" in German, "15,965" and "88.4 k" in English).
 public struct EntryFormatter {
-    public static let shared = EntryFormatter(locale: .current)
+    /// The formatter every window uses; replaced when Options → Formats changes.
+    public static var shared = EntryFormatter(locale: .current)
 
     /// "1 file", "3 files": a count with its noun, plural when it is not one.
     public static func counted(_ count: Int, _ noun: String) -> String {
@@ -15,7 +16,11 @@ public struct EntryFormatter {
     private let dateFormatter: DateFormatter
     private let shortDateFormatter: DateFormatter
 
-    public init(locale: Locale, timeZone: TimeZone = .current) {
+    /// The separators, century and clock it was made with.
+    public let formats: DisplayFormats
+
+    public init(locale: Locale, timeZone: TimeZone = .current, formats: DisplayFormats = .standard) {
+        self.formats = formats
         sizeFormatter = NumberFormatter()
         sizeFormatter.locale = locale
         sizeFormatter.numberStyle = .decimal
@@ -27,16 +32,26 @@ public struct EntryFormatter {
         compactFormatter.numberStyle = .decimal
         compactFormatter.minimumFractionDigits = 1
         compactFormatter.maximumFractionDigits = 1
+        for f in [sizeFormatter, compactFormatter] { Self.applySeparators(formats, to: f) }
 
         dateFormatter = DateFormatter()
         dateFormatter.locale = Locale(identifier: "en_US_POSIX")
         dateFormatter.timeZone = timeZone
-        dateFormatter.dateFormat = "dd.MM.yy HH:mm"
+        dateFormatter.dateFormat = formats.datePattern(includeTime: true)
 
         shortDateFormatter = DateFormatter()
         shortDateFormatter.locale = Locale(identifier: "en_US_POSIX")
         shortDateFormatter.timeZone = timeZone
-        shortDateFormatter.dateFormat = "dd.MM.yy"
+        shortDateFormatter.dateFormat = formats.datePattern(includeTime: false)
+    }
+
+    /// Thousands and decimal separators chosen in Options (nil: the locale's). "" turns grouping off.
+    private static func applySeparators(_ formats: DisplayFormats, to f: NumberFormatter) {
+        if let group = formats.thousandsSeparator {
+            f.groupingSeparator = group
+            f.usesGroupingSeparator = !group.isEmpty
+        }
+        if let decimal = formats.decimalSeparator { f.decimalSeparator = decimal }
     }
 
     /// Files show the name without extension (it has its own column); folders show the full name,

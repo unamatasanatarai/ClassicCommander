@@ -8,6 +8,7 @@ struct AppMain {
     static func main() {
         UserDefaults.standard.set(4, forKey: "AppleAccentColor")
         let app = NSApplication.shared
+        SquareControls.install()   // before any window is built: every control has square corners
         autoreleasepool {
             let delegate = AppDelegate()
             appDelegate = delegate

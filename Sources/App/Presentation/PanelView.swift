@@ -70,9 +70,17 @@ public final class PanelView: NSView {
     public var menuAnchor: NSPoint { NSPoint(x: 2, y: barHeight) }
 
     private var palette = Palette(.standard)
-    private let formatter = EntryFormatter.shared
+    /// The app's formatter (Options → Formats), read each time so a change shows at once.
+    private var formatter: EntryFormatter { EntryFormatter.shared }
+    /// Select → Show Same and Different Files: each entry's state against the other panel, by name;
+    /// nil when not comparing. Drawn as a coloured bar at the start of the row.
+    /// Runs before each drawing (the commander brings the comparison up to date there).
+    public var willDraw: (() -> Void)?
+    public var comparison: [String: PanelComparison.Status]? {
+        didSet { if comparison != oldValue { needsDisplay = true } }
+    }
     private var scrollRemainder: CGFloat = 0
-    private var volumeCache: (directory: URL, text: String, icon: NSImage)?
+    private var volumeCache: (directory: URL, formats: DisplayFormats, text: String, icon: NSImage)?
 
     private let barHeight: CGFloat = 22
     private let headerHeight: CGFloat = 20
@@ -159,16 +167,28 @@ public final class PanelView: NSView {
 
     /// The narrowest a panel gets (dragging the divider): every column at its smallest, with room
     /// for the icon and 8 characters of the name.
-    static let minimumWidth: CGFloat = {
+    static var minimumWidth: CGFloat {
         let name = 3 + 16 + 4 + textWidth("abcdefgh", PanelFont.regular) + 6
         let fixed = fixedColumns.map(\.2)
         return ceil(name + fixed[0] + minimumSizeWidth + shortDateWidth + fixed[3] + 4)
-    }()
+    }
 
-    /// Width at which the Date column has room for the time as well.
-    static let fullDateWidth = textWidth("00.00.00 00:00", PanelFont.digits) + 12
+    /// Width at which the Date column has room for the time as well (in the format of Options → Formats).
+    static var fullDateWidth: CGFloat { dateWidth(includeTime: true) }
     /// The Date column never gets narrower than a date without the time.
-    static let shortDateWidth = textWidth("00.00.00", PanelFont.digits) + 12
+    static var shortDateWidth: CGFloat { dateWidth(includeTime: false) }
+    private static var dateWidths: [String: CGFloat] = [:]
+
+    /// The width of a date in the current format (digits are all one width, so any date measures it).
+    static func dateWidth(includeTime: Bool) -> CGFloat {
+        let f = EntryFormatter.shared
+        let pattern = f.formats.datePattern(includeTime: includeTime)
+        if let width = dateWidths[pattern] { return width }
+        let sample = FileEntry(name: "", url: URL(fileURLWithPath: "/"), kind: .file, modified: Date(timeIntervalSince1970: 978_043_080))
+        let width = textWidth(f.date(sample, includeTime: includeTime), PanelFont.digits) + 12
+        dateWidths[pattern] = width
+        return width
+    }
     /// Size never gets narrower than its short form ("999,9 M"), which it switches to when bytes don't fit.
     static let minimumSizeWidth = textWidth("999,9 M", PanelFont.digits) + 12
 
@@ -271,6 +291,7 @@ public final class PanelView: NSView {
     // MARK: Drawing
 
     public override func draw(_ dirtyRect: NSRect) {
+        willDraw?()
         let l = layoutInfo
         palette.chrome.setFill()
         bounds.fill()
@@ -365,11 +386,9 @@ public final class PanelView: NSView {
     }
 
     private func drawList(_ l: Layout) {
-        // Sunken frame in the window's own grey: shadow on top/left, light on bottom/right.
-        palette.chromeLight.setFill()
+        // 1 px frame in the theme's "Lines and borders" colour.
+        palette.lines.setFill()
         l.listFrame.fill()
-        palette.chromeShadow.setFill()
-        NSRect(x: l.listFrame.minX, y: l.listFrame.minY, width: l.listFrame.width - 1, height: l.listFrame.height - 1).fill()
         palette.background.setFill()
         l.listFrame.insetBy(dx: 1, dy: 1).fill()
 
@@ -390,11 +409,11 @@ public final class PanelView: NSView {
 
     private func drawColumnHeaders(_ l: Layout) {
         palette.headerGradient.draw(in: l.header, angle: 90)
-        palette.chromeShadow.setFill()
+        palette.lines.setFill()
         NSRect(x: l.header.minX, y: l.header.maxY - 1, width: l.header.width, height: 1).fill()
         for (i, col) in l.columns.enumerated() {
             if i < l.columns.count - 1 {
-                palette.chromeShadow.setFill()
+                palette.lines.setFill()
                 NSRect(x: col.x + col.width - 1, y: l.header.minY + 2, width: 1, height: headerHeight - 4).fill()
                 palette.chromeLight.setFill()
                 NSRect(x: col.x + col.width, y: l.header.minY + 2, width: 1, height: headerHeight - 4).fill()
@@ -415,6 +434,7 @@ public final class PanelView: NSView {
         let onBar = isCursor && isActive
 
         drawRowDecorations(at: index, rowRect: rowRect, onBar: onBar)
+        if let status = comparison?[entry.name] { drawComparisonMark(status, rowRect: rowRect) }
         let color = rowTextColor(for: entry, onBar: onBar)
         drawRowColumns(for: entry, columns: l.columns, y: y, color: color)
         if isCursor && !isActive { drawInactiveCursorFrame(rowRect) }
@@ -422,6 +442,21 @@ public final class PanelView: NSView {
 
     private func drawRowColumns(for entry: FileEntry, columns: [Column], y: CGFloat, color: NSColor) {
         for col in columns { drawColumnCell(for: entry, column: col, y: y, color: color) }
+    }
+
+    /// Comparison colours (data colours, not states): green same, red newer, orange older, blue only here.
+    static func comparisonColour(_ status: PanelComparison.Status) -> NSColor {
+        switch status {
+        case .same: return .systemGreen
+        case .newer: return .systemRed
+        case .older: return .systemOrange
+        case .onlyHere: return .systemBlue
+        }
+    }
+
+    private func drawComparisonMark(_ status: PanelComparison.Status, rowRect: NSRect) {
+        Self.comparisonColour(status).setFill()
+        NSRect(x: rowRect.minX, y: rowRect.minY + 1, width: 3, height: rowRect.height - 2).fill()
     }
 
     private func drawInactiveCursorFrame(_ rowRect: NSRect) {
@@ -534,15 +569,15 @@ public final class PanelView: NSView {
         drawText(text, in: l.status.insetBy(dx: 4, dy: 0), color: palette.chromeText, font: PanelFont.regular)
     }
 
-    /// The totals line is O(n) over all entries: it is rebuilt only when the panel's revision changes,
-    /// not on every redraw (cursor moves redraw constantly).
-    private var summaryCache: (model: ObjectIdentifier, revision: Int, text: String)?
+    /// The totals line is O(n) over all entries: it is rebuilt only when the panel's revision or the
+    /// number formats change, not on every redraw (cursor moves redraw constantly).
+    private var summaryCache: (model: ObjectIdentifier, formats: DisplayFormats, revision: Int, text: String)?
 
-    private func cachedSummary() -> String {
-        let id = ObjectIdentifier(model)
-        if let c = summaryCache, c.model == id, c.revision == model.revision { return c.text }
+    func cachedSummary() -> String {
+        let id = ObjectIdentifier(model), formatter = self.formatter
+        if let c = summaryCache, c.model == id, c.formats == formatter.formats, c.revision == model.revision { return c.text }
         let text = formatter.summary(model.realEntries, selected: model.selectionTotals)
-        summaryCache = (id, model.revision, text)
+        summaryCache = (id, formatter.formats, model.revision, text)
         return text
     }
 
@@ -601,11 +636,12 @@ public final class PanelView: NSView {
 
     /// Read once per directory change, not on every redraw.
     private func volumeDetails() -> (text: String, icon: NSImage) {
-        if let cache = volumeCache, cache.directory == model.directory { return (cache.text, cache.icon) }
+        let formatter = self.formatter
+        if let cache = volumeCache, cache.directory == model.directory, cache.formats == formatter.formats { return (cache.text, cache.icon) }
         let text = VolumeInfo.read(for: model.directory).map(formatter.volume) ?? ""
         let root = (try? model.directory.resourceValues(forKeys: [.volumeURLKey]))?.volume?.path ?? "/"
         let icon = NSWorkspace.shared.icon(forFile: root)
-        volumeCache = (model.directory, text, icon)
+        volumeCache = (model.directory, formatter.formats, text, icon)
         return (text, icon)
     }
 

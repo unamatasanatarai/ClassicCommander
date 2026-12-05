@@ -171,9 +171,8 @@ public final class ChmodDialogController: NSWindowController, NSTextFieldDelegat
         octalField.delegate = self
         octalField.toolTip = "Type the mode: 3 digits (755) or 4 with the special bits (4755)"
         octalField.setAccessibilityLabel("Mode in octal")
-        // The field sits in a rounded box tall enough for its large digits.
+        // The field sits in a box tall enough for its large digits.
         let octalBox = makeMatrixCard(isDark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
-        octalBox.cornerRadius = 8
         pin(octalField, in: octalBox, insets: NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10))
         octalBox.widthAnchor.constraint(equalToConstant: 110).isActive = true
         octalBox.heightAnchor.constraint(equalToConstant: 46).isActive = true
@@ -237,7 +236,6 @@ public final class ChmodDialogController: NSWindowController, NSTextFieldDelegat
         let card = NSBox()
         card.boxType = .custom
         card.borderWidth = 1
-        card.cornerRadius = 10
         card.borderColor = AppWindows.Palette.cardBorder
         card.fillColor = AppWindows.Palette.card
         card.titlePosition = .noTitle
@@ -400,7 +398,6 @@ public final class ChmodDialogController: NSWindowController, NSTextFieldDelegat
         let applyButton = NSButton(title: "Apply", target: self, action: #selector(applyPressed))
         applyButton.bezelStyle = .rounded
         applyButton.keyEquivalent = "\r"
-        applyButton.bezelColor = AppWindows.accent
         applyButton.widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth).isActive = true
 
         let cancelButton = NSButton(title: "Cancel", target: self, action: #selector(cancelPressed))

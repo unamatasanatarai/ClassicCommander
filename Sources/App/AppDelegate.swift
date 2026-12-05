@@ -16,7 +16,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     /// Brings the app to the front when showing windows (tests turn it off).
     var activatesApp = true
     private var quitGate = DoublePressGate(interval: 1.5)
-    private lazy var optionsController = OptionsWindowController(store: settings)
+    private(set) lazy var optionsController = OptionsWindowController(store: settings)
 
     public init(settings: SettingsStore = SettingsStore(), windowAutosaveName: String = "MainWindow") {
         self.settings = settings
@@ -25,6 +25,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
+        L10n.language = settings.display.language
+        FTPOptions.current = settings.settings.ftp
         applyDockPolicy()
         // No "Show Tab Bar / Show All Tabs" (macOS adds them to a menu named View).
         NSWindow.allowsAutomaticWindowTabbing = false
@@ -71,7 +73,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         viewMenu.delegate = self
         let sortMenu: [CommandAction] = [.sortByName, .sortByExtension, .sortByDate, .sortBySize, .sortUnsorted, .reverseOrder]
         let showMenu: [CommandAction] = [.showAllFiles, .showPrograms, .showCustomFilter]
-        let toggles: [CommandAction] = [.toggleHiddenFiles, .toggleFunctionKeyBar, .toggleFolderBrackets]
+        let toggles: [CommandAction] = [.toggleHiddenFiles, .toggleFunctionKeyBar, .toggleCommandLine, .toggleFolderBrackets]
         for (i, group) in [sortMenu, showMenu, toggles, [.quickFilter, .refresh, .swapPanels]].enumerated() {
             if i > 0 { viewMenu.addItem(.separator()) }
             for action in group {
@@ -132,107 +134,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         mainMenu.addItem(netMenuItem)
         netMenuItem.submenu = buildNetMenu()
 
-        // Debug (UI Gallery) Menu
+        // Debug (UI Gallery) menu: one item, the palette (every window, popup and dialog is there).
         let galleryMenuItem = NSMenuItem()
         mainMenu.addItem(galleryMenuItem)
         let galleryMenu = NSMenu(title: "Debug (UI Gallery)")
-
-        let openAllItem = NSMenuItem(title: "Open All UI Debug Windows at Once", action: #selector(UIGallery.openAllWindows), keyEquivalent: "u")
-        openAllItem.keyEquivalentModifierMask = [.command, .option, .shift]
-        openAllItem.target = UIGallery.shared
-        galleryMenu.addItem(openAllItem)
-
-        let paletteItem = NSMenuItem(title: "Show UI Debug Control Palette…", action: #selector(UIGallery.showGalleryPalette), keyEquivalent: "")
+        let paletteItem = NSMenuItem(title: "UI Debug Palette…", action: #selector(UIGallery.showGalleryPalette), keyEquivalent: "u")
+        paletteItem.keyEquivalentModifierMask = [.command, .option, .shift]
         paletteItem.target = UIGallery.shared
         galleryMenu.addItem(paletteItem)
-
-        let closeAllTopItem = NSMenuItem(title: "Close All Gallery Windows", action: #selector(UIGallery.closeAllGalleryWindows), keyEquivalent: "w")
-        closeAllTopItem.keyEquivalentModifierMask = [.command, .option, .shift]
-        closeAllTopItem.target = UIGallery.shared
-        galleryMenu.addItem(closeAllTopItem)
-
-        galleryMenu.addItem(.separator())
-
-        // 1. Windows & Tools submenu
-        let toolsItem = NSMenuItem(title: "Windows & Tools", action: nil, keyEquivalent: "")
-        let toolsMenu = NSMenu(title: "Windows & Tools")
-        let openAllToolsItem = NSMenuItem(title: "Open All Windows & Tools", action: #selector(UIGallery.openAllTools), keyEquivalent: "")
-        openAllToolsItem.target = UIGallery.shared
-        toolsMenu.addItem(openAllToolsItem)
-        toolsMenu.addItem(.separator())
-        for (title, sel) in [
-            ("Find Files (⌃7 / ⌥F7)…", #selector(UIGallery.showFindFiles)),
-            ("Synchronize Directories (⌥F2)…", #selector(UIGallery.showSynchronize)),
-            ("Multi-Rename Tool (⌃M / ⇧F6)…", #selector(UIGallery.showMultiRename)),
-            ("Change Attributes / Permissions (File)…", #selector(UIGallery.showChmodFile)),
-            ("Change Attributes / Permissions (Folder + Recursive)…", #selector(UIGallery.showChmodFolder)),
-            ("Lister / File Viewer (F3)…", #selector(UIGallery.showLister)),
-            ("File Compare / Diff…", #selector(UIGallery.showDiff)),
-            ("Preferences / Options (⌘,)…", #selector(UIGallery.showOptions)),
-            ("FTP Connection Manager (⌃F)…", #selector(UIGallery.showFTPConnectionManager)),
-            ("FTP Connection Settings / Editor (⌃N)…", #selector(UIGallery.showFTPProfileEditor)),
-            ("Transfer Queue (⌃2)…", #selector(UIGallery.showQueue)),
-        ] {
-            let item = NSMenuItem(title: title, action: sel, keyEquivalent: "")
-            item.target = UIGallery.shared
-            toolsMenu.addItem(item)
-        }
-        toolsItem.submenu = toolsMenu
-        galleryMenu.addItem(toolsItem)
-
-        // 2. Transfer & Operation Popups submenu
-        let popupsItem = NSMenuItem(title: "Transfer & Operation Popups", action: nil, keyEquivalent: "")
-        let popupsMenu = NSMenu(title: "Transfer & Operation Popups")
-        let openAllPopupsItem = NSMenuItem(title: "Open All Transfer Popups", action: #selector(UIGallery.openAllPopups), keyEquivalent: "")
-        openAllPopupsItem.target = UIGallery.shared
-        popupsMenu.addItem(openAllPopupsItem)
-        popupsMenu.addItem(.separator())
-        for (title, sel) in [
-            ("Copy Dialog (F5)…", #selector(UIGallery.showCopyDialog)),
-            ("Move Dialog (F6)…", #selector(UIGallery.showMoveDialog)),
-            ("Target File Exists (Conflict Dialog)…", #selector(UIGallery.showConflictDialog)),
-            ("Transfer Progress: Copying… (Active)", #selector(UIGallery.showTransferProgressActive)),
-            ("Transfer Progress: Preparing… (Scanning)", #selector(UIGallery.showTransferProgressPreparing)),
-            ("Pack Files Progress (Zip)", #selector(UIGallery.showPackFilesProgress)),
-            ("Synchronize Confirmation & Plan…", #selector(UIGallery.showSyncConfirmation)),
-        ] {
-            let item = NSMenuItem(title: title, action: sel, keyEquivalent: "")
-            item.target = UIGallery.shared
-            popupsMenu.addItem(item)
-        }
-        popupsItem.submenu = popupsMenu
-        galleryMenu.addItem(popupsItem)
-
-        // 3. Dialogs, Prompts & Alerts submenu
-        let dialogsItem = NSMenuItem(title: "Dialogs, Prompts & Alerts", action: nil, keyEquivalent: "")
-        let dialogsMenu = NSMenu(title: "Dialogs, Prompts & Alerts")
-        let openAllDialogsItem = NSMenuItem(title: "Open All Dialogs & Alerts", action: #selector(UIGallery.openAllDialogs), keyEquivalent: "")
-        openAllDialogsItem.target = UIGallery.shared
-        dialogsMenu.addItem(openAllDialogsItem)
-        dialogsMenu.addItem(.separator())
-        for (title, sel) in [
-            ("New Folder Prompt (F7)…", #selector(UIGallery.showNewFolderPrompt)),
-            ("Select by Mask Prompt (+)…", #selector(UIGallery.showSelectMaskPrompt)),
-            ("Deselect by Mask Prompt (-)…", #selector(UIGallery.showDeselectMaskPrompt)),
-            ("Delete to Trash Confirmation (F8)…", #selector(UIGallery.showDeleteTrashConfirm)),
-            ("Permanent Delete Confirmation (⇧F8)…", #selector(UIGallery.showDeletePermanentConfirm)),
-            ("Operation Problems / Error Report…", #selector(UIGallery.showOperationProblems)),
-            ("SSL/TLS Certificate Trust Alert…", #selector(UIGallery.showCertTrustAlert)),
-            ("SSH Host Key Verification Alert…", #selector(UIGallery.showHostKeyAlert)),
-            ("About ClassicCommander Panel…", #selector(UIGallery.showAboutPanel)),
-        ] {
-            let item = NSMenuItem(title: title, action: sel, keyEquivalent: "")
-            item.target = UIGallery.shared
-            dialogsMenu.addItem(item)
-        }
-        dialogsItem.submenu = dialogsMenu
-        galleryMenu.addItem(dialogsItem)
-
-        galleryMenu.addItem(.separator())
-        let closeAllItem = NSMenuItem(title: "Close All Gallery Windows", action: #selector(UIGallery.closeAllGalleryWindows), keyEquivalent: "")
-        closeAllItem.target = UIGallery.shared
-        galleryMenu.addItem(closeAllItem)
-
         galleryMenuItem.submenu = galleryMenu
 
         // Window Menu
@@ -259,6 +168,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
         NSApp.mainMenu = mainMenu
         NSApp.windowsMenu = windowMenu
+        Translator.translate(mainMenu)
+    }
+
+    /// Options → General → Language: menus and every open window switch at once.
+    func applyLanguage() {
+        guard L10n.language != settings.display.language else { return }
+        L10n.language = settings.display.language
+        if let menu = NSApp.mainMenu { Translator.translate(menu) }
+        for window in NSApp.windows { Translator.translate(window) }
+        commanderView?.needsDisplay = true
     }
 
     @objc func closeWindowOrTab(_ sender: Any?) {
@@ -274,8 +193,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     @objc private func quitPressed() {
-        let isMenuClick = NSApp.currentEvent.map { $0.type != .keyDown } ?? false
-        if isMenuClick || quitGate.press() {
+        let eventType = NSApp.currentEvent?.type
+        let isMenuClick = eventType != nil && eventType != .keyDown
+        if isMenuClick || !settings.operation.confirmations.quitWithCommandQ || quitGate.press() {
             Modal.terminate()
         } else if let commander = commanderView, window.isVisible {
             commander.showHint("Press ⌘Q again to quit")
@@ -290,7 +210,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         .sortByName: "Sort by Name", .sortByExtension: "Sort by Extension", .sortByDate: "Sort by Date/Time",
         .sortBySize: "Sort by Size", .sortUnsorted: "Unsorted", .reverseOrder: "Reverse Order",
         .showAllFiles: "All Files", .showPrograms: "Programs", .showCustomFilter: "Custom Filter…",
-        .toggleHiddenFiles: "Hidden Files", .toggleFunctionKeyBar: "Function Key Buttons", .toggleFolderBrackets: "[Brackets] Around Folders",
+        .toggleHiddenFiles: "Hidden Files", .toggleFunctionKeyBar: "Function Key Buttons", .toggleCommandLine: "Command Line", .toggleFolderBrackets: "[Brackets] Around Folders",
+        .openCommandBrowser: "Command Browser…", .showCommandHistory: "Command History",
         .quickFilter: "Quick Filter…", .refresh: "Refresh", .swapPanels: "Swap Panels",
         .selectByMask: "Select Group…", .deselectByMask: "Unselect Group…", .selectAll: "Select All", .deselectAll: "Unselect All",
         .invertSelection: "Invert Selection", .selectSameExtension: "Select All with Same Extension",
@@ -299,6 +220,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         .copyPaths: "Copy Names with Path to Clipboard", .copyNamesWithDetails: "Copy Names with All Details to Clipboard",
         .copyPathsWithDetails: "Copy Names with Path and All Details to Clipboard",
         .compareByDate: "Compare Directories (Newer and Missing)", .compareBySize: "Compare Directories (Size and Missing)",
+        .compareShowStatus: "Show Same and Different Files", .compareHideSame: "Select New, Hide Same Files",
     ]
 
     /// Commander menus show each item's current key (Options → Shortcuts may change it) as a real
@@ -306,20 +228,20 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     /// the menu is open (removed in menuDidClose), so a closed menu never takes a key: keys keep
     /// going to the panels, text fields and the shortcut recorder exactly as before.
     public func menuNeedsUpdate(_ menu: NSMenu) {
-        if menu.title == "Window" { updateWindowMenu(menu) }
+        if menu === NSApp.windowsMenu { updateWindowMenu(menu) }
         let keys = commanderView?.settings.keys ?? settings.settings.keys
         for item in menu.items { updateItemKeyEquivalent(item, keys: keys) }
     }
 
     private func updateWindowMenu(_ menu: NSMenu) {
         let hasTabs = commanderView?.hasMultipleTabs(in: commanderView?.model.activeSide ?? .left) ?? false
-        let title = hasTabs ? "Close Tab" : "Close Window"
+        let title = L10n.tr(hasTabs ? "Close Tab" : "Close Window")
         for item in menu.items where item.action == #selector(closeWindowOrTab(_:)) { item.title = title }
     }
 
     private func updateItemKeyEquivalent(_ item: NSMenuItem, keys: KeyBindings) {
         guard let raw = item.representedObject as? String, let action = CommandAction(rawValue: raw) else { return }
-        item.title = Self.menuTitles[action] ?? action.label
+        item.title = L10n.tr(Self.menuTitles[action] ?? action.label)
         if let combo = keys.keys(for: action).first, let equivalent = Self.keyEquivalent(for: combo) {
             item.keyEquivalent = equivalent.key
             item.keyEquivalentModifierMask = equivalent.modifiers
@@ -373,7 +295,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     /// Ticks for the active panel's sort, Show filter and the View toggles.
-    private static let menuChecks: [CommandAction: (PanelModel, DisplayOptions) -> Bool] = [
+    private static let menuChecks: [CommandAction: (PanelModel, Settings) -> Bool] = [
         .sortByName: { p, _ in p.sortOrder.column == .name },
         .sortByExtension: { p, _ in p.sortOrder.column == .ext },
         .sortByDate: { p, _ in p.sortOrder.column == .date },
@@ -383,16 +305,22 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         .showAllFiles: { p, _ in p.showFilter == .all },
         .showPrograms: { p, _ in p.showFilter == .programs },
         .showCustomFilter: { p, _ in if case .mask = p.showFilter { return true }; return false },
-        .toggleHiddenFiles: { _, d in d.showHiddenFiles },
-        .toggleFunctionKeyBar: { _, d in d.showFunctionKeyBar },
-        .toggleFolderBrackets: { _, d in d.showFolderBrackets },
+        .toggleHiddenFiles: { _, s in s.display.showHiddenFiles },
+        .toggleFunctionKeyBar: { _, s in s.display.showFunctionKeyBar },
+        .toggleCommandLine: { _, s in s.commandLine.showCommandLine },
+        .toggleFolderBrackets: { _, s in s.display.showFolderBrackets },
         .showMarkedOnly: { p, _ in p.showsMarkedOnly },
     ]
 
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let raw = item.representedObject as? String, let action = CommandAction(rawValue: raw),
-              let commander = commanderView, let check = Self.menuChecks[action] else { return true }
-        item.state = check(commander.activeView.model, commander.settings.display) ? .on : .off
+              let commander = commanderView else { return true }
+        if action == .compareShowStatus {
+            item.state = commander.showsComparison ? .on : .off
+            return true
+        }
+        guard let check = Self.menuChecks[action] else { return true }
+        item.state = check(commander.activeView.model, commander.settings) ? .on : .off
         return true
     }
 
@@ -410,6 +338,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         optionsController.onOpenFTPManager = { [weak self] in
             self?.showWindow()
             self?.commanderView?.perform(.ftpConnect)
+        }
+        optionsController.onRunCommand = { [weak self] command in
+            self?.showWindow()
+            self?.commanderView?.commandLine.execute(command)
+        }
+        optionsController.onClearHistory = { [weak self] in
+            if let history = self?.commanderView?.commandLine.history { history.clear() } else { CommandHistoryStore().clear() }
         }
         optionsController.present()
         if activatesApp { NSApp.activate(ignoringOtherApps: true) }
@@ -447,6 +382,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     private func applySettings() {
+        FTPOptions.current = settings.settings.ftp
+        applyLanguage()
         applyDockPolicy()
         updateStatusBarIcon()
         commanderView?.settings = settings.settings
@@ -465,7 +402,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             [.selectByMask, .deselectByMask, .selectAll, .deselectAll, .invertSelection],
             [.selectSameExtension, .deselectSameExtension, .restoreSelection, .showMarkedOnly],
             [.copyNames, .copyPaths, .copyNamesWithDetails, .copyPathsWithDetails],
-            [.compareByDate, .compareBySize],
+            [.compareByDate, .compareBySize, .compareShowStatus, .compareHideSame],
         ]
         for (i, group) in selectGroups.enumerated() {
             if i > 0 { selectMenu.addItem(.separator()) }
@@ -482,7 +419,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private func buildCommandsMenu() -> NSMenu {
         let commandsMenu = NSMenu(title: "Commands")
         commandsMenu.delegate = self
-        for action in [CommandAction.findFiles, .synchronizeDirs, .multiRename, .changeAttributes, .packFiles, .unpackFiles, nil, .openTerminal, .openInFinder, .swapPanels] {
+        for action in [CommandAction.findFiles, .synchronizeDirs, .multiRename, .changeAttributes, .packFiles, .unpackFiles, nil, .openTerminal, .openInFinder, .openCommandBrowser, .showCommandHistory, .swapPanels] {
             guard let action = action else { commandsMenu.addItem(.separator()); continue }
             let item = NSMenuItem(title: Self.menuTitles[action] ?? action.label, action: #selector(netCommand(_:)), keyEquivalent: "")
             item.target = self
@@ -613,6 +550,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         return false
+    }
+
+    public func applicationWillTerminate(_ notification: Notification) {
+        CommandProcessRunner.terminateAll()
     }
 }
 

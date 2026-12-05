@@ -2,10 +2,11 @@ import AppKit
 import UniformTypeIdentifiers
 
 /// Configuration → Options, modelled on Total Commander's Options dialog: a page list on the left,
-/// the selected page on the right, OK / Cancel at the bottom.
+/// the selected page on the right, Apply / Cancel / OK at the bottom.
 /// Pages: General, Panels, Selection & Mouse, Quick Search, Operations, Appearance and Shortcuts.
 /// Changes apply live: each edit is saved at once and shows in the main window. OK (or closing the
-/// window) keeps them; Cancel restores the settings from when the dialog was opened.
+/// window) keeps them; Apply keeps them and stays open; Cancel restores the settings from when the
+/// dialog was opened, or from the last Apply.
 public final class OptionsWindowController: NSWindowController, NSWindowDelegate {
     private let store: SettingsStore
     /// The settings being edited. Every change is saved straight away (live), except while
@@ -18,14 +19,25 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
             var new = working
             if new.quickLocations == oldValue.quickLocations { new.quickLocations = store.settings.quickLocations }
             store.save(new)
+            updateApplyButton()
         }
     }
     private var isLive = false
-    /// What Cancel goes back to.
-    private(set) var original: Settings
+    /// What Cancel goes back to: the settings from when the dialog opened, or from the last Apply.
+    private(set) var original: Settings {
+        didSet { updateApplyButton() }
+    }
+    /// Keeps the changes made so far: Cancel no longer undoes them.
+    private(set) lazy var applyButton = button("Apply", action: #selector(applyPressed), key: "")
 
     private var wells: [ThemeSlot: NSColorWell] = [:]
-    private let presetPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let presetPopup: NSPopUpButton = {
+        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        popup.identifier = Translator.keepAsIs   // scheme names, the user's own among them
+        return popup
+    }()
+    /// "Schemes ▾": save as, rename, delete, import, export.
+    private(set) lazy var schemesButton = button("Schemes…", action: #selector(schemesPressed(_:)), key: "")
     private let previewActive: PanelView
     private let previewInactive: PanelView
     private let previewPair: PreviewPair
@@ -80,11 +92,23 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
     let finderPanelControl = NSSegmentedControl(labels: FinderPanel.allCases.map(\.label), trackingMode: .selectOne, target: nil, action: nil)
     private let holdStepper = NSStepper()
     let shortcutsPage = ShortcutsPage()
+    private lazy var commandLinePage = CommandLineOptionsPage(options: working.commandLine)
+    private var commandBrowser: CommandBrowserWindowController?
     private var quickSearchRadios: [NSButton] = []
     private let filterByDefaultCheckbox = NSButton(checkboxWithTitle: "Filter files by default (hide non-matching names)",
                                                    target: nil, action: nil)
-    private let pageList = OptionsPageList(pages: ["General", "Panels", "Selection & Mouse", "Quick Search", "Operations", "Appearance", "Shortcuts"])
+    private let pageList = OptionsPageList(pages: ["General", "Panels", "Formats", "Selection & Mouse", "Quick Search", "Operations",
+                                                   "Confirmations", "FTP", "Appearance", "Shortcuts", "Command Line"])
+    /// Options → Formats, → Confirmations and → FTP (their controls live in `OptionsPages`).
+    private(set) lazy var formatsPage = FormatsOptionsPage(formats: working.display.formats)
+    private(set) lazy var confirmationsPage = ConfirmationsOptionsPage(options: working.operation.confirmations)
+    private(set) lazy var ftpPage = FTPOptionsPage(options: working.ftp)
+    /// General → Language: English or Polski.
+    let languagePopup = NSPopUpButton()
     public var onOpenFTPManager: (() -> Void)?
+    /// Runs a command in the main window's command line (the Command Browser's Run / Test).
+    public var onRunCommand: ((String) -> Void)?
+    public var onClearHistory: (() -> Void)?
     /// Searches every setting: the page list keeps the pages that mention it, matches are highlighted.
     let searchField = NSSearchField()
     private let noMatchLabel = NSTextField(wrappingLabelWithString: "No setting matches.")
@@ -128,6 +152,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         working = store.settings
         isLive = true
         sync()
+        updateApplyButton()
     }
 
     @available(*, unavailable)
@@ -153,7 +178,21 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         let root = NSView()
 
         let sidebar = pageList
-        pages = [buildGeneralPage(), buildPanelsPage(), buildSelectionPage(), buildQuickSearchPage(), buildOperationsPage(), buildColorPage(), shortcutsPage]
+        pages = [buildGeneralPage(), buildPanelsPage(), formatsPage, buildSelectionPage(), buildQuickSearchPage(), buildOperationsPage(),
+                 confirmationsPage, ftpPage, buildColorPage(), shortcutsPage, commandLinePage]
+        formatsPage.onChange = { [weak self] formats in
+            guard let self = self else { return }
+            self.working.display.formats = formats
+            self.previewActive.needsDisplay = true
+            self.previewInactive.needsDisplay = true
+        }
+        confirmationsPage.onChange = { [weak self] options in self?.working.operation.confirmations = options }
+        ftpPage.onChange = { [weak self] options in self?.working.ftp = options }
+        commandLinePage.onChange = { [weak self] opts in
+            self?.working.commandLine = opts
+        }
+        commandLinePage.onOpenCommandBrowser = { [weak self] in self?.openCommandBrowser() }
+        commandLinePage.onClearHistory = { [weak self] in self?.clearHistory() }
         searchField.placeholderString = "Search settings"
         searchField.sendsSearchStringImmediately = true
         searchField.target = self
@@ -166,13 +205,15 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         }
         shortcutsPage.onChange = { [weak self] keys in
             self?.working.keys = keys
+            self?.previewPair.functionBar.keys = keys
             self?.syncShortcutHints()
         }
         sidebar.onSelect = { [weak self] index in self?.showPage(index) }
 
         let ok = button("OK", action: #selector(okPressed), key: "\r")
         let cancel = button("Cancel", action: #selector(cancelPressed), key: "\u{1b}")
-        let buttons = NSStackView(views: [cancel, ok])
+        let buttons = NSStackView(views: [applyButton, cancel, ok])
+        updateApplyButton()
         let exportButton = button("Export…", action: #selector(exportPressed), key: "")
         let importButton = button("Import…", action: #selector(importPressed), key: "")
         let fileButtons = NSStackView(views: [exportButton, importButton])
@@ -229,8 +270,30 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
             buttons.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -m),
             ok.widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth),
             cancel.widthAnchor.constraint(equalTo: ok.widthAnchor),
+            applyButton.widthAnchor.constraint(equalTo: ok.widthAnchor),
         ])
         return root
+    }
+
+    /// The Command Browser edits this dialog's copy of the user commands (OK keeps, Cancel undoes).
+    func openCommandBrowser() {
+        if commandBrowser == nil {
+            commandBrowser = CommandBrowserWindowController(
+                commands: working.commandLine.userCommands,
+                onCommandsChange: { [weak self] commands in self?.setUserCommands(commands) },
+                onExecuteCommand: { [weak self] cmd in self?.onRunCommand?(cmd) })
+        }
+        commandBrowser?.present(commands: working.commandLine.userCommands)
+    }
+
+    /// Clear history: the main window's history when there is one (it would save its copy back).
+    func clearHistory() {
+        if let clear = onClearHistory { clear() } else { CommandHistoryStore().clear() }
+    }
+
+    private func setUserCommands(_ commands: [UserDefinedCommand]) {
+        working.commandLine.userCommands = commands
+        commandLinePage.options = working.commandLine
     }
 
     /// Shows one page and hides the others; also used by the page list.
@@ -291,7 +354,6 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         let commandHit = page === shortcutsPage && !shortcutsPage.actions.isEmpty
         for view in hits where page !== shortcutsPage {
             view.wantsLayer = true
-            view.layer?.cornerRadius = 3
             view.layer?.backgroundColor = NSColor.systemYellow.withAlphaComponent(0.35).cgColor
             highlighted.append(view)
         }
@@ -401,7 +463,15 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         appsGrid.rowSpacing = 6
         appsGrid.row(at: 3).topPadding = 8
 
+        languagePopup.addItems(withTitles: AppLanguage.allCases.map(\.label))
+        languagePopup.target = self
+        languagePopup.action = #selector(languageChosen)
+        let languageRow = NSStackView(views: [NSTextField(labelWithString: "Language of menus and dialogs:"), languagePopup])
+        languageRow.spacing = 8
+
         return Self.page("General", sections: [
+            [Self.sectionHeader("Language"), languageRow,
+             Self.hint("Menus, Options and the common dialogs switch at once; some longer texts are still English.")],
             [Self.sectionHeader("Show \(AppConfig.appName) in"), Self.radios(presenceRadios), presenceHint],
             [Self.sectionHeader("Finder"), finderRow],
             [Self.sectionHeader("External Apps"), appsGrid],
@@ -504,6 +574,8 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         }
         let grid = NSGridView(views: rows)
         grid.column(at: 0).xPlacement = .trailing
+        // As wide as the widest label: the hugging grid otherwise cut "Total open transfers:" short.
+        grid.column(at: 0).width = ceil(rows.map { $0[0].intrinsicContentSize.width }.max() ?? 0)
         grid.column(at: 1).xPlacement = .leading
         grid.rowSpacing = AppWindows.Layout.controlSpacing
         grid.columnSpacing = 10
@@ -578,7 +650,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
 
         presetPopup.target = self
         presetPopup.action = #selector(presetChosen)
-        let presetRow = NSStackView(views: [NSTextField(labelWithString: "Scheme:"), presetPopup])
+        let presetRow = NSStackView(views: [NSTextField(labelWithString: "Scheme:"), presetPopup, schemesButton])
         presetRow.spacing = 8
 
         // Two label/well pairs per row.
@@ -587,12 +659,11 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         let previewLabel = Self.sectionHeader("Preview")
         let preview = previewPair
         preview.translatesAutoresizingMaskIntoConstraints = false
-        preview.heightAnchor.constraint(equalToConstant: 215).isActive = true
+        preview.heightAnchor.constraint(equalToConstant: PreviewPair.preferredHeight).isActive = true
 
         previewInput.isEditable = false
         previewInput.isSelectable = false
         previewInput.wantsLayer = true
-        previewInput.layer?.cornerRadius = 5
         previewInput.layer?.borderWidth = 1.5
         previewInput.widthAnchor.constraint(equalToConstant: 140).isActive = true
         previewCheckbox.state = .on
@@ -648,6 +719,10 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         ]
         for (box, on) in checkboxes { box.state = on ? .on : .off }
         Self.selectRadio(presenceRadios, at: AppPresence.allCases.firstIndex(of: working.display.presence) ?? 0)
+        languagePopup.selectItem(at: AppLanguage.allCases.firstIndex(of: working.display.language) ?? 0)
+        formatsPage.formats = working.display.formats
+        confirmationsPage.options = working.operation.confirmations
+        ftpPage.options = working.ftp
         syncOperationControls()
         shortcutsPage.bindings = working.keys
     }
@@ -742,7 +817,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
     }
 
     private func makeColorSlotViews(_ slot: ThemeSlot) -> [NSView] {
-        let well = NSColorWell()
+        let well = SquareColorWell()
         well.target = self
         well.action = #selector(wellChanged(_:))
         well.translatesAutoresizingMaskIntoConstraints = false
@@ -760,24 +835,15 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         for (slot, well) in wells {
             well.color = working.theme[slot].nsColor
         }
-        presetPopup.removeAllItems()
-        presetPopup.addItems(withTitles: Theme.presets.map(\.name))
-        if let match = Theme.presets.first(where: { $0.theme == working.theme }) {
-            presetPopup.selectItem(withTitle: match.name)
-        } else {
-            presetPopup.addItem(withTitle: Self.customTitle)
-            presetPopup.selectItem(withTitle: Self.customTitle)
-        }
-        previewActive.theme = working.theme
-        previewInactive.theme = working.theme
-        previewPair.activeTabBar.theme = working.theme
-        previewPair.inactiveTabBar.theme = working.theme
+        fillSchemeMenu()
+        previewPair.apply(working.theme, keys: working.keys)
         updateAccentPreview()
     }
 
     private func updateAccentPreview() {
         let accent = working.theme.accent.nsColor
-        previewApplyButton.bezelColor = accent
+        (previewApplyButton.cell as? SquareButtonCell)?.showsAsActive = true
+        previewApplyButton.bezelColor = accent   // the outline of the default button, in the accent being chosen
         previewCheckbox.contentTintColor = accent
         previewInput.layer?.borderColor = accent.withAlphaComponent(0.75).cgColor
     }
@@ -786,22 +852,165 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         guard let slot = wells.first(where: { $0.value === sender })?.key else { return }
         working.theme[slot] = RGBColor(sender.color)
         // Only the menu and preview need refreshing; resetting the wells would fight the colour panel.
-        let match = Theme.presets.first(where: { $0.theme == working.theme })
-        if presetPopup.item(withTitle: Self.customTitle) == nil && match == nil {
-            presetPopup.addItem(withTitle: Self.customTitle)
-        }
-        presetPopup.selectItem(withTitle: match?.name ?? Self.customTitle)
-        previewActive.theme = working.theme
-        previewInactive.theme = working.theme
-        previewPair.activeTabBar.theme = working.theme
-        previewPair.inactiveTabBar.theme = working.theme
+        fillSchemeMenu()
+        previewPair.apply(working.theme, keys: working.keys)
         updateAccentPreview()
     }
 
     @objc private func presetChosen() {
-        guard let preset = Theme.presets.first(where: { $0.name == presetPopup.titleOfSelectedItem }) else { return }
-        working.theme = preset.theme
+        guard let scheme = SchemeLibrary.all(working.savedSchemes).first(where: { $0.name == presetPopup.titleOfSelectedItem })
+        else { return }
+        working.theme = scheme.theme
         sync()
+    }
+
+    // MARK: Colour schemes
+
+    /// The scheme menu: the built-in schemes, then the saved ones, then "Custom" when the colours
+    /// are none of them; the scheme the colours are is selected: `prefer` (or the one selected until
+    /// now) when its colours are the ones in use, else the first with these colours.
+    private func fillSchemeMenu(prefer: String? = nil) {
+        let preferred = prefer ?? presetPopup.titleOfSelectedItem
+        presetPopup.removeAllItems()
+        presetPopup.addItems(withTitles: Theme.presets.map(\.name))
+        if !working.savedSchemes.isEmpty {
+            presetPopup.menu?.addItem(.separator())
+            for scheme in working.savedSchemes { presetPopup.menu?.addItem(withTitle: scheme.name, action: nil, keyEquivalent: "") }
+        }
+        let all = SchemeLibrary.all(working.savedSchemes)
+        if let name = all.first(where: { $0.name == preferred && $0.theme == working.theme })?.name
+            ?? SchemeLibrary.name(of: working.theme, in: working.savedSchemes) {
+            presetPopup.selectItem(withTitle: name)
+        } else {
+            presetPopup.addItem(withTitle: Self.customTitle)
+            presetPopup.selectItem(withTitle: Self.customTitle)
+        }
+    }
+
+    /// The saved scheme chosen in the menu (nil for a built-in one or "Custom").
+    var selectedSavedScheme: String? {
+        guard let title = presetPopup.titleOfSelectedItem else { return nil }
+        return working.savedSchemes.contains { $0.name == title } ? title : nil
+    }
+
+    /// The scheme actions, under the button. Rename and Delete are for saved schemes only: the
+    /// built-in ones stay as they are.
+    func schemesMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let saved = selectedSavedScheme != nil
+        let items: [(String, Selector, Bool)] = [
+            ("Save As…", #selector(saveSchemeAs), true),
+            ("Rename…", #selector(renameScheme), saved),
+            ("Delete…", #selector(deleteScheme), saved),
+            ("Import…", #selector(importScheme), true),
+            ("Export…", #selector(exportScheme), true),
+        ]
+        for (i, (title, action, enabled)) in items.enumerated() {
+            if i == 3 { menu.addItem(.separator()) }
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.isEnabled = enabled
+            if !enabled { item.toolTip = "Built-in schemes cannot be renamed or deleted." }
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func schemesPressed(_ sender: NSButton) {
+        Modal.popUp(schemesMenu(), at: NSPoint(x: 0, y: sender.isFlipped ? sender.bounds.height + 2 : -2), in: sender)
+    }
+
+    /// Asks for a scheme name (nil: cancelled). Replaceable in tests.
+    var askSchemeName: (_ title: String, _ message: String, _ name: String, _ ok: String) -> String? = { title, message, name, ok in
+        let (alert, field) = AlertPrompts.textAlert(title: title, message: message, defaultValue: name, okTitle: ok)
+        guard Modal.run(alert) == .alertFirstButtonReturn else { return nil }
+        return field.stringValue
+    }
+
+    /// Asks before a saved scheme is deleted. Replaceable in tests.
+    var confirmSchemeDeletion: (String) -> Bool = { name in
+        Modal.run(OptionsWindowController.deleteSchemeAlert(name: name)) == .alertFirstButtonReturn
+    }
+
+    static func deleteSchemeAlert(name: String) -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Delete the scheme “\(name)”?"
+        alert.informativeText = "The colours in use now stay as they are."
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        return alert
+    }
+
+    /// Runs a change to the saved schemes; a refused one (a name taken, a built-in scheme) is told.
+    /// `selectNew`: the scheme the change added (at the end) is selected; else the selection stays.
+    private func changeSchemes(selectNew: Bool = false, renamed: (from: String, to: String)? = nil,
+                               _ change: () throws -> [SavedScheme]) {
+        do {
+            let before = presetPopup.titleOfSelectedItem
+            working.savedSchemes = try change()
+            let renamedTo = renamed.flatMap { r in before == r.from ? working.savedSchemes.first { $0.name.caseInsensitiveCompare(r.to.trimmingCharacters(in: .whitespaces)) == .orderedSame }?.name : nil }
+            fillSchemeMenu(prefer: selectNew ? working.savedSchemes.last?.name : renamedTo ?? before)
+        } catch let e as SearchValidationError {
+            report(e.message)
+        } catch {
+            report(error.localizedDescription)
+        }
+    }
+
+    /// Saves the colours in use under a new name.
+    @objc func saveSchemeAs() {
+        let current = presetPopup.titleOfSelectedItem ?? ""
+        let suggestion = SchemeLibrary.unique(current == Self.customTitle || SchemeLibrary.isBuiltIn(current) ? "My scheme" : current,
+                                              in: working.savedSchemes)
+        guard let name = askSchemeName("Save colour scheme", "Save the colours in use as:", suggestion, "Save") else { return }
+        changeSchemes(selectNew: true) { try SchemeLibrary.saving(working.theme, as: name, in: working.savedSchemes) }
+    }
+
+    @objc func renameScheme() {
+        guard let old = selectedSavedScheme,
+              let name = askSchemeName("Rename colour scheme", "New name for “\(old)”:", old, "Rename") else { return }
+        changeSchemes(renamed: (old, name)) { try SchemeLibrary.renaming(old, to: name, in: working.savedSchemes) }
+    }
+
+    @objc func deleteScheme() {
+        guard let name = selectedSavedScheme, confirmSchemeDeletion(name) else { return }
+        changeSchemes { try SchemeLibrary.deleting(name, in: working.savedSchemes) }
+    }
+
+    /// Reads a scheme file (or a settings file's colours), adds it to the saved schemes and uses it.
+    @objc func importScheme() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        Modal.choose(panel, for: window) { [weak self] urls in
+            guard let url = urls.first, let self = self else { return }
+            self.changeSchemes(selectNew: true) {
+                let list = try SchemeLibrary.importing(try Data(contentsOf: url),
+                                                       fallbackName: url.deletingPathExtension().lastPathComponent,
+                                                       into: self.working.savedSchemes)
+                if let added = list.last { self.working.theme = added.theme }
+                return list
+            }
+            self.sync()
+        }
+    }
+
+    /// Writes the colours in use, under the scheme's name, to a file.
+    @objc func exportScheme() {
+        let name = presetPopup.titleOfSelectedItem ?? Self.customTitle
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = name + ".json"
+        panel.allowedContentTypes = [.json]
+        Modal.choose(panel, for: window) { [weak self] urls in
+            guard let url = urls.first, let self = self else { return }
+            do {
+                try SchemeLibrary.export(SavedScheme(name: name, theme: self.working.theme)).write(to: url, options: .atomic)
+            } catch {
+                self.report("Could not export the scheme: \(error.localizedDescription)")
+            }
+        }
     }
 
     @objc private func displayToggled() {
@@ -927,6 +1136,10 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         displayToggled()
     }
 
+    @objc func languageChosen() {
+        working.display.language = AppLanguage.allCases[max(0, languagePopup.indexOfSelectedItem)]
+    }
+
     @objc func autoRefreshChosen(_ sender: NSButton? = nil) {
         let i = sender?.tag ?? autoRefreshRadios.firstIndex { $0.state == .on } ?? 1
         Self.selectRadio(autoRefreshRadios, at: i)
@@ -1012,31 +1225,58 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
 
     /// Asks before an imported file changes "Open terminal here". Replaceable in tests.
     var confirmTerminalChange: (String) -> Bool = { command in
+        Modal.run(OptionsWindowController.terminalChangeAlert(command: command)) == .alertSecondButtonReturn
+    }
+
+    static func terminalChangeAlert(command: String) -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Use the terminal from the imported settings?"
-        alert.informativeText = "Open Terminal Here would start:\n\n\(command)\n\nOnly accept this if you trust where the settings file came from."
+        // The command in the detail panel, in the body's own colour: the one thing to read closely.
+        alert.informativeText = "Open Terminal Here would start this program.\nCommand: \(command)\nOnly accept this if you trust where the settings file came from."
         alert.addButton(withTitle: "Keep My Terminal")
         alert.addButton(withTitle: "Use Imported Terminal")
-        return Modal.run(alert) == .alertSecondButtonReturn
+        return alert
     }
 
     private func report(_ message: String) {
+        Modal.sheet(Self.reportAlert(message), for: window)
+    }
+
+    static func reportAlert(_ message: String) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = "Settings"
         alert.informativeText = message
-        Modal.sheet(alert, for: window)
+        return alert
     }
 
     @objc private func okPressed() {
         window?.close()
     }
 
-    /// Undoes everything changed since the dialog opened.
+    /// Everything changed so far stays (it is already saved and showing): Cancel now goes back to here.
+    @objc private func applyPressed() {
+        shortcutsPage.stopRecording()
+        original = store.settings
+    }
+
+    /// Settings changed since the dialog opened or since the last Apply (quick locations are the panels' own).
+    var hasUnappliedChanges: Bool {
+        var now = working
+        now.quickLocations = original.quickLocations
+        return now != original
+    }
+
+    private func updateApplyButton() {
+        applyButton.isEnabled = hasUnappliedChanges
+    }
+
+    /// Undoes everything changed since the dialog opened (or since the last Apply).
     @objc private func cancelPressed() {
         shortcutsPage.stopRecording()
         isLive = false
         working = original
+        commandLinePage.options = original.commandLine
         var back = original
         back.quickLocations = store.settings.quickLocations   // Cancel is about this dialog's options
         store.save(back)
@@ -1081,12 +1321,18 @@ private struct PreviewLister: DirectoryListing {
     }
 }
 
-/// Two preview panels side by side: the left one drawn active, the right one inactive.
-private final class PreviewPair: NSView {
+/// Two preview panels side by side (the left one drawn active, the right one inactive), with the
+/// command line and the function key buttons under them, as in the main window.
+final class PreviewPair: NSView {
+    static let panelHeight: CGFloat = 196
+    static let preferredHeight = panelHeight + CommandLineBarView.height + FunctionKeyBar.height
+
     let active: PanelView
     let inactive: PanelView
     let activeTabBar = TabBarView()
     let inactiveTabBar = TabBarView()
+    let commandLine = CommandLineBarView()
+    let functionBar = FunctionKeyBar()
 
     init(active: PanelView, inactive: PanelView) {
         self.active = active
@@ -1113,6 +1359,11 @@ private final class PreviewPair: NSView {
         }
         active.isActive = true
         inactive.isActive = false
+        commandLine.directoryPath = "/Preview/dev"
+        commandLine.commandText = "ls -la"
+        commandLine.inputField.refusesFirstResponder = true
+        addSubview(commandLine)
+        addSubview(functionBar)
     }
 
     @available(*, unavailable)
@@ -1120,12 +1371,31 @@ private final class PreviewPair: NSView {
 
     override var isFlipped: Bool { true }
 
+    /// Colours (and the keys the buttons show) of every part of the preview.
+    func apply(_ theme: Theme, keys: KeyBindings) {
+        for panel in [active, inactive] { panel.theme = theme }
+        for bar in [activeTabBar, inactiveTabBar] { bar.theme = theme }
+        commandLine.theme = theme
+        functionBar.theme = theme
+        functionBar.keys = keys
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // The gap between the panels is window background, as in the main window.
+        functionBar.theme.chrome.nsColor.setFill()
+        dirtyRect.fill()
+    }
+
     override func layout() {
         super.layout()
         let gap: CGFloat = 6
         let half = floor((bounds.width - gap) / 2)
-        active.frame = NSRect(x: 0, y: 0, width: half, height: bounds.height)
-        inactive.frame = NSRect(x: half + gap, y: 0, width: bounds.width - half - gap, height: bounds.height)
+        let panelHeight = max(0, bounds.height - CommandLineBarView.height - FunctionKeyBar.height)
+        active.frame = NSRect(x: 0, y: 0, width: half, height: panelHeight)
+        inactive.frame = NSRect(x: half + gap, y: 0, width: bounds.width - half - gap, height: panelHeight)
+        commandLine.frame = NSRect(x: 0, y: panelHeight, width: bounds.width, height: CommandLineBarView.height)
+        functionBar.frame = NSRect(x: 0, y: commandLine.frame.maxY, width: bounds.width, height: FunctionKeyBar.height)
         for (p, bar) in [(active, activeTabBar), (inactive, inactiveTabBar)] {
             bar.frame = NSRect(x: 0, y: p.layoutInfo.driveBar.maxY, width: p.bounds.width, height: TabBarView.height)
         }
@@ -1136,7 +1406,7 @@ private final class PreviewPair: NSView {
 }
 
 /// The page list on the left of the Options dialog.
-private final class OptionsPageList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate {
+final class OptionsPageList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate {
     let pages: [String]
     var onSelect: ((Int) -> Void)?
     private let table = NSTableView()
@@ -1180,10 +1450,13 @@ private final class OptionsPageList: NSScrollView, NSTableViewDataSource, NSTabl
         table.allowsEmptySelection = shown.isEmpty
     }
 
+    /// Shows the page names again in the current language, keeping the selection.
+    func relabel() { show(shown) }
+
     func numberOfRows(in tableView: NSTableView) -> Int { shown.count }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let label = NSTextField(labelWithString: pages[shown[row]])
+        let label = NSTextField(labelWithString: L10n.tr(pages[shown[row]]))
         label.lineBreakMode = .byTruncatingTail
         return AppWindows.centeredCell(label, leading: 6)
     }

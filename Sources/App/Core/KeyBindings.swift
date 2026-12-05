@@ -97,7 +97,7 @@ public enum CommandAction: String, CaseIterable, Codable {
     case openInFinder
     case selectAll, deselectAll, selectSameExtension, deselectSameExtension, restoreSelection, showMarkedOnly
     case copyNames, copyPaths, copyNamesWithDetails, copyPathsWithDetails
-    case compareByDate, compareBySize
+    case compareByDate, compareBySize, compareShowStatus, compareHideSame
     case directoryHotlist
     case multiRename
     case packFiles
@@ -108,6 +108,11 @@ public enum CommandAction: String, CaseIterable, Codable {
     case sortByName, sortByExtension, sortByDate, sortBySize, sortUnsorted, reverseOrder
     case showAllFiles, showPrograms, showCustomFilter
     case toggleHiddenFiles, toggleFunctionKeyBar, toggleFolderBrackets
+    case focusCommandLine, showCommandHistory, insertFileName, insertFullFilePath
+    case insertActivePanelPath, insertInactivePanelPath, insertSelectedFiles
+    case clearCommandLine, toggleCommandLine, openCommandBrowser
+    case executeCommand, executeInTerminal, autocompleteCommand
+    case commandHistoryPrevious, commandHistoryNext, leaveCommandLine
 
     private static let labels: [CommandAction: String] = [
         .cursorUp: "Cursor up",
@@ -170,6 +175,8 @@ public enum CommandAction: String, CaseIterable, Codable {
         .copyPathsWithDetails: "Copy selected full paths with all details to the clipboard (table)",
         .compareByDate: "Compare directories: select newer and missing files",
         .compareBySize: "Compare directories: select files that differ in size, and missing ones",
+        .compareShowStatus: "Compare directories: show same and different files in both panels (toggle)",
+        .compareHideSame: "Compare directories: select newer and missing files, hide the same ones",
         .directoryHotlist: "Directory hotlist: quick locations (Ctrl+D)",
         .multiRename: "Multi-Rename Tool (Ctrl+M)",
         .packFiles: "Pack files…",
@@ -183,9 +190,41 @@ public enum CommandAction: String, CaseIterable, Codable {
         .previousTab: "Previous tab",
         .swapPanels: "Swap panels (left ↔ right, as Ctrl+U in Total Commander)",
         .refresh: "Refresh (re-read folder)",
+        .focusCommandLine: "Focus the command line",
+        .showCommandHistory: "Command line history list",
+        .insertFileName: "Insert the file name under the cursor into the command line",
+        .insertFullFilePath: "Insert the full path under the cursor into the command line",
+        .insertActivePanelPath: "Insert the active panel's folder into the command line",
+        .insertInactivePanelPath: "Insert the other panel's folder into the command line",
+        .insertSelectedFiles: "Insert the selected file names into the command line",
+        .clearCommandLine: "Clear the command line",
+        .toggleCommandLine: "Show the command line",
+        .openCommandBrowser: "Command Browser (internal & user-defined commands)…",
+        .executeCommand: "Command line: run the command",
+        .executeInTerminal: "Command line: run the command in the terminal",
+        .autocompleteCommand: "Command line: complete the command or path",
+        .commandHistoryPrevious: "Command line: previous command from history",
+        .commandHistoryNext: "Command line: next command from history",
+        .leaveCommandLine: "Command line: close the list, clear, or return to the panel",
     ]
 
     public var label: String { Self.labels[self] ?? rawValue }
+
+    /// Where the action's keys work. Command line actions only fire while the command line has
+    /// the focus, so they can reuse panel keys (↑ ↓ ↩ ⇥ Esc) without taking them from the panels.
+    public var scope: ShortcutScope {
+        switch self {
+        case .executeCommand, .executeInTerminal, .autocompleteCommand,
+             .commandHistoryPrevious, .commandHistoryNext, .leaveCommandLine:
+            return .commandLine
+        case .focusCommandLine, .showCommandHistory, .insertFileName, .insertFullFilePath,
+             .insertActivePanelPath, .insertInactivePanelPath, .insertSelectedFiles,
+             .clearCommandLine, .toggleCommandLine, .openCommandBrowser:
+            return .everywhere
+        default:
+            return .panel
+        }
+    }
 
     private static let buttonTitles: [CommandAction: String] = [
         .view: "View", .editFile: "Edit", .copy: "Copy", .move: "Move", .newFolder: "NewFolder",
@@ -196,7 +235,18 @@ public enum CommandAction: String, CaseIterable, Codable {
     public var buttonTitle: String { Self.buttonTitles[self] ?? label }
 }
 
-/// Which keys trigger which action. An action may have several keys; a key belongs to one action.
+/// Where a shortcut is listened for: in the panels, in the command line input, or in both.
+public enum ShortcutScope: String, CaseIterable {
+    case panel, commandLine, everywhere
+
+    /// Whether one key can't serve actions of both scopes (it would be ambiguous where it is pressed).
+    public func overlaps(_ other: ShortcutScope) -> Bool {
+        self == other || self == .everywhere || other == .everywhere
+    }
+}
+
+/// Which keys trigger which action. An action may have several keys; a key belongs to one action
+/// per place it is pressed (a command line key may repeat a panel key, see `ShortcutScope`).
 public struct KeyBindings: Equatable, Codable {
     public private(set) var map: [CommandAction: [KeyCombo]]
 
@@ -259,6 +309,8 @@ public struct KeyBindings: Equatable, Codable {
         .copyPathsWithDetails: [],
         .compareByDate: [],
         .compareBySize: [],
+        .compareShowStatus: [],
+        .compareHideSame: [],
         .directoryHotlist: [KeyCombo(2, .control)],   // ⌃D, as in Total Commander
         .multiRename: [KeyCombo(46, .control)],       // ⌃M
         .packFiles: [KeyCombo(35, [.option, .command])],   // ⌥⌘P
@@ -285,24 +337,53 @@ public struct KeyBindings: Equatable, Codable {
         .toggleFunctionKeyBar: [],
         .toggleFolderBrackets: [],
         .refresh: [KeyCombo(KeyCode.two), KeyCombo(15, .control)],
+        // Command line (Total Commander: Ctrl+Enter, Ctrl+Shift+Enter, Ctrl+P, Alt+F8 / Ctrl+Down).
+        .focusCommandLine: [KeyCombo(KeyCode.j, .control)],
+        .showCommandHistory: [KeyCombo(KeyCode.f8, .option), KeyCombo(KeyCode.down, .control)],
+        .insertFileName: [KeyCombo(KeyCode.returnKey, .control), KeyCombo(KeyCode.keypadEnter, .control)],
+        .insertFullFilePath: [KeyCombo(KeyCode.returnKey, [.control, .shift]), KeyCombo(KeyCode.keypadEnter, [.control, .shift])],
+        .insertActivePanelPath: [KeyCombo(35, .control)],
+        .insertInactivePanelPath: [KeyCombo(17, [.control, .option])],
+        .insertSelectedFiles: [],
+        .clearCommandLine: [],
+        .toggleCommandLine: [],
+        .openCommandBrowser: [],
+        // Only while typing in the command line.
+        .executeCommand: [KeyCombo(KeyCode.returnKey), KeyCombo(KeyCode.keypadEnter)],
+        .executeInTerminal: [KeyCombo(KeyCode.returnKey, .shift), KeyCombo(KeyCode.keypadEnter, .shift)],
+        .autocompleteCommand: [KeyCombo(KeyCode.tab)],
+        .commandHistoryPrevious: [KeyCombo(KeyCode.up)],
+        .commandHistoryNext: [KeyCombo(KeyCode.down)],
+        .leaveCommandLine: [KeyCombo(KeyCode.escape)],
     ])
 
     public func keys(for action: CommandAction) -> [KeyCombo] {
         map[action] ?? []
     }
 
+    /// The action `combo` triggers in the panels.
     public func action(for combo: KeyCombo) -> CommandAction? {
-        CommandAction.allCases.first { keys(for: $0).contains(combo) }
+        action(for: combo, in: .panel)
     }
 
-    /// Adds `combo` to `action`, taking it away from whichever action had it.
-    /// Returns that previous owner, if any.
+    /// The action `combo` triggers where it is pressed (`.panel` or `.commandLine`).
+    public func action(for combo: KeyCombo, in place: ShortcutScope) -> CommandAction? {
+        CommandAction.allCases.first { $0.scope.overlaps(place) && keys(for: $0).contains(combo) }
+    }
+
+    /// The other actions `combo` would clash with if it were added to `action`.
+    public func owners(of combo: KeyCombo, clashingWith action: CommandAction) -> [CommandAction] {
+        CommandAction.allCases.filter { $0 != action && $0.scope.overlaps(action.scope) && keys(for: $0).contains(combo) }
+    }
+
+    /// Adds `combo` to `action`, taking it away from the actions it would clash with.
+    /// Returns the first of those previous owners, if any.
     @discardableResult
     public mutating func add(_ combo: KeyCombo, to action: CommandAction) -> CommandAction? {
-        let previous = self.action(for: combo)
-        if let previous = previous, previous != action { remove(combo, from: previous) }
+        let previous = owners(of: combo, clashingWith: action)
+        for owner in previous { remove(combo, from: owner) }
         appendComboIfMissing(combo, to: action)
-        return previous == action ? nil : previous
+        return previous.first
     }
 
     private mutating func appendComboIfMissing(_ combo: KeyCombo, to action: CommandAction) {
@@ -316,14 +397,18 @@ public struct KeyBindings: Equatable, Codable {
     }
 
     // Stored as {"cursorUp": [{"keyCode":126,"modifiers":0}], ...}. Unknown actions are ignored and
-    // actions missing from saved data keep their default keys (new actions get theirs on upgrade).
+    // actions missing from saved data keep their default keys (new actions get theirs on upgrade),
+    // except keys the saved data already gives to another action in the same place.
     public init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode([String: [KeyCombo]].self)
-        var map = KeyBindings.standard.map
+        var saved: [CommandAction: [KeyCombo]] = [:]
         for (name, combos) in raw {
-            if let action = CommandAction(rawValue: name) { map[action] = combos }
+            if let action = CommandAction(rawValue: name) { saved[action] = combos }
         }
-        self.map = map
+        self.map = saved
+        for (action, combos) in KeyBindings.standard.map where saved[action] == nil {
+            map[action] = combos.filter { owners(of: $0, clashingWith: action).isEmpty }
+        }
     }
 
     public func encode(to encoder: Encoder) throws {

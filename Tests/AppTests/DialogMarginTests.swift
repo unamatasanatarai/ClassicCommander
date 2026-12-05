@@ -85,7 +85,9 @@ public enum DialogMarginTests {
             for title in ["General", "Panels", "Selection & Mouse", "Quick Search", "Operations", "Appearance"] {
                 options.showPage(options.pageIndex(for: title) ?? -1)
                 content.layoutSubtreeIfNeeded()
-                guard let page = content.subviews.first(where: { $0 is NSStackView && !$0.isHidden && $0.subviews.count > 2 }) else {
+                guard let page = content.subviews.first(where: {
+                    $0 is NSStackView && !$0.isHidden && $0.subviews.count > 2 && $0 !== ok.superview   // not the Apply/Cancel/OK row
+                }) else {
                     throw Fail(description: "no page for \(title)")
                 }
                 let frame = page.frame, okFrame = content.convert(ok.frame, from: ok.superview)
@@ -159,7 +161,7 @@ public enum DialogMarginTests {
                 throw Fail(description: "width \(content.bounds.width): " + outside.map { "\(type(of: $0.0)) \($0.1)" }.joined(separator: "; "))
             }
             // The counter's rows sit evenly, one under the other, in one column of equal width.
-            let counter = [tool.startField, tool.stepField, tool.digitsPopup].map {
+            let counter = [tool.startField.superview!, tool.stepField.superview!, tool.digitsField.superview!].map {
                 content.convert($0.alignmentRect(forFrame: $0.frame), from: $0.superview)
             }
             let gaps = [counter[0].midY - counter[1].midY, counter[1].midY - counter[2].midY]
@@ -167,7 +169,39 @@ public enum DialogMarginTests {
                   Set(counter.map { Int($0.minX) }).count == 1, Set(counter.map { Int($0.width) }).count == 1 else {
                 throw Fail(description: "counter rows: \(counter)")
             }
+            // Each arrow pair sits beside its number field, not over it.
+            for (field, stepper) in [(tool.startField, tool.startStepper), (tool.stepField, tool.stepStepper), (tool.digitsField, tool.digitsStepper)] {
+                let f = content.convert(field.alignmentRect(forFrame: field.frame), from: field.superview)
+                let s = content.convert(stepper.alignmentRect(forFrame: stepper.frame), from: stepper.superview)
+                guard s.width >= 10, s.minX >= f.maxX - 1.5, f.width >= 60 else {
+                    throw Fail(description: "stepper \(s) over field \(f)")
+                }
+            }
             tool.close()
+        }
+        testRunner("Dialogs: Esc presses Cancel wherever it is, the only button of an acknowledgement, nothing else") {
+            func pressed(_ titles: [String], by press: (NSWindow) -> Void) -> NSApplication.ModalResponse? {
+                let a = NSAlert()
+                a.messageText = "Trust?"
+                for t in titles { a.addButton(withTitle: t) }
+                var response: NSApplication.ModalResponse?
+                let window = Modal.dialogWindow(for: a) { response = $0 }
+                press(window)
+                return response
+            }
+            let esc = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                       context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                                       isARepeat: false, keyCode: KeyCode.escape)!
+            let viaKey: (NSWindow) -> Void = { $0.keyDown(with: esc) }
+            let viaField: (NSWindow) -> Void = { $0.cancelOperation(nil) }
+            // Cancel first (the safe default, Return): Esc still presses it.
+            guard pressed(["Cancel", "Trust"], by: viaKey) == .alertFirstButtonReturn,
+                  pressed(["Cancel", "Trust"], by: viaField) == .alertFirstButtonReturn,
+                  pressed(["Delete", "Cancel"], by: viaKey) == .alertSecondButtonReturn,
+                  pressed(["OK"], by: viaKey) == .alertFirstButtonReturn,
+                  pressed(["Keep", "Replace"], by: viaKey) == nil else {
+                throw Fail(description: "Esc pressed the wrong button")
+            }
         }
         testRunner("Dialogs: the same margin under and beside the buttons everywhere") {
             func alert(_ title: String, _ info: String, field: Bool = false, style: NSAlert.Style = .informational) -> NSWindow {

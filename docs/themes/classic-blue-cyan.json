@@ -1,0 +1,27 @@
+{
+  "format": "ClassicCommander settings",
+  "theme": {
+    "accent": "#0A63E0",
+    "activePathBackground": "#0000A8",
+    "activePathText": "#FFFFFF",
+    "activeTabBackground": "#FFFFFF",
+    "activeTabText": "#000000",
+    "background": "#0000A8",
+    "background2": "#0000A8",
+    "chrome": "#F4F4F4",
+    "chromeText": "#000000",
+    "cursorBackground": "#00A8A8",
+    "cursorText": "#000000",
+    "directoryText": "#FFFFFF",
+    "headerBackground": "#F4F4F4",
+    "headerText": "#000000",
+    "inactivePathBackground": "#0000A8",
+    "inactivePathText": "#FFFFFF",
+    "lines": "#E5E5E5",
+    "markOnCursorText": "#FFFF55",
+    "markText": "#FFFF55",
+    "tabCloseHover": "#E0301E",
+    "text": "#FFFFFF"
+  },
+  "version": 1
+}

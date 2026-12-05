@@ -13,6 +13,12 @@ final class DiffWindowController: NSWindowController, NSWindowDelegate {
     let statusLabel = NSTextField(labelWithString: "…")
     private let previousButton = NSButton()
     private let nextButton = NSButton()
+    let wrapCheckbox = NSButton(checkboxWithTitle: "Word wrap", target: nil, action: nil)
+    /// Long lines wrap at the window's edge (the choice stays for the next compare while the app runs).
+    static var wrapsLinesByDefault = false
+    private(set) var wrapsLines = DiffWindowController.wrapsLinesByDefault
+    /// Digits of the widest line number: wrapped lines are indented past it.
+    private var numberWidth = 1
     private(set) var diff: TextDiff?
     /// The block shown last (index into diff.blocks).
     private(set) var currentBlock: Int?
@@ -86,6 +92,12 @@ final class DiffWindowController: NSWindowController, NSWindowDelegate {
         configureNavButton(nextButton, symbol: "arrow.down", fallback: "↓", label: "Next difference",
                            action: #selector(nextDifference), toolTip: "Next difference (⌥↓ or n)")
 
+        wrapCheckbox.target = self
+        wrapCheckbox.action = #selector(wrapToggled)
+        wrapCheckbox.state = wrapsLines ? .on : .off
+        wrapCheckbox.toolTip = "Wrap long lines at the window's edge (w)"
+        wrapCheckbox.translatesAutoresizingMaskIntoConstraints = false
+
         statusLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .bold)
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.alignment = .center
@@ -154,6 +166,7 @@ final class DiffWindowController: NSWindowController, NSWindowDelegate {
         topBar.translatesAutoresizingMaskIntoConstraints = false
         topBar.addSubview(leftBadge)
         topBar.addSubview(rightBadge)
+        topBar.addSubview(wrapCheckbox)
 
         // Middle vertical divider with vertical navigation stack
         let dividerView = DiffDividerView()
@@ -202,10 +215,14 @@ final class DiffWindowController: NSWindowController, NSWindowDelegate {
             leftBadge.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
 
             rightBadge.leadingAnchor.constraint(equalTo: rightScroll.leadingAnchor, constant: 4),
-            rightBadge.trailingAnchor.constraint(equalTo: rightScroll.trailingAnchor, constant: -4),
+            rightBadge.trailingAnchor.constraint(lessThanOrEqualTo: wrapCheckbox.leadingAnchor, constant: -12),
             rightBadge.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+
+            wrapCheckbox.trailingAnchor.constraint(equalTo: rightScroll.trailingAnchor, constant: -2),
+            wrapCheckbox.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
         ])
 
+        applyWrapping()
         updateButtons()
         return root
     }
@@ -214,7 +231,7 @@ final class DiffWindowController: NSWindowController, NSWindowDelegate {
 
     func showError(_ message: String) {
         statusLabel.stringValue = message
-        statusLabel.textColor = .systemRed
+        statusLabel.textColor = AppWindows.errorText
         updateButtons()
     }
 
@@ -227,7 +244,7 @@ final class DiffWindowController: NSWindowController, NSWindowDelegate {
             render(d)
             if d.isIdentical {
                 statusLabel.stringValue = "The files are identical (\(d.rows.count) lines)."
-                statusLabel.textColor = .systemGreen
+                statusLabel.textColor = .secondaryLabelColor
             } else {
                 statusLabel.textColor = .labelColor
                 currentBlock = nil
@@ -240,7 +257,7 @@ final class DiffWindowController: NSWindowController, NSWindowDelegate {
     private func showBinaryComparison(identical: Bool, first: Int64?) {
         diff = nil
         statusLabel.stringValue = Self.binaryStatusMessage(identical: identical, first: first)
-        statusLabel.textColor = identical ? .systemGreen : .systemRed
+        statusLabel.textColor = identical ? .secondaryLabelColor : .labelColor
         let body = NSAttributedString(string: identical ? "" : "(binary file)")
         leftText.textStorage?.setAttributedString(body)
         rightText.textStorage?.setAttributedString(body)
@@ -254,8 +271,97 @@ final class DiffWindowController: NSWindowController, NSWindowDelegate {
     private func render(_ d: TextDiff) {
         let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
         let numberWidth = String(max(d.rows.compactMap(\.leftNumber).max() ?? 0, d.rows.compactMap(\.rightNumber).max() ?? 0)).count
+        self.numberWidth = numberWidth
         leftText.textStorage?.setAttributedString(renderSide(d, left: true, numberWidth: numberWidth, font: font))
         rightText.textStorage?.setAttributedString(renderSide(d, left: false, numberWidth: numberWidth, font: font))
+        alignRows()
+    }
+
+    // MARK: Word wrap
+
+    @objc func wrapToggled() {
+        wrapsLines = wrapCheckbox.state == .on
+        Self.wrapsLinesByDefault = wrapsLines
+        applyWrapping()
+    }
+
+    /// Wrapping: the text is as wide as its scroll view and grows down; else lines run on to the right.
+    private func applyWrapping() {
+        for (view, scroll) in [(leftText, leftScroll), (rightText, rightScroll)] {
+            scroll.hasHorizontalScroller = !wrapsLines
+            view.isHorizontallyResizable = !wrapsLines
+            view.autoresizingMask = wrapsLines ? [.width] : []
+            view.textContainer?.widthTracksTextView = wrapsLines
+            if wrapsLines {
+                view.frame.size.width = scroll.contentSize.width
+                view.textContainer?.containerSize = NSSize(width: scroll.contentSize.width, height: .greatestFiniteMagnitude)
+            } else {
+                view.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+            }
+        }
+        alignRows()
+    }
+
+    /// Keeps the two sides row for row: a line that wraps to more lines than the line beside it gets
+    /// that line padded underneath to the same height. Wrapped lines are indented past the line number.
+    private func alignRows() {
+        guard let leftStore = leftText.textStorage, let rightStore = rightText.textStorage else { return }
+        let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        let indent = ("0" as NSString).size(withAttributes: [.font: font]).width * CGFloat(numberWidth + 1)
+        let leftRows = Self.lineRanges(in: leftStore.string as NSString)
+        let rightRows = Self.lineRanges(in: rightStore.string as NSString)
+        for (store, rows) in [(leftStore, leftRows), (rightStore, rightRows)] {
+            store.beginEditing()
+            for range in rows { store.addAttribute(.paragraphStyle, value: Self.rowStyle(indent: indent, padding: 0), range: range) }
+            store.endEditing()
+        }
+        guard wrapsLines, leftRows.count == rightRows.count else { return }
+        let leftHeights = rowHeights(of: leftText, rows: leftRows)
+        let rightHeights = rowHeights(of: rightText, rows: rightRows)
+        leftStore.beginEditing()
+        rightStore.beginEditing()
+        for i in leftRows.indices {
+            let gap = leftHeights[i] - rightHeights[i]
+            guard abs(gap) > 0.5 else { continue }
+            let (store, range) = gap > 0 ? (rightStore, rightRows[i]) : (leftStore, leftRows[i])
+            store.addAttribute(.paragraphStyle, value: Self.rowStyle(indent: indent, padding: abs(gap)), range: range)
+        }
+        leftStore.endEditing()
+        rightStore.endEditing()
+    }
+
+    private static func rowStyle(indent: CGFloat, padding: CGFloat) -> NSParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        style.headIndent = indent
+        style.paragraphSpacing = padding
+        return style
+    }
+
+    /// The height each row takes as laid out (more than one line when it wraps).
+    private func rowHeights(of view: NSTextView, rows: [NSRange]) -> [CGFloat] {
+        guard let layout = view.layoutManager, let container = view.textContainer else { return Array(repeating: 0, count: rows.count) }
+        layout.ensureLayout(for: container)
+        return rows.map { range in
+            let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            return layout.boundingRect(forGlyphRange: glyphs, in: container).height
+        }
+    }
+
+    /// The ranges of the text's lines, each with its line break.
+    static func lineRanges(in text: NSString) -> [NSRange] {
+        var ranges: [NSRange] = []
+        var index = 0
+        while index < text.length {
+            let range = text.lineRange(for: NSRange(location: index, length: 0))
+            ranges.append(range)
+            index = NSMaxRange(range)
+        }
+        return ranges
+    }
+
+    /// Wrapped lines take a new width: the sides are lined up again.
+    func windowDidResize(_ notification: Notification) {
+        if wrapsLines { alignRows() }
     }
 
     private func renderSide(_ d: TextDiff, left: Bool, numberWidth: Int, font: NSFont) -> NSAttributedString {
@@ -365,6 +471,11 @@ final class DiffWindowController: NSWindowController, NSWindowDelegate {
         let option = event.modifierFlags.contains(.option)
         if isNextKey(event, ch: ch, option: option) { nextDifference(); return true }
         if isPrevKey(event, ch: ch, option: option) { previousDifference(); return true }
+        if ch == "w" && !option {
+            wrapCheckbox.state = wrapsLines ? .off : .on
+            wrapToggled()
+            return true
+        }
         if event.keyCode == 53 { window?.performClose(nil); return true }
         return false
     }

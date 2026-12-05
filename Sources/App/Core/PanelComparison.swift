@@ -31,6 +31,55 @@ public enum PanelComparison {
         return result
     }
 
+    /// How an entry compares with the entry of the same name in the other panel.
+    public enum Status: Equatable {
+        /// Same kind, size and date (folders: present on both sides).
+        case same
+        /// Both sides have it, and this one is newer (or differs in size at the same date).
+        case newer
+        /// Both sides have it, and this one is older.
+        case older
+        /// Only this panel has it.
+        case onlyHere
+    }
+
+    /// Select → Show Same and Different Files: the status of every entry in both panels, by name.
+    /// Folders are compared by name only; a file against a folder of the same name counts as newer
+    /// on both sides (they differ).
+    public static func statuses(left: [FileEntry], right: [FileEntry], tolerance: TimeInterval = 2)
+        -> (left: [String: Status], right: [String: Status]) {
+        var l: [String: FileEntry] = [:], r: [String: FileEntry] = [:]
+        for e in left where e.kind != .parent { l[e.name] = e }
+        for e in right where e.kind != .parent { r[e.name] = e }
+        var out: (left: [String: Status], right: [String: Status]) = ([:], [:])
+        for (name, a) in l {
+            guard let b = r[name] else { out.left[name] = .onlyHere; continue }
+            let (sa, sb) = pairStatus(a, b, tolerance: tolerance)
+            out.left[name] = sa
+            out.right[name] = sb
+        }
+        for name in r.keys where l[name] == nil { out.right[name] = .onlyHere }
+        return out
+    }
+
+    private static func pairStatus(_ a: FileEntry, _ b: FileEntry, tolerance: TimeInterval) -> (Status, Status) {
+        if a.kind != b.kind { return (.newer, .newer) }
+        guard a.kind == .file else { return (.same, .same) }
+        let gap = (a.modified ?? .distantPast).timeIntervalSince(b.modified ?? .distantPast)
+        if gap > tolerance { return (.newer, .older) }
+        if gap < -tolerance { return (.older, .newer) }
+        return sizesDiffer(a, b) ? (.newer, .newer) : (.same, .same)
+    }
+
+    /// "12 same · 3 different · 4 only left · 2 only right".
+    public static func summary(_ s: (left: [String: Status], right: [String: Status])) -> String {
+        let same = s.left.values.filter { $0 == .same }.count
+        let different = s.left.values.filter { $0 == .newer || $0 == .older }.count
+        let onlyLeft = s.left.values.filter { $0 == .onlyHere }.count
+        let onlyRight = s.right.values.filter { $0 == .onlyHere }.count
+        return "\(same) same · \(different) different · \(onlyLeft) only left · \(onlyRight) only right"
+    }
+
     private static func comparePair(
         name: String,
         a: FileEntry,

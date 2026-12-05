@@ -291,6 +291,7 @@ public enum ZipArchive {
     }
 
     /// Packs `items` (relative to `sourceDirectory`) into `archiveURL`, using 7zip if available or `/usr/bin/zip`.
+    /// `onProcess` gets the running zip/7z process (on this thread), so it can be stopped.
     public static func pack(items: [FileEntry], from sourceDirectory: URL, to archiveURL: URL, onProcess: ((Process) -> Void)? = nil) throws {
         guard !items.isEmpty else { return }
         try FileManager.default.createDirectory(at: archiveURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -306,8 +307,8 @@ public enum ZipArchive {
         }
         let errPipe = Pipe()
         proc.standardError = errPipe
-        onProcess?(proc)
         try proc.run()
+        onProcess?(proc)   // only once it runs: terminating a task that never launched raises
         let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
         proc.waitUntilExit()
         guard proc.terminationStatus == 0 else {

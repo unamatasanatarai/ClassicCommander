@@ -108,12 +108,13 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
 
     /// Status, file and size of the selected job's files, each column sortable.
     private func buildFilesTable() -> NSScrollView {
-        for (id, title, width) in [("state", "Status", 130), ("file", "File", 360), ("size", "Size", 110)] {
+        for (id, title, width) in [("state", "", 28), ("file", "File", 460), ("size", "Size", 110)] {
             let c = NSTableColumn(identifier: .init(id))
             c.title = title
             c.width = CGFloat(width)
-            c.minWidth = 70
-            c.resizingMask = id == "file" ? [.autoresizingMask, .userResizingMask] : .userResizingMask
+            c.minWidth = id == "state" ? 28 : 70
+            c.resizingMask = id == "file" ? [.autoresizingMask, .userResizingMask] : id == "state" ? [] : .userResizingMask
+            if id == "state" { c.maxWidth = 28; c.headerToolTip = "Status" }
             c.sortDescriptorPrototype = NSSortDescriptor(key: id, ascending: true)
             if id == "size" { c.headerCell.alignment = .right }
             files.addTableColumn(c)
@@ -318,7 +319,7 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
         case .pending: return pendingStatus(of: job, at: index)
         case .done: return (doneLabel(for: job, at: index), .systemGreen)
         case .skipped(let why): return ("Skipped: \(why)", .systemOrange)
-        case .failed(let why): return ("Failed: \(why)", .systemRed)
+        case .failed(let why): return ("Failed: \(why)", AppWindows.errorText)
         }
     }
 
@@ -421,22 +422,21 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
         }
     }
 
-    /// A cell with a tinted SF Symbol before its label.
-    static func iconCell(_ symbol: String, _ tint: NSColor, _ label: NSTextField) -> NSTableCellView {
+    /// The status as its icon alone; the words ("Failed: …") are its tooltip and accessibility label.
+    static func statusIcon(_ symbol: String, _ tint: NSColor, _ text: String) -> NSTableCellView {
         let cell = NSTableCellView()
-        let icon = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
+        let icon = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: text) ?? NSImage())
         icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
         icon.contentTintColor = tint
+        icon.toolTip = text
+        icon.setAccessibilityLabel(text)
         cell.imageView = icon
-        cell.textField = label
-        for v in [icon, label] { v.translatesAutoresizingMaskIntoConstraints = false; cell.addSubview(v) }
+        cell.toolTip = text
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(icon)
         NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
+            icon.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
             icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 16),
-            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
-            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
-            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
         return cell
     }
@@ -449,11 +449,7 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
         switch column {
         case "state":
             let (text, color) = Self.status(of: job, at: index)
-            let label = NSTextField(labelWithString: text)
-            label.textColor = color
-            label.toolTip = text
-            label.lineBreakMode = .byTruncatingTail
-            return Self.iconCell(Self.symbol(of: job, at: index), color, label)
+            return Self.statusIcon(Self.symbol(of: job, at: index), color, text)
         case "size":
             let label = NSTextField(labelWithString: item.isFolder ? "folder" : EntryFormatter.shared.size(item.size, as: sizeFormat))
             label.alignment = .right
@@ -483,7 +479,7 @@ final class QueueJobCell: NSTableCellView {
         statusLabel = NSTextField(labelWithString: status)
         speedLabel = NSTextField(labelWithString: speed)
         bytesLabel = NSTextField(labelWithString: bytes)
-        statusColor = failed ? .systemRed : .labelColor
+        statusColor = failed ? AppWindows.errorText : .labelColor
         self.onCancel = onCancel
         self.onRetry = onRetry
         super.init(frame: .zero)

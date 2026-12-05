@@ -78,6 +78,9 @@ public final class FTPClient: RemoteClient {
     public private(set) var entryPath: String?
     /// For automatic listing: MLSD stays on until the server rejects it.
     private var useMLSD = true
+    /// Options → FTP (retries, stall limit, active-mode ports, log); the app's current ones unless a test sets its own.
+    var options: FTPOptions { optionsOverride ?? FTPOptions.current }
+    var optionsOverride: FTPOptions?
 
     public init(profile: FTPProfile, password: String?) {
         self.profile = profile
@@ -107,7 +110,7 @@ public final class FTPClient: RemoteClient {
     /// curl options for every call. The second value is the config text fed on stdin (credentials).
     func baseArguments(textMode: Bool = false) -> (args: [String], config: String) {
         var args = ["--disable", "-K", "-", "--silent", "--show-error", "--path-as-is",
-                    "--connect-timeout", "20", "--speed-limit", "1", "--speed-time", "90"]
+                    "--connect-timeout", "20"] + options.curlArguments
         appendSecurityAndTransferArgs(to: &args, textMode: textMode)
         for command in profile.commandsAfterLogin where !command.trimmingCharacters(in: .whitespaces).isEmpty {
             args += ["-Q", command]
@@ -120,7 +123,7 @@ public final class FTPClient: RemoteClient {
     private func appendSecurityAndTransferArgs(to args: inout [String], textMode: Bool) {
         args += securityArgs()
         // Passive mode connects to the control connection's host, never to an address the server names.
-        args += profile.passive ? ["--ftp-pasv", "--ftp-skip-pasv-ip"] : ["--ftp-port", "-"]
+        args += profile.passive ? ["--ftp-pasv", "--ftp-skip-pasv-ip"] : ["--ftp-port", options.activePortArgument]
         if textMode { args.append("--use-ascii") }
     }
 
@@ -232,7 +235,17 @@ public final class FTPClient: RemoteClient {
         let restOut = output.fileHandleForReading.readDataToEndOfFile()
         let restErr = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         lock.lock(); outData.append(restOut); errText += restErr; lock.unlock()
-        return Result(exitCode: process.terminationStatus, output: outData, errorText: redact(errText))
+        let result = Result(exitCode: process.terminationStatus, output: outData, errorText: redact(errText))
+        logRun(extra, result: result)
+        return result
+    }
+
+    /// One log line per curl call: what it did (its arguments; credentials go on stdin, never here)
+    /// and how it ended.
+    private func logRun(_ extra: [String], result: Result) {
+        let firstError = result.errorText.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        let outcome = result.exitCode == 0 ? "OK" : "failed (\(result.exitCode)) \(firstError)"
+        options.log(host: profile.hostAndPort, command: redact(extra.joined(separator: " ")), outcome: outcome)
     }
 
     static func lastPercentage(_ text: String) -> Double? {

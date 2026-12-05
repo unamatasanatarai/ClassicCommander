@@ -484,6 +484,14 @@ enum SelectTests {
             try expect(corner.levels.count == 2 && corner.levels[1].window.frame.maxX <= frame.minX, "submenu to the left")
             corner.close()
 
+            // A select box's menu keeps its current item lit while the mouse is outside it.
+            let select = HeldMenu(menu, at: start)
+            select.keepsHighlightOutside = true
+            select.levels[0].highlighted = 0
+            select.hover(at: NSPoint(x: start.x - 300, y: start.y + 300))
+            try expect(select.levels[0].highlighted == 0, "still lit outside the menu")
+            select.close()
+
             // The real loop: ends on a queued Esc, and when the app is not frontmost.
             let loop = HeldMenu(menu, at: start)
             loop.isActive = { true }
@@ -506,6 +514,51 @@ enum SelectTests {
             NSApp.postEvent(key(53, "\u{1b}"), atStart: true)
             Modal.popUpHeld(menu, at: NSPoint(x: 10, y: 10), in: window.contentView!)
             try expect(target.picked.count == 2, "real menu dismissed")
+
+            // Select boxes open our own menu under themselves: the item picked becomes the value and sends the action.
+            let popup = NSPopUpButton(frame: NSRect(x: 10, y: 10, width: 150, height: 26))
+            popup.addItems(withTitles: ["One", "Two", "Three"])
+            window.contentView!.addSubview(popup)
+            final class Changes: NSObject { var count = 0; @objc func changed(_ sender: Any?) { count += 1 } }
+            let changes = Changes()
+            popup.target = changes
+            popup.action = #selector(Changes.changed(_:))
+            let savedPick = Modal.pickedFromSelect
+            defer { Modal.pickedFromSelect = savedPick }
+            var offered: NSMenu?
+            Modal.pickedFromSelect = { offered = $0; return $0.items[2] }
+            popup.performClick(nil)
+            try expect(offered === popup.menu && popup.indexOfSelectedItem == 2 && changes.count == 1, "picked by keyboard")
+            Modal.pickedFromSelect = { $0.items[1] }
+            let cell = popup.cell as! SquarePopUpButtonCell
+            _ = cell.trackMouse(with: move(.leftMouseDown, .zero), in: popup.bounds, of: popup, untilMouseUp: true)
+            try expect(popup.indexOfSelectedItem == 1 && changes.count == 2, "picked with the mouse")
+            Modal.pickedFromSelect = { _ in nil }
+            popup.performClick(nil)
+            try expect(popup.indexOfSelectedItem == 1 && changes.count == 2, "dismissed: unchanged")
+            // Pull-downs open our menu too, without their title item; the item's own action and the button's run.
+            let pullDown = NSPopUpButton(frame: NSRect(x: 10, y: 40, width: 150, height: 26), pullsDown: true)
+            pullDown.addItems(withTitles: ["Actions", "Copy", "Move"])
+            pullDown.itemArray[2].target = changes
+            pullDown.itemArray[2].action = #selector(Changes.changed(_:))
+            window.contentView!.addSubview(pullDown)
+            var pulled: [String] = []
+            Modal.pickedFromSelect = { menu in pulled = menu.items.map(\.title); return menu.items[1] }
+            pullDown.performClick(nil)
+            try expect(pulled == ["Copy", "Move"] && pullDown.selectedItem?.title == "Move" && changes.count == 3,
+                       "pull-down: \(pulled), \(pullDown.selectedItem?.title ?? "-"), \(changes.count)")
+            // The real menu: under the box, the current item ticked and highlighted; dismissed.
+            Modal.pickedFromSelect = nil
+            try expect(Modal.popUpSelect(menu, under: .zero, in: NSView(), selected: nil) == nil, "no window")
+            NSApp.postEvent(key(53, "\u{1b}"), atStart: true)
+            try expect(Modal.popUpSelect(popup.menu!, under: popup.bounds, in: popup, selected: popup.itemArray[1]) == nil, "Esc: nothing picked")
+            // The tick before the current value.
+            let ticked = NSMenuItem(title: "Ticked", action: nil, keyEquivalent: "")
+            ticked.state = .on
+            let tickView = HeldMenuView(items: [ticked], minWidth: 220)
+            try expect(tickView.frame.width == 220, "as wide as the box")
+            let tickRep = tickView.bitmapImageRepForCachingDisplay(in: tickView.bounds)!
+            tickView.cacheDisplay(in: tickView.bounds, to: tickRep)
         }
 
         testRunner("Quick locations: ▼ / ⌃D menu, save current location, go there, rename, remove") {

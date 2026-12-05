@@ -591,8 +591,11 @@ public enum CoverageTests {
                 let view = window.tableView(window.files, viewFor: window.files.tableColumns[column], row: row)
                 return ((view as? NSTableCellView)?.textField ?? (view as? NSTextField))?.stringValue ?? ""
             }
-            try expect(cellText(0, 0) == "Copied" && cellText(0, 1).hasPrefix("Failed") && cellText(1, 0).hasSuffix("ok.html"),
-                       "statuses: \(cellText(0, 0)) / \(cellText(0, 1))")
+            func status(_ row: Int) -> String {   // icons only: the words are the tooltip
+                (window.tableView(window.files, viewFor: window.files.tableColumns[0], row: row) as? NSTableCellView)?.imageView?.toolTip ?? ""
+            }
+            try expect(status(0) == "Copied" && status(1).hasPrefix("Failed") && cellText(1, 0).hasSuffix("ok.html"),
+                       "statuses: \(status(0)) / \(status(1))")
             try expect(cellText(2, 0) == "18 B", "size: \(cellText(2, 0))")
             for (key, ascending) in [("size", false), ("file", true), ("state", true), ("state", false)] {
                 window.files.sortDescriptors = [NSSortDescriptor(key: key, ascending: ascending)]
@@ -734,7 +737,7 @@ public enum CoverageTests {
             answer(.alertFirstButtonReturn)
             try expect(Modal.run(NSAlert()) == .alertFirstButtonReturn, "run answered")
             // The alert icons draw themselves only when shown: draw them here.
-            for icon in [Modal.warningTriangleIcon(), Modal.errorCircleIcon()] {
+            for icon in [Modal.errorCircleIcon()] {
                 try expect(icon.cgImage(forProposedRect: nil, context: nil, hints: nil) != nil, "icon draws")
             }
             var got: NSApplication.ModalResponse?
@@ -1056,6 +1059,24 @@ public enum CoverageTests {
             diff.leftText.keyDown(with: key(125, "", .option))
             diff.leftText.keyDown(with: key(0, "a"))
             diff.leftText.enclosingScrollView?.contentView.scroll(to: NSPoint(x: 0, y: 40))
+            // Word wrap (w): a long line wraps; the line beside it is padded so the rows stay side by side.
+            let savedWrap = DiffWindowController.wrapsLinesByDefault
+            defer { DiffWindowController.wrapsLinesByDefault = savedWrap }
+            let long = String(repeating: "wrap me ", count: 80)
+            diff.show(.text(TextDiff(left: ["a", long, "c"], right: ["a", "b", "c"])))
+            diff.leftText.keyDown(with: key(13, "w"))
+            try expect(diff.wrapsLines && DiffWindowController.wrapsLinesByDefault, "wrapping")
+            diff.windowDidResize(Notification(name: NSWindow.didResizeNotification))
+            func rowTop(_ view: NSTextView, _ row: Int) -> CGFloat {
+                let range = DiffWindowController.lineRanges(in: view.string as NSString)[row]
+                let glyphs = view.layoutManager!.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                return view.layoutManager!.boundingRect(forGlyphRange: glyphs, in: view.textContainer!).minY
+            }
+            try expect(rowTop(diff.leftText, 2) > rowTop(diff.leftText, 1) + 20, "the long line wrapped")
+            try expect(abs(rowTop(diff.leftText, 2) - rowTop(diff.rightText, 2)) < 1, "rows side by side: \(rowTop(diff.leftText, 2)) \(rowTop(diff.rightText, 2))")
+            diff.wrapCheckbox.performClick(nil)
+            try expect(!diff.wrapsLines, "unwrapped")
+            diff.windowDidResize(Notification(name: NSWindow.didResizeNotification))
             diff.leftText.keyDown(with: key(53, "\u{1b}"))
         }
 
@@ -1474,7 +1495,6 @@ public enum CoverageTests {
             Modal.poppedUp = { _ in }
             if let menu = drives, !menu.items.isEmpty { menu.performActionForItem(at: 0) }
             dialog.tabs.selectTabViewItem(at: 1)
-            send(dialog, "showCalendar:", dialog.dateFromButton)
 
             // Exercise writeUI() with all flags enabled, fractional size, explicit dates, and attribute states
             var fullCfg = dialog.config
@@ -1518,7 +1538,7 @@ public enum CoverageTests {
                 _ = searchItem.has(attr)
             }
             try expect(ChmodDialogController.PermissionState(mode: 0o7755, recursive: false).symbolicString == "rwsr-sr-t", "special bits symbolicString")
-            send(dialog, "calendarPicked")
+            dialog.dateCalendar.picked()
             dialog.tabs.selectTabViewItem(at: 0)
             try click("New search", in: content)
             try click("Cancel", in: content)
@@ -1637,8 +1657,17 @@ public enum CoverageTests {
             Modal.terminated = { quit = true }
             send(app, "quitPressed")
             send(app, "quitPressed")
-            Modal.terminated = {}
             try expect(quit, "double ⌘Q quits")
+            // Options → Confirmations → "Quitting with ⌘Q" off: one press quits.
+            var noQuestion = store.settings
+            noQuestion.operation.confirmations.quitWithCommandQ = false
+            store.save(noQuestion)
+            quit = false
+            send(app, "quitPressed")
+            Modal.terminated = {}
+            try expect(quit, "one ⌘Q quits when the double press is off")
+            noQuestion.operation.confirmations.quitWithCommandQ = true
+            store.save(noQuestion)
             commander.window?.close()
             for w in NSApp.windows where w.title == AppWindows.title("Options") { w.close() }
         }
@@ -1694,18 +1723,63 @@ public enum CoverageTests {
             try expect(galleryItem != nil, "UI Gallery menu found in main menu")
             guard let galleryMenu = galleryItem?.submenu else { throw Fail(description: "gallery menu nil") }
 
-            let titles = galleryMenu.items.compactMap { $0.submenu?.title ?? $0.title }
-            try expect(titles.contains("Windows & Tools"), "Windows & Tools submenu present")
-            try expect(titles.contains("Transfer & Operation Popups"), "Transfer & Operation Popups submenu present")
-            try expect(titles.contains("Dialogs, Prompts & Alerts"), "Dialogs, Prompts & Alerts submenu present")
+            try expect(galleryMenu.items.map(\.title) == ["UI Debug Palette…"], "the menu only opens the palette")
 
             let gallery = UIGallery.shared
             gallery.showGalleryPalette()
-            gallery.openAllTools()
-            gallery.openAllPopups()
-            gallery.openAllDialogs()
-            gallery.openAllWindows()
-            gallery.closeAllGalleryWindows()
+            gallery.showGalleryPalette()   // again: the same palette comes forward
+            guard let palette = gallery.paletteWindow else { throw Fail(description: "no palette") }
+            var buttons: [NSButton] = []
+            func collect(_ v: NSView) { if let b = v as? NSButton { buttons.append(b) }; v.subviews.forEach(collect) }
+            collect(palette.contentView!)
+            let entries = UIGallery.groups.flatMap(\.entries)
+            try expect(Set(entries.map { NSStringFromSelector($0.selector) }).count == entries.count, "each window is listed once")
+            try expect(UIGallery.groups.allSatisfy { $0.entries.count <= 5 }, "groups are small")
+            let withOpenGroup = UIGallery.groups.filter { !$0.together.isEmpty }.count
+            try expect(buttons.filter { $0.title == "Open group" }.count == withOpenGroup, "an Open group button per group that opens together")
+            let entryButtons = buttons.filter { $0.identifier != nil && $0.title != "Open group" }
+            try expect(entryButtons.count == entries.count, "a button per window")
+            buttons.first { $0.title == "Open group" && $0.tag == 0 }?.performClick(nil)
+            buttons.first { $0.identifier?.rawValue == "showControlsShowcase" }?.performClick(nil)
+            try expect(NSApp.windows.contains { $0.isVisible && $0.title.contains("All Controls") }, "the controls showcase opened")
+            // Every button in the showcase does nothing harmful (the queue jobs' cancel / retry, the key's remove).
+            if let showcase = NSApp.windows.first(where: { $0.isVisible && $0.title == ControlsShowcase.title })?.contentView {
+                var pressed = 0
+                func press(_ v: NSView) {
+                    if let b = v as? NSButton, !(b is NSPopUpButton), b.isEnabled, b.image != nil || b.title == "×" || b.title.isEmpty { b.performClick(nil); pressed += 1 }
+                    v.subviews.forEach(press)
+                }
+                press(showcase)
+                // The window shows one tab; the screenshot's side-by-side layout holds every section.
+                press(ControlsShowcase.content(tabbed: false))
+                try expect(pressed >= 3, "showcase buttons pressed: \(pressed)")
+                let tabs = showcase.subviews.compactMap { $0 as? SquareTabView }.first
+                try expect(tabs?.numberOfTabViewItems == 4, "a tab per section")
+            }
+            gallery.openGroup(99)   // no such group: nothing
+            for index in UIGallery.groups.indices { gallery.openGroup(index) }
+            // The ones that open one at a time (menus are only reported, not run).
+            var menus: [String] = []
+            var panels = 0, selects = 0
+            Modal.poppedUp = { menus.append($0.title) }
+            Modal.answerPanel = { _ in panels += 1; return [] }
+            Modal.pickedFromSelect = { _ in selects += 1; return nil }
+            defer { Modal.poppedUp = nil; Modal.answerPanel = nil; Modal.pickedFromSelect = nil }
+            for button in entryButtons where button.title.hasPrefix("◦") {
+                button.performClick(nil)
+                gallery.closeAllGalleryWindows()
+            }
+            try expect(["Context", "Quick Locations", "Location", "Synchronize"].allSatisfy(menus.contains) && menus.count >= 8,
+                       "every menu shown: \(menus)")
+            try expect(panels == 3 && selects == 1, "file panels \(panels), select menus \(selects)")
+            buttons.first { $0.title == "Open All" }?.performClick(nil)
+            buttons.first { $0.title == "Close All" }?.performClick(nil)
+            try expect(palette.isVisible, "Close All leaves the palette open")
+            try expect(!NSApp.windows.contains { $0.isVisible && $0.title.contains("All Controls") }, "Close All closed the gallery's windows")
+            // A menu with nowhere to open (a panel outside any window): nothing but a beep.
+            Modal.poppedUp = nil
+            UIGallery().showPanelContextMenu()
+            palette.close()
         }
 
         testRunner("UI: commander chmod local (single & recursive) and remote FTP") {
@@ -1951,18 +2025,12 @@ public enum CoverageTests {
             _ = cmd.matchesOtherPanelSession(targetID: uid, activeID: UUID())
 
             let dummyApp = URL(fileURLWithPath: "/Applications/Terminal.app")
-            Modal.performWorkspaceLaunch(
-                .openFolder(app: dummyApp, folder: tmpDir),
-                result: Modal.LaunchResult { _ in },
-                openFolder: { _, _, _, cb in cb(nil, nil) },
-                openApp: { _, _, cb in cb(nil, nil) }
-            )
-            Modal.performWorkspaceLaunch(
-                .run(app: dummyApp, arguments: ["--help"]),
-                result: Modal.LaunchResult { _ in },
-                openFolder: { _, _, _, cb in cb(nil, nil) },
-                openApp: { _, _, cb in cb(nil, nil) }
-            )
+            let fake = FakeWorkspace()
+            Modal.workspace = fake
+            Modal.performWorkspaceLaunch(.openFolder(app: dummyApp, folder: tmpDir), result: Modal.LaunchResult { _ in })
+            Modal.performWorkspaceLaunch(.run(app: dummyApp, arguments: ["--help"]), result: Modal.LaunchResult { _ in })
+            try expect(fake.openedFolders == [tmpDir] && fake.launched == [dummyApp] && fake.lastArguments == ["--help"],
+                       "folder and app launches go to the workspace")
 
             // TransferProgressWindowController stays fixed-width (480pt) and middle-truncates long paths
             let longPath = "/Users/citizen/Library/Application Support/" + String(repeating: "very-long-folder-name/", count: 8) + "file.txt"
@@ -1973,5 +2041,27 @@ public enum CoverageTests {
             progressVC.window?.layoutIfNeeded()
             try expect((progressVC.window?.frame.width ?? 0) <= 485, "TransferProgressWindow must not grow for long paths")
         }
+    }
+}
+
+/// Stands in for `NSWorkspace` in every test: records what would have been opened, opens nothing.
+final class FakeWorkspace: WorkspaceOpening {
+    var openedFolders: [URL] = []
+    var launched: [URL] = []
+    var lastArguments: [String] = []
+    /// Reported to the caller instead of success.
+    var failure: Error?
+
+    func open(_ urls: [URL], withApplicationAt applicationURL: URL, configuration: NSWorkspace.OpenConfiguration,
+              completionHandler: ((NSRunningApplication?, Error?) -> Void)?) {
+        openedFolders += urls
+        completionHandler?(nil, failure)
+    }
+
+    func openApplication(at applicationURL: URL, configuration: NSWorkspace.OpenConfiguration,
+                         completionHandler: ((NSRunningApplication?, Error?) -> Void)?) {
+        launched.append(applicationURL)
+        lastArguments = configuration.arguments
+        completionHandler?(nil, failure)
     }
 }

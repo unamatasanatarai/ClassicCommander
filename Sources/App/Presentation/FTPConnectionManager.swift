@@ -287,13 +287,13 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
 
     /// The password (or key passphrase) prompt, with "Save in Keychain" (ticked when the profile saves passwords).
     private func askPassword(for profile: FTPProfile) -> (password: String, save: Bool)? {
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        let alert = makePasswordAlert(for: profile, field: field)
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 21))
+        let alert = Self.passwordAlert(for: profile, field: field)
         guard Modal.run(alert) == .alertFirstButtonReturn else { return nil }
         return (field.stringValue, alert.suppressionButton?.state == .on)
     }
 
-    private func makePasswordAlert(for profile: FTPProfile, field: NSSecureTextField) -> NSAlert {
+    static func passwordAlert(for profile: FTPProfile, field: NSSecureTextField) -> NSAlert {
         let alert = NSAlert()
         configurePasswordPromptText(for: profile, on: alert)
         alert.accessoryView = field
@@ -304,13 +304,13 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
         return alert
     }
 
-    private func configurePasswordSuppression(for profile: FTPProfile, on alert: NSAlert) {
+    private static func configurePasswordSuppression(for profile: FTPProfile, on alert: NSAlert) {
         alert.showsSuppressionButton = true
         alert.suppressionButton?.title = profile.usesKeyFile ? "Save passphrase in Keychain" : "Save password in Keychain"
         alert.suppressionButton?.state = profile.savePassword ? .on : .off
     }
 
-    private func configurePasswordPromptText(for profile: FTPProfile, on alert: NSAlert) {
+    private static func configurePasswordPromptText(for profile: FTPProfile, on alert: NSAlert) {
         if profile.usesKeyFile {
             alert.messageText = "Passphrase for the key \(profile.keyFile)"
             alert.informativeText = "Used to unlock the key on this Mac; it is not sent to the server. Leave it empty to use ssh-agent."
@@ -327,19 +327,24 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
     }
 
     @objc private func newURL() {
-        let alert = NSAlert()
-        alert.messageText = "New connection from URL"
-        alert.informativeText = "e.g. ftp://user@ftp.example.com:21/var/www, ftps://… (implicit TLS) or sftp://user@host/path. A password in the URL is moved to the Keychain."
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 24))
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Continue")
-        alert.addButton(withTitle: "Cancel")
+        let (alert, field) = Self.newURLAlert()
         guard Modal.run(alert) == .alertFirstButtonReturn else { return }
         guard let (profile, password) = FTPProfile.fromURL(field.stringValue) else {
             status.stringValue = "That is not an ftp://, ftps:// or sftp:// address."
             return NSSound.beep()
         }
         openEditor(profile, password: password, isNew: true)
+    }
+
+    static func newURLAlert() -> (NSAlert, NSTextField) {
+        let alert = NSAlert()
+        alert.messageText = "New connection from URL"
+        alert.informativeText = "e.g. ftp://user@ftp.example.com:21/var/www, ftps://… (implicit TLS) or sftp://user@host/path. A password in the URL is moved to the Keychain."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 21))
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Continue")
+        alert.addButton(withTitle: "Cancel")
+        return (alert, field)
     }
 
     @objc private func duplicate() {
@@ -349,15 +354,20 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
     }
 
     @objc private func newFolder() {
-        let alert = NSAlert()
-        alert.messageText = "New folder for connections"
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Create")
-        alert.addButton(withTitle: "Cancel")
+        let (alert, field) = Self.newFolderAlert()
         guard Modal.run(alert) == .alertFirstButtonReturn else { return }
         repository.addFolder(field.stringValue)
         reload()
+    }
+
+    static func newFolderAlert() -> (NSAlert, NSTextField) {
+        let alert = NSAlert()
+        alert.messageText = "New folder for connections"
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 21))
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Create")
+        alert.addButton(withTitle: "Cancel")
+        return (alert, field)
     }
 
     @objc func edit() {
@@ -379,7 +389,8 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
 
     @objc private func deleteSelected() {
         guard let node = outline.item(atRow: outline.selectedRow) as? Node else { return NSSound.beep() }
-        guard Modal.run(makeDeleteAlert(for: node)) == .alertFirstButtonReturn else { return }
+        let alert = Self.deleteAlert(folder: node.folder, profileName: node.folder == nil ? selectedProfile?.name : nil)
+        guard Modal.run(alert) == .alertFirstButtonReturn else { return }
         deleteNode(node)
         reload()
     }
@@ -389,13 +400,14 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
         else if let id = node.profileID { repository.delete(id) }
     }
 
-    private func makeDeleteAlert(for node: Node) -> NSAlert {
+    /// Deleting a folder of connections (`folder`) or a saved connection (`profileName`).
+    static func deleteAlert(folder: String?, profileName: String?) -> NSAlert {
         let alert = NSAlert()
-        if let folder = node.folder {
+        if let folder = folder {
             alert.messageText = "Delete the folder “\(folder)”?"
             alert.informativeText = "Its connections move to the top level; no connection settings are lost."
-        } else if let p = selectedProfile {
-            alert.messageText = "Delete the saved connection “\(p.name)”?"
+        } else if let name = profileName {
+            alert.messageText = "Delete the saved connection “\(name)”?"
             alert.informativeText = "Only the saved profile and its stored password are removed. Files on the server are not touched."
         }
         alert.addButton(withTitle: "Delete")

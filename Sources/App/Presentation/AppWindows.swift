@@ -99,6 +99,7 @@ enum AppWindows {
 
     private static var keyObserver: NSObjectProtocol?
     private static var buttonNavMonitor: Any?
+    private static var closeObserver: NSObjectProtocol?
 
     /// Every window's buttons get the one button style (`styleButtons`) when the window becomes key,
     /// so windows built anywhere, and buttons added after they were built, all look the same.
@@ -106,15 +107,47 @@ enum AppWindows {
         if keyObserver == nil {
             keyObserver = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil,
                                                                  queue: .main) { note in
-                if let window = note.object as? NSWindow { styleButtons(in: window) }
+                if let window = note.object as? NSWindow {
+                    styleButtons(in: window)
+                    Translator.translate(window)
+                    ActiveButton.focusActive(in: window)
+                }
+            }
+            // A dialog opens again on its main action, not on the button pressed last time.
+            closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil,
+                                                                   queue: .main) { note in
+                if let window = note.object as? NSWindow { ActiveButton.reset(in: window) }
             }
         }
         if buttonNavMonitor == nil {
             buttonNavMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard let window = event.window, window !== mainWindow else { return event }
-                return handleButtonNav(event, in: window) ? nil : event
+                return handleDialogKey(event, in: window) ? nil : event
             }
         }
+    }
+
+    /// Keys every dialog shares: ↓ opens a combo's list, Return presses the active button, the
+    /// arrows move between buttons. Tab is left to AppKit; the button it lands on becomes active.
+    /// True when the key was used up.
+    static func handleDialogKey(_ event: NSEvent, in window: NSWindow) -> Bool {
+        if openComboList(event, in: window) { return true }
+        if ActiveButton.handleReturn(event, in: window) { return true }
+        if handleButtonNav(event, in: window) { return true }
+        if event.keyCode == KeyCode.tab {
+            // After AppKit has moved the focus (next pass of the run loop, also inside modal dialogs).
+            RunLoop.main.perform(inModes: [.common, .modalPanel]) { ActiveButton.followFocus(in: window) }
+        }
+        return false
+    }
+
+    /// ↓ or ⌥↓ while typing in a combo box opens our list (`ComboList`) instead of AppKit's.
+    static func openComboList(_ event: NSEvent, in window: NSWindow) -> Bool {
+        guard event.keyCode == KeyCode.down,
+              event.modifierFlags.intersection([.command, .control, .shift]).isEmpty,
+              let combo = (window.firstResponder as? NSTextView)?.delegate as? NSComboBox,
+              combo.cell is SquareComboBoxCell, !combo.usesDataSource else { return false }
+        return ComboList.open(for: combo) != nil
     }
 
     /// Moves focus between visible, enabled push buttons using Arrow keys
@@ -124,20 +157,22 @@ enum AppWindows {
         guard !isTextOrTableResponder(window.firstResponder),
               event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return false }
         let currentButton = (window.firstResponder as? NSButton).flatMap { isPushButton($0) ? $0 : nil }
-        if triggerNonDefaultButton(currentButton, keyCode: event.keyCode) { return true }
         return navigateByArrow(keyCode: event.keyCode, from: currentButton, in: window)
     }
 
+    /// From the focused button, or else from the active one (which takes the focus first when it
+    /// can; a disabled one is only a starting point).
     private static func navigateByArrow(keyCode: UInt16, from current: NSButton?, in window: NSWindow) -> Bool {
         guard let direction = arrowDirection(for: keyCode) else { return false }
         if let current = current { return moveButtonFocus(from: current, in: window, direction: direction) }
+        if let active = ActiveButton.active(in: window) {
+            if active.isEnabled {
+                window.makeFirstResponder(active)
+                return true
+            }
+            if moveButtonFocus(from: active, in: window, direction: direction) { return true }
+        }
         return focusInitialOrFirstButton(in: window)
-    }
-
-    private static func triggerNonDefaultButton(_ button: NSButton?, keyCode: UInt16) -> Bool {
-        guard keyCode == 36, let current = button, current.keyEquivalent != "\r" else { return false }
-        current.performClick(nil)
-        return true
     }
 
     private static func isTextOrTableResponder(_ responder: NSResponder?) -> Bool {
@@ -147,10 +182,12 @@ enum AppWindows {
     private static func focusInitialOrFirstButton(in window: NSWindow) -> Bool {
         if let initial = window.initialFirstResponder as? NSButton, isPushButton(initial), initial.isEnabled {
             window.makeFirstResponder(initial)
+            ActiveButton.setActive(initial)
             return true
         }
         if let root = window.contentView, let first = firstPushButton(in: root) {
             window.makeFirstResponder(first)
+            ActiveButton.setActive(first)
             return true
         }
         return false
@@ -189,6 +226,7 @@ enum AppWindows {
         }.min { $0.score < $1.score }
         guard let target = best?.button else { return false }
         window.makeFirstResponder(target)
+        ActiveButton.setActive(target)
         return true
     }
 
@@ -235,7 +273,8 @@ enum AppWindows {
         }
     }
 
-    /// One look for every push button: rounded, regular size, the regular system font.
+    /// One look for every push button: square (`SquareButtonCell`), regular size, the regular system font;
+    /// segmented controls and search fields are made square too (`squareCorners`).
     /// Buttons in the same stack, or the same grid column, are as wide as the widest of them.
     /// Checkboxes, radio buttons, pop-ups, toggle pills (`.recessed`), and compact icon-only
     /// buttons (`.regularSquare` with `.imageOnly`) are left alone; hidden views and the pages
@@ -248,6 +287,7 @@ enum AppWindows {
     }
 
     private static func collectPushButtons(in view: NSView, groups: inout [ObjectIdentifier: [NSButton]], order: inout [ObjectIdentifier]) {
+        squareCorners(of: view)
         if let button = view as? NSButton, isPushButton(button) {
             stylePushButton(button)
             if let key = groupKey(of: button) {
@@ -267,6 +307,71 @@ enum AppWindows {
         }
     }
 
+    /// Segmented controls and search (or other rounded) fields take AppKit's square styles; buttons,
+    /// pop-ups and combo boxes draw square themselves (`SquareControls`).
+    static func squareCorners(of view: NSView) {
+        if let field = view as? NSTextField { matchControlFont(field) }
+        if let grid = view as? NSGridView { alignOnBaselines(grid) }
+        if let stack = view as? NSStackView { alignOnBaselines(stack); attachSteppers(in: stack) }
+        if let secure = view as? NSSecureTextField { SquareSecureTextField.adopt(secure) }
+        if let scroll = view as? NSScrollView { SquareScrollBorder.adopt(scroll) }
+        if let segments = view as? NSSegmentedControl, segments.segmentStyle != .smallSquare {
+            segments.segmentStyle = .smallSquare
+        }
+        if let field = view as? NSTextField, field.isBezeled, field.bezelStyle != .squareBezel,
+           field.bezelStyle == .roundedBezel || field is NSSearchField {
+            field.bezelStyle = .squareBezel
+        }
+    }
+
+    /// A stepper right after its number field sits against it: the two boxes share one border line.
+    static func attachSteppers(in stack: NSStackView) {
+        guard stack.orientation == .horizontal else { return }
+        for (view, next) in zip(stack.arrangedSubviews, stack.arrangedSubviews.dropFirst())
+        where view is NSTextField && next is NSStepper {
+            stack.setCustomSpacing(-1, after: view)
+        }
+    }
+
+    /// Form grids line each label up with its control's text (first baselines). AppKit puts a row's
+    /// views at the top, so a label beside a taller field or pop-up sits too high. Grids that place
+    /// their rows themselves are left alone.
+    static func alignOnBaselines(_ grid: NSGridView) {
+        guard grid.rowAlignment == .none,
+              (0..<grid.numberOfRows).allSatisfy({ grid.row(at: $0).yPlacement == .inherited && grid.row(at: $0).rowAlignment == .inherited })
+        else { return }
+        grid.rowAlignment = .firstBaseline
+    }
+
+    /// A row with a label, a checkbox or a radio button among other controls with text (fields, pop-ups,
+    /// buttons, segments) lines them up on their text, not their middles. Empty spacer views may sit
+    /// between them; rows with anything else (icons, lists) stay centred.
+    static func alignOnBaselines(_ stack: NSStackView) {
+        let views = stack.arrangedSubviews
+        func hasText(_ view: NSView) -> Bool { view is NSTextField || view is NSButton || view is NSSegmentedControl }
+        func isSpacer(_ view: NSView) -> Bool { type(of: view) == NSView.self && view.subviews.isEmpty }
+        func anchorsText(_ view: NSView) -> Bool {
+            if let field = view as? NSTextField { return !field.isEditable }
+            return ((view as? NSButton)?.cell as? SquareButtonCell)?.isToggle == true
+        }
+        guard stack.orientation == .horizontal, stack.alignment == .centerY,
+              views.filter(hasText).count > 1, views.contains(where: anchorsText),
+              views.allSatisfy({ hasText($0) || isSpacer($0) })
+        else { return }
+        stack.alignment = .firstBaseline
+    }
+
+    /// Text fields type in the same font as buttons, pop-ups and checkboxes: AppKit gives a new field the
+    /// 12-point system font, the other controls 13. Fields given a font of their own (another size or
+    /// face) keep it.
+    static func matchControlFont(_ field: NSTextField) {
+        // Set even when it is 13 already: a field with AppKit's default font draws its text a point
+        // lower in the box than one given the same font (which centres it, as in the other boxes).
+        guard field.isEditable, let font = field.font, [12, 13].contains(font.pointSize),
+              font.fontName == NSFont.systemFont(ofSize: 12).fontName else { return }
+        field.font = .systemFont(ofSize: NSFont.systemFontSize)
+    }
+
     /// Push buttons are bordered: checkboxes and radio buttons are not (pop-ups are NSButtons too).
     static func isPushButton(_ button: NSButton) -> Bool {
         button.isBordered && !(button is NSPopUpButton)
@@ -278,9 +383,6 @@ enum AppWindows {
         // Titles drawn in their own colours (Synchronize's arrows) or with underlined mnemonics keep them.
         if !hasCustomTitleStyling(button.attributedTitle) {
             button.font = .systemFont(ofSize: NSFont.systemFontSize)
-        }
-        if button.keyEquivalent == "\r" && button.bezelColor != danger {
-            button.bezelColor = accent
         }
     }
 

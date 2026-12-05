@@ -1,1092 +1,1454 @@
-The key architectural decision is that ClassicCommander will have a **persistent, real Bash session**, not a command executor that launches a new process for every command.
+# **ClassicCommander — Integrated Command Line Specification for macOS**
 
-The command input remains permanently one line (26 pt). SwiftTerm handles terminal emulation behind it, and interactive applications such as `vi` temporarily get a full terminal viewport.
+**Goal:** Reproduce the actual Total Commander command-line experience in ClassicCommander, adapted to macOS.
 
-Below is an implementation-ready specification for Claude Code. It includes architecture, lifecycle, keyboard handling, directory synchronization, testing, and acceptance criteria. I've also included explicit instructions to preserve existing ClassicCommander functionality rather than rewriting unrelated components.
+This is a specification of the functionality, not a redesign into a terminal application.
 
-# ClassicCommander — Built-in Command Line
+The fundamental principle remains:
 
-## Complete Technical Implementation Specification
+**ClassicCommander is a file manager with an integrated command launcher, not a terminal emulator with a file manager attached.**
 
-**Target:** Native macOS application (Swift / AppKit)\
-**Minimum macOS:** 12.7\
-**Shell:** `/usr/bin/env bash` by default\
-**Terminal emulator:** SwiftTerm\
-**Primary UI:** Permanent, single-line command input\
-**Architecture:** One persistent shell process connected to one PTY and one terminal emulator.
+The implementation should use native macOS capabilities and system executables wherever possible. No third-party applications, shell frameworks or external terminal applications should be required.
 
----
+## **1. Product definition**
 
-# 0. Non-negotiable Design Principles
+The command line is a single-line input integrated into the bottom of the ClassicCommander window.
 
-These requirements take precedence over implementation convenience.
+It allows users to:
 
-1. The command input is ALWAYS exactly one line, with a fixed height of 26 pt.
-2. Never turn the command input into a multiline editor.
-3. Never launch a new shell process for every command.
-4. Maintain one persistent shell session so that `cd`, `export`, aliases, functions, variables and shell history persist between commands.
-5. Use real Bash, not a custom command interpreter.
-6. Use SwiftTerm for actual terminal emulation. Do not implement an ANSI parser, PTY implementation or terminal emulator from scratch.
-7. Interactive applications (`vi`, `vim`, `nano`, `top`, `htop`, `less`, `ssh`, `tmux`, etc.) must work as they do in a regular Terminal.
-8. The terminal viewport may expand vertically when an interactive application needs it. This does NOT change the one-line command input.
-9. Preserve existing ClassicCommander architecture, conventions, appearance, keyboard handling and functionality.
-10. Do not rewrite unrelated components.
+- Execute system commands.
+- Launch graphical applications.
+- Launch interactive console applications.
+- Execute scripts.
+- Navigate directories.
+- Execute ClassicCommander internal commands.
+- Pass filenames, paths and selected files to external programs.
+- Recall previously executed commands.
+- Use command completion.
+- Access the operating system without leaving ClassicCommander.
 
-**Important distinction:**
+It is not a permanently embedded shell or terminal.
 
-- Command input: permanently one line.
-- Terminal viewport: can display multiple rows when necessary.
-- Shell: one persistent process shared by both interfaces.
+## **2. UI specification**
 
-# 1. Initial Repository Inspection
+[Baixar Total Commander para Windows e Android, APK | Gizmodo](https://images.openai.com/static-rsc-4/aLAB7xaJ4Kfiwetn2vojR9QIRb97AEVGqXzylB3Cv1KmQu57wiVfXucmHl8ZTGJfbG_Im0dEkDO-0oWbGL7OInSaM0Nz2U2eJxaI0kzBjdS5WHNy9qSuv-ZcZ_nXtwfGnsi_QMQJCRJPxG6AkBqdFNtGFpurcB4l-KjP8Yh5qfE?purpose=inline)
 
-Before writing code:
+[gizmodo.com.br](https://www.gizmodo.com.br/baixar/total-commander?utm_source=chatgpt.com)
 
-1. Inspect the complete project structure.
-2. Read the existing implementations of:
-   - `Settings.swift`
-   - `KeyBindings.swift`
-   - `AppDelegate.swift`
-   - `CommanderView.swift`
-   - `PanelView.swift`
-   - `PanelModel.swift`
-   - `OptionsWindowController.swift`
-3. Inspect existing tests and test infrastructure.
-4. Identify how settings are serialized, migrated and persisted.
-5. Identify how active panel switching and directory navigation work.
-6. Identify the application's macOS deployment target and Swift version.
-7. Identify whether the application uses the App Sandbox and its filesystem access model.
-8. Inspect the existing theme system and how custom AppKit views are styled.
+The command line consists of:
 
-Do not assume the project structure or APIs. Follow the actual codebase.
+1. Command input.
+2. Command history dropdown.
+3. Autocomplete suggestions.
+4. Execution mechanism.
+5. Optional terminal output window when an interactive console process needs it.
 
-# 2. Architecture
+The command input is always exactly one line.
 
-Implement the following logical architecture:
+CLASSICCOMMANDER — BOTTOM COMMAND LINE
 
-```
-CommanderView
-│
-├── Left Panel
-│
-├── Right Panel
-│
-├── CommandLineView
-│   │
-│   ├── TerminalViewport
-│   │   └── SwiftTerm LocalProcessTerminalView
-│   │
-│   └── CommandInputBar (26pt, fixed)
-│       ├── PromptLabel
-│       └── CommandInputField (single line)
-│
-└── FunctionKeyBar
-```
+/Users/me/Projects
 
-The terminal viewport is positioned above the command input bar.
+›
 
-The command input bar is always at the bottom of CommandLineView.
+**git status**
 
-The terminal viewport has three presentation states:
+Single-line native input. No permanent terminal output area.
 
-### State A: Collapsed
+The command line must be:
 
-- No output has been produced.
-- Terminal viewport is hidden.
-- Command input remains visible.
-- Shell remains alive.
+- Available from the main file-manager window.
+- Configurable as visible or hidden.
+- Keyboard accessible.
+- Integrated with both file panels.
+- Independent of the terminal process lifecycle.
 
-### State B: Output drawer
+# **3. Command execution model**
 
-- Ordinary commands produce output.
-- Terminal viewport expands to approximately 180–220 pt.
-- Output is rendered by SwiftTerm.
-- Command input remains visible below it.
-- Output can be collapsed or cleared.
+ClassicCommander must distinguish between three execution categories.
 
-### State C: Interactive terminal
+**A. ClassicCommander internal commands**
 
-- A foreground command requires interaction or continues running.
-- Terminal viewport expands to use the available vertical space above the command input.
-- Keyboard input is routed directly to SwiftTerm.
-- Command input remains one line at the bottom.
-- When the shell returns to its prompt, restore the normal output drawer and command input focus.
+Handled internally
 
-Do not create a second shell process for interactive applications.
+Commands that operate on ClassicCommander itself.
 
-# 3. SwiftTerm Integration
+**B. External graphical applications**
 
-## 3.1 Dependency
+Native macOS launch
 
-Use the official project:
+Applications such as TextEdit, Xcode, Safari and other GUI applications.
 
-[https://github.com/migueldeicaza/SwiftTerm](https://github.com/migueldeicaza/SwiftTerm)
+**C. Shell commands and console programs**
 
-Use Swift Package Manager.
+System shell
 
-Before selecting a version:
+Commands such as `ls`, `git`, `python3`, `vim`, `ssh`, `find` and scripts.
 
-- Inspect the project's Swift version.
-- Inspect the minimum macOS deployment target.
-- Inspect the SwiftTerm release compatibility.
-- Check whether the selected version uses the SwiftTerm 1.x or 2.x API.
-- Pin a compatible, stable release.
-- Do not blindly use APIs from another major version.
+The application must not attempt to implement its own shell language.
 
-The application must continue supporting macOS 12.7.
+Use the system's `/bin/bash` and `/bin/zsh` as available shell executables. Default to the user's configured login shell, with Bash available as an explicit option.
 
-## 3.2 Use LocalProcessTerminalView
+The command line itself is independent of which shell is configured.
 
-Use SwiftTerm's AppKit `LocalProcessTerminalView`.
+## **4. How commands are executed**
 
-It provides:
+The implementation should reproduce Total Commander's execution model, rather than introducing a permanent Bash session.
 
-- PTY allocation.
-- Local process execution.
-- Terminal emulation.
-- ANSI and xterm escape-sequence processing.
-- Cursor positioning and screen management.
-- Alternate screen buffer.
-- Terminal keyboard input.
-- Terminal resizing.
-- Process termination notifications.
+### **Normal execution — Enter**
 
-Do not create a separate custom PTY implementation alongside SwiftTerm.
+When the user presses Enter:
 
-The `LocalProcessTerminalView` should own the shell process and its PTY.
+1. ClassicCommander checks whether the command is an internal command.
+2. If not, it resolves the external command.
+3. It determines the execution mode.
+4. It executes the command using the appropriate native macOS mechanism.
+5. It returns control to the file manager.
 
-Implement an application-level adapter around its public API. Verify the actual API of the selected SwiftTerm version rather than guessing method names.
+For ordinary noninteractive commands, use a native process runner based on Foundation's `Process`.
 
-Relevant documentation:
-
-[https://migueldeicaza.github.io/SwiftTerm/](https://migueldeicaza.github.io/SwiftTerm/)
-
-[https://migueldeicaza.github.io/SwiftTerm/documentation/swiftterm/localprocessterminalview/](https://migueldeicaza.github.io/SwiftTerm/documentation/swiftterm/localprocessterminalview/)
-
-## 3.3 Persistent Shell
-
-Default configuration:
+For commands requiring shell syntax, use the configured shell:
 
 ```
-Executable: /usr/bin/env
-Arguments: bash, -i
-Working directory: active local panel directory
-TERM: xterm-256color
+/bin/zsh -c 'command'
 ```
 
-The shell must be interactive.
+The process working directory must initially be the active panel's directory.
 
-It must retain state between commands.
+Capture:
 
-Examples that must work:
+- Standard output.
+- Standard error.
+- Exit status.
+
+Display command output in a temporary native output window, rather than opening Terminal.app for every simple command.
+
+Examples:
+
+```
+ls -la
+pwd
+find . -name "*.swift"
+git status
+du -sh *
+```
+
+The output window should close automatically when dismissed, or according to a configurable behavior.
+
+### **Keep console open — Shift+Enter**
+
+This should reproduce Total Commander's Shift+Enter behavior.
+
+On macOS, use Apple's built-in Terminal.app.
+
+For example, the user enters:
+
+```
+git status
+```
+
+And presses Shift+Enter.
+
+Expected behavior:
+
+1. ClassicCommander launches Terminal.app.
+2. Terminal opens a new window.
+3. The configured shell executes the requested command.
+4. The command output remains visible.
+5. The user can execute further commands.
+6. The user closes the Terminal window when finished.
+
+This is the macOS equivalent of keeping the CMD window open.
+
+Use AppleScript through macOS Automation or another supported native launch mechanism to instruct Terminal.app to execute the command.
+
+Do not require iTerm2, Alacritty, Kitty or any other third-party terminal application.
+
+## **5. Execution scenarios**
+
+These are the required behaviors.
+
+### **Scenario A — Listing directory contents**
+
+User enters:
+
+```
+ls -la
+```
+
+Presses Enter.
+
+Expected behavior:
+
+- Execute `ls` in the active panel directory.
+- Capture stdout and stderr.
+- Display the result in a temporary output window.
+- Return control to ClassicCommander.
+
+[iTerm2 vs Plain Old Terminal - Which One Is The Best? - Software Development - Articles - Jey Geethan](https://images.openai.com/static-rsc-4/xxUseXMJKpdOtxatK7ZiYIIruiMJoejQdi2iNrE6Ti4T-R4jNloKfXc61c0i6ALp25grsCcHBEky1uFZzNN2y3j8wYLVgszHJYrimXVxl7XlrjbGXnFPVL3h7EFVkakH7etWgZbW047tvUgmjJvg3A_xO1R7nlaPkgcadr1YV8U?purpose=inline)
+
+[jeygeethan.com](https://www.jeygeethan.com/articles/software-development/iterm2-vs-plain-old-terminal-which-one-is-the-best?utm_source=chatgpt.com)
+
+If the user presses Shift+Enter instead:
+
+- Open Terminal.app.
+- Execute `ls -la`.
+- Leave the Terminal window open.
+
+### **Scenario B — Change directory**
+
+User enters:
 
 ```
 cd ~/Documents
-pwd
 ```
 
-```
-export MY_VARIABLE=hello
-echo "$MY_VARIABLE"
-```
+Presses Enter.
+
+Expected behavior:
+
+1. ClassicCommander recognizes `cd` as an internal command.
+2. It expands the path.
+3. It navigates the active panel.
+4. It refreshes the panel.
+5. It does not open Terminal.app.
+
+Support:
 
 ```
-alias ll='ls -la'
-ll
+cd ..
+cd ~
+cd /
+cd /Users/me/Documents
+cd -
 ```
+
+`cd -` should navigate to the previous directory of the active panel.
+
+**Important:** `cd` changes the file manager's panel location. It does not establish a persistent working directory for future commands.
+
+### **Scenario C — Open a graphical editor**
+
+User enters:
+
+```
+open -a TextEdit README.md
+```
+
+Presses Enter.
+
+Expected behavior:
+
+- macOS launches TextEdit.
+- The requested document opens.
+- ClassicCommander stays open.
+- No terminal window is required.
+
+[MacSparky - Blog - The Joy of Text](https://images.openai.com/static-rsc-4/rXeCsAVeBcRt2qDkcQuUH4N_7lXfBb2bekqzpsHFH1cRNZiXq7GfFyioomqg8Q4HR8EFQqSZOq7UE5dbCAUk1wDsAwy8q2ns_lw598I7JgmKUrCJmt1PGfHKHP6K_6rdIRlf01Vqoxu6VnRoM4MDbfnC998Ww1c1yKOUqD6OWLo?purpose=inline)
+
+[macsparkytrial.squarespace.com](https://macsparkytrial.squarespace.com/blog/2011/2/10/the-joy-of-text.html?utm_source=chatgpt.com)
 
 Also support:
 
-- Pipes.
-- Redirections.
-- Environment variables.
-- Shell functions.
-- Background processes.
-- Foreground processes.
-- Shell scripts.
-- Interactive applications.
-
-Do not implement commands individually.
-
-## 3.4 Configurable Shell
-
-The shell is configurable in Settings.
-
-Default:
-
 ```
-/usr/bin/env bash
+open .
+open README.md
+open -a Xcode .
+open -a Safari https://apple.com
 ```
 
-Support executable paths and arguments.
+Use macOS Launch Services and `open` for normal graphical application launching.
 
-Examples:
+### **Scenario D — Open a graphical application directly**
 
-```
-/usr/bin/env bash
-/bin/bash
-/bin/zsh
-/usr/local/bin/fish
-```
-
-Parse the configured command safely.
-
-Do not use `/bin/sh -c` to execute the configured shell string.
-
-For the initial implementation, prioritize Bash integration. Add shell-specific integration for zsh where practical. Other shells must still launch normally, even if some application-specific directory synchronization features are unavailable.
-
-## 3.5 Process Lifecycle
-
-The shell must:
-
-- Start when the command line is enabled.
-- Start in the active local panel directory.
-- Remain alive while the command line is enabled.
-- Stop cleanly when the command line is disabled.
-- Terminate cleanly when ClassicCommander quits.
-- Restart when the configured shell changes.
-- Avoid duplicate shell processes.
-- Report launch failures visibly.
-
-Do not restart the shell when merely switching panels.
-
-# 4. Terminal Input and Command Execution
-
-## 4.1 Normal Command Execution
-
-The user types in `CommandInputField`.
-
-On Return:
-
-1. Read the complete input string.
-2. Ignore empty or whitespace-only submissions.
-3. Add the command to application command history.
-4. Send the command followed by a carriage return to the existing shell's PTY.
-5. Clear the input field.
-6. Show terminal output when available.
-7. Preserve the shell process and all its state.
-
-The command must be sent to the same shell that owns the terminal emulator.
-
-Do not launch a separate `Process` for each command.
-
-## 4.2 Terminal Input Routing
-
-There are two input modes.
-
-**Command input mode:**
-
-- Keyboard input goes to `CommandInputField`.
-- Return submits a command.
-- Ctrl+K navigates older history.
-- Ctrl+J navigates newer history.
-- Cmd+Enter inserts selected filenames.
-- Esc returns focus to panels.
-
-**Interactive terminal mode:**
-
-- Keyboard input goes directly to SwiftTerm.
-- The terminal receives normal key sequences.
-- Arrow keys, function keys, Ctrl combinations and other terminal input work.
-- Mouse input is handled by SwiftTerm when the application requires it.
-- Cmd+Enter remains reserved for ClassicCommander's filename insertion feature if the terminal interaction policy permits it.
-
-Examples:
+User enters:
 
 ```
-vi filename.txt
-nano filename.txt
+/Applications/Calculator.app
+```
+
+The application should recognize that the target is an application bundle and launch it using the native macOS application-launching mechanism.
+
+Also support application executables and paths when valid.
+
+The implementation must distinguish application bundles from ordinary command-line executables.
+
+### **Scenario E — Open an interactive console editor**
+
+User enters:
+
+```
+vim README.md
+```
+
+Presses Enter.
+
+Expected behavior:
+
+1. ClassicCommander recognizes that Vim requires an interactive terminal.
+2. It opens Terminal.app.
+3. Vim starts in the active panel's directory.
+4. The user edits the file.
+5. The user exits Vim.
+6. Terminal remains available according to its normal behavior.
+7. ClassicCommander remains usable.
+
+[Steps To Edit A File In Vim Editor on Mac | Code2care](https://images.openai.com/static-rsc-4/P4t9PZtA6a17V8KYM1mLLHDS-isjQoEDfQ1cBxFIstSCmqeb_cDKB03PUAujKq8Xe_gePxIW__oDfuHlo8O5Pk5vYouGUW3hereBvq5BuZV_EqmNowpedQYJqb4IovuRe_O4ms0cidmc29sbwUYOLWSL0c0_AU30bcw1dQCEo7A?purpose=inline)
+
+[code2care.org](https://code2care.org/howto/steps-to-edit-a-file-in-vim-mac/?utm_source=chatgpt.com)
+
+Other examples:
+
+```
+nano README.md
+vi config.json
+less README.md
 top
-less filename.txt
 htop
 ```
 
-All must be usable.
+`htop` is an optional user-installed executable, not a required dependency.
 
-## 4.3 Switching Between Modes
+### **Scenario F — Open an interactive interpreter**
 
-Do not determine interactivity by inspecting command names.
+User enters:
 
-Use shell integration and foreground-command lifecycle notifications.
+```
+python3
+```
 
-Recommended approach:
+Expected behavior:
 
-- Install a Bash prompt integration hook.
-- Emit an OSC 7 current-directory notification whenever Bash returns to its prompt.
-- Use SwiftTerm's `hostCurrentDirectoryUpdate` callback as a shell-ready notification.
-- Track whether a foreground command is running.
-- Expand the terminal viewport while a command is running.
-- Collapse it back to the normal output drawer when the shell returns to its prompt.
-
-Use a short presentation delay (approximately 150 ms) before expanding the viewport for a foreground command. This avoids unnecessary visual flickering for very short commands.
-
-If the command is still running, expand the terminal viewport.
-
-A long-running command such as `tail -f` must remain interactive until it exits.
-
-Do not assume every foreground command is a TUI. The full terminal viewport is also useful for long-running processes.
-
-# 5. Terminal Viewport
-
-Create a wrapper around SwiftTerm rather than modifying the library.
-
-Responsibilities:
-
-- Terminal rendering.
-- Terminal keyboard focus.
-- Process lifecycle callbacks.
-- Terminal resize handling.
-- Terminal scrollback.
-- Selection and copying.
-- Clipboard integration.
-- Theme configuration.
-
-## 5.1 Appearance
-
-Use ClassicCommander's existing Theme.
-
-Configure:
-
-- Monospaced font.
-- Appropriate font size (approximately 12 pt).
-- Background matching the application's theme.
-- Foreground text matching the theme.
-- Selection colors.
-- Cursor color.
-- ANSI color palette.
-
-Avoid introducing a visually unrelated Terminal.app appearance.
-
-## 5.2 Output Drawer
-
-Normal output drawer:
-
-- Preferred height: 180–220 pt.
-- Maximum height: approximately 220 pt in normal mode.
-- Resizable only if this fits existing layout conventions.
-- Scrollable.
-- Supports text selection and copying.
-
-Interactive terminal mode:
-
-- Expand to the available height.
-- Preserve the fixed 26 pt command input below it.
-- Resize the terminal emulator's PTY dimensions accordingly.
-
-Do not clear terminal state when collapsing the viewport.
-
-## 5.3 Clear and Collapse
-
-Provide small controls in the drawer header:
-
-- Collapse.
-- Clear visible terminal screen.
-
-Clear must send the appropriate terminal clear operation or use SwiftTerm's terminal API. It must not restart Bash or erase shell state.
-
-Collapsing the drawer must not terminate the shell or its foreground command.
-
-# 6. One-Line Command Input
-
-Create a dedicated `CommandInputField`.
-
-Requirements:
-
-- Exactly one line.
-- Fixed height: 26 pt.
-- Never grows vertically.
-- No multiline editing.
-- Horizontal scrolling when the command exceeds available width.
-- Caret positioning and selection.
-- Standard text editing and clipboard shortcuts.
-- Monospaced font.
-- Theme-aware appearance.
-
-Use a custom field editor or an appropriate AppKit key-event handler.
-
-Do not use a multiline NSTextView for command input.
-
-## 6.1 Prompt Label
-
-Display the current working directory.
+- Launch Terminal.app.
+- Start Python interactively.
+- Allow the user to enter Python commands.
+- Keep the interpreter running until exit.
 
 Example:
 
 ```
-~/dev/ClassicCommander $
+>>> print("Hello from ClassicCommander")Hello from ClassicCommander>>> exit()
 ```
 
-Requirements:
-
-- Monospaced font.
-- Shorten paths using `~`.
-- Keep the path readable.
-- Update when the shell changes directory.
-- Update when the active panel changes directory.
-- Use the existing application theme.
-
-The prompt label is a visual indicator, not a second shell prompt.
-
-Configure the shell integration to avoid duplicating a normal Bash prompt in the output viewport.
-
-# 7. Bidirectional Directory Synchronization
-
-This is a core feature.
-
-## 7.1 Shell → Active Panel
-
-When the user executes:
+The same applies to:
 
 ```
-cd ~/Documents
+node
+irb
+sqlite3 database.sqlite
 ```
 
-ClassicCommander must:
-
-1. Detect the new shell working directory.
-2. Update the command prompt label.
-3. Navigate the active local panel to that directory.
-
-Only navigate when:
+However, distinguish interactive and noninteractive execution:
 
 ```
-!activeView.model.isRemote &&
-!activeView.model.isInsideZip
+python3 script.py
 ```
 
-Do not attempt to navigate remote panels or archive contents.
+This can execute through the normal process runner if it does not require terminal interaction.
 
-Use shell integration rather than periodically executing `pwd`.
+### **Scenario G — Open a shell**
 
-Preferred Bash integration:
+User enters:
 
-- Use `PROMPT_COMMAND`.
-- Emit OSC 7 with the current working directory.
-- Use SwiftTerm's directory notification callback.
-- Convert the received file URL to a local URL.
-- Validate the path before navigating the panel.
+```
+zsh
+```
 
-Do not parse arbitrary terminal output to guess the current directory.
+Expected behavior:
 
-Preserve existing user shell configuration wherever possible.
+- Open Terminal.app.
+- Start an interactive Zsh session.
+- Allow normal shell interaction.
+- Preserve the session until the user exits.
 
-## 7.2 Active Panel → Shell
+Also support:
 
-When the active panel changes directory or the user switches active panels:
+```
+bash
+```
 
-1. Determine the active panel.
-2. Check that the command line is enabled.
-3. Check that the panel is local and not inside an archive.
-4. Check that the shell is idle.
-5. Synchronize the shell's working directory.
+```
+/bin/zsh
+```
 
-Send a properly escaped `cd` request.
+```
+/bin/bash
+```
+
+The user should be able to work with the normal macOS shell environment.
+
+### **Scenario H — Execute scripts**
+
+User enters:
+
+```
+./deploy.sh
+```
+
+Expected behavior:
+
+- Execute in the active panel directory.
+- Display stdout and stderr.
+- Return the exit status.
+- Handle executable permissions correctly.
+- Allow scripts to be executed through their interpreter when necessary.
+
+Also:
+
+```
+bash deploy.sh
+zsh deploy.sh
+sh deploy.sh
+```
+
+### **Scenario I — Execute development tools**
+
+Examples:
+
+```
+git status
+composer install
+npm install
+swift build
+xcodebuild
+php artisan
+```
+
+Ordinary commands should execute without opening Terminal.app.
+
+Long-running commands should have a visible running state and an option to interrupt them.
+
+For example:
+
+```
+npm run build
+```
+
+The application must remain responsive.
+
+If the command needs interactive input, it should be launched in Terminal.app.
+
+### **Scenario J — SSH**
+
+User enters:
+
+```
+ssh user@server
+```
+
+Expected behavior:
+
+- Open Terminal.app.
+- Start SSH interactively.
+- Support password/passphrase prompts.
+- Support keyboard interaction.
+- Support Ctrl+C and terminal escape sequences.
+
+Do not attempt to handle SSH password prompts inside the normal command output window.
+
+## **6. Execution-mode detection**
+
+This is an important macOS-specific requirement.
+
+Unlike Windows, macOS does not provide a simple executable subsystem classification that tells ClassicCommander whether an executable requires a console.
+
+Therefore, the application needs an execution-mode resolver.
+
+**User command**
+
+**Resolve execution mode**
+
+**Noninteractive**
+
+ls, git status, find, grep
+
+**Native Process**
+
+Captured output
+
+**Interactive**
+
+vim, ssh, python, top
+
+**Terminal.app**
+
+Interactive session
+
+The resolver should use:
+
+1. Explicit user preference.
+2. Known interactive command registry.
+3. Command-specific execution configuration.
+4. User-defined execution rules.
+
+Examples of known interactive commands:
+
+```
+vim
+vi
+nano
+less
+more
+top
+ssh
+telnet
+python3 (without script arguments)
+node (without script arguments)
+bash
+zsh
+```
+
+Do not rely exclusively on executable names. An executable may behave interactively depending on its arguments.
+
+Provide three execution modes:
+
+| Mode      | Behavior                                   |
+| --------- | ------------------------------------------ |
+| Automatic | ClassicCommander determines execution mode |
+| Normal    | Execute using native process runner        |
+| Terminal  | Always open Terminal.app                   |
+
+The user must be able to override automatic detection.
+
+# **7. Internal ClassicCommander commands**
+
+ClassicCommander must have its own internal command system, independent of the shell.
+
+Use the familiar `cm_` naming convention.
+
+Examples:
+
+| Command                          | Operation                     |
+| -------------------------------- | ----------------------------- |
+| `cm_Copy`                        | Copy selected files           |
+| `cm_Move`                        | Move selected files           |
+| `cm_RenameOnly`                  | Rename selected files         |
+| `cm_Delete`                      | Delete selected files         |
+| `cm_MakeDir`                     | Create directory              |
+| `cm_Refresh`                     | Refresh active panel          |
+| `cm_SwitchToNextTab`             | Switch to next tab            |
+| `cm_SwitchToPreviousTab`         | Switch to previous tab        |
+| `cm_ShowCmdLineHistory`          | Display command history       |
+| `cm_ClearCmdLine`                | Clear command input           |
+| `cm_AddFileNameToCmdline`        | Insert filename under cursor  |
+| `cm_AddPathAndFileNameToCmdline` | Insert full path and filename |
+
+Internal commands must execute directly inside ClassicCommander.
+
+They must never be passed to Zsh or Bash.
+
+## **User-defined commands**
+
+Support user-defined commands with the `em_` prefix.
+
+For example:
+
+```
+em_myeditor
+```
+
+Configuration:
+
+```
+Command: /Applications/MyEditor.app
+Parameters: %P%N
+```
+
+The user can then execute:
+
+```
+em_myeditor
+```
+
+And ClassicCommander launches the editor with the current file.
+
+User-defined commands should support:
+
+- External application paths.
+- Command-line arguments.
+- Source and target panel parameters.
+- Selected files.
+- Working directory configuration.
+- Execution mode selection.
+- Optional sequences of internal commands.
+
+Provide a Command Browser for creating, editing, deleting and testing user-defined commands.
+
+# **8. File manager integration and parameter substitution**
+
+This is one of the most important parts of the specification.
+
+ClassicCommander must allow the command line to use information from both file panels.
+
+The application should maintain a command context containing:
+
+```
+activePanel
+inactivePanel
+activeDirectory
+inactiveDirectory
+activeFile
+inactiveFile
+selectedFiles
+inactiveSelectedFiles
+```
+
+## **8.1 Filename insertion**
+
+Shortcut:
+
+Ctrl + Enter
+
+Insert the filename under the cursor in the active panel.
 
 Example:
 
 ```
-cd -- '/Users/user/Documents/My Files'
+open -a TextEdit 
 ```
 
-Do not synchronize when the shell is executing a foreground command.
+After pressing Ctrl+Enter:
 
-If a synchronization request arrives while the shell is busy, queue the latest requested directory and apply it when the shell next returns to its prompt.
+```
+open -a TextEdit README.md
+```
 
-## 7.3 Silent Synchronization
+The command must not execute automatically.
 
-Panel-to-shell synchronization must not:
+## **8.2 Full path insertion**
 
-- Appear in command history.
-- Be inserted into the command input.
-- Be visible as a typed command.
-- Create unnecessary terminal output.
+Shortcut:
 
-Prefer a dedicated shell integration control channel, such as a named pipe/FIFO consumed by the shell's prompt hook.
+Ctrl + Shift + Enter
 
-Do not send a visible `cd` command through the normal PTY input if it causes the command to be echoed.
+Example:
 
-Ensure the control channel cannot block the shell or the UI.
+```
+/Users/me/Projects/ClassicCommander/README.md
+```
 
-# 8. Command History
+Insert the absolute path of the file under the cursor.
 
-Implement an independent `CommandHistory` component.
+## **8.3 Active panel path insertion**
+
+Shortcut:
+
+Ctrl + P
+
+Insert:
+
+```
+/Users/me/Projects/ClassicCommander/
+```
+
+## **8.4 Inactive panel path insertion**
+
+Provide an additional configurable shortcut for inserting the inactive panel's directory.
+
+## **8.5 Multiple selected files**
+
+Suppose the active panel contains:
+
+```
+file1.txt
+file2.txt
+file3.txt
+```
+
+The user enters:
+
+```
+cat 
+```
+
+Then invokes selected-file insertion.
+
+Result:
+
+```
+cat file1.txt file2.txt file3.txt
+```
+
+Every inserted path must be escaped correctly for the configured shell.
+
+For example, a file named:
+
+```
+My Project (Final).txt
+```
+
+Must be inserted as:
+
+```
+'My Project (Final).txt'
+```
+
+Never insert raw filenames without proper shell quoting.
+
+## **8.6 Parameter substitution**
+
+Support Total Commander-style parameter macros in user-defined commands.
+
+| Parameter | Meaning                                      |
+| --------- | -------------------------------------------- |
+| `%P`      | Active/source panel path                     |
+| `%T`      | Inactive/target panel path                   |
+| `%N`      | Filename under cursor in active panel        |
+| `%M`      | Filename under cursor in inactive panel      |
+| `%S`      | Selected files in active panel               |
+| `%R`      | Selected files in inactive panel             |
+| `%L`      | Temporary file containing selected filenames |
+| `%F`      | Filename without full path                   |
+| `%O`      | Filename without extension                   |
+| `%E`      | File extension                               |
+| `%C`      | Filename under cursor                        |
+| `%%`      | Literal `%`                                  |
+
+Unlike Windows, macOS filenames are not subject to the 8.3 filename limitation. Do not introduce short-filename behavior merely for compatibility.
+
+### **Example: Compare directories**
+
+User-defined command:
+
+```
+em_compare
+```
+
+Executable:
+
+```
+/usr/bin/diff
+```
+
+Arguments:
+
+```
+-r %P %T
+```
+
+Execution result:
+
+```
+diff -r "/Users/me/Projects/A" "/Users/me/Projects/B"
+```
+
+### **Example: Open selected files**
+
+User-defined command:
+
+```
+em_openselected
+```
+
+Executable:
+
+```
+/usr/bin/open
+```
+
+Arguments:
+
+```
+%S
+```
+
+All selected files are passed to macOS Launch Services.
+
+### **Example: Create an archive**
+
+User-defined command:
+
+```
+em_archive
+```
+
+Executable:
+
+```
+/usr/bin/ditto
+```
+
+Arguments:
+
+```
+-c -k -rsrc %S archive.zip
+```
+
+The implementation must handle multiple selected files correctly and avoid treating the entire parameter string as one argument.
+
+## **8.7 Large selections**
+
+Do not rely on unlimited command-line argument length.
+
+For large selections:
+
+- Create a temporary list file.
+- Pass its path using `%L`.
+- Support UTF-8 filenames.
+- Ensure temporary files are cleaned up.
+- Provide a documented format for list-file contents.
+
+# **9. Command history**
+
+ClassicCommander must maintain its own history independently of Terminal.app and the configured shell.
+
+[Command prompt hotkeys in Windows 8 and Windows 7](https://images.openai.com/static-rsc-4/ZKHCmEoqrfphWwxUifdymkckKci0qBOGkMlVHZhM7on5Zi9rMLhtc8o5sHT8qIyZpTB-nI-FkN8hKDYsUFZyqnNRBT3R4xD4-3m3eCce9gMEwIYuiNajMqoRVZTnPHJcIHOz31g_oChfVFRyyFVDoROdlP8ZddsSl7708QVeSns?purpose=inline)
+
+[winaero.com](https://winaero.com/command-prompt-hotkeys-in-windows-8-and-windows-7/?utm_source=chatgpt.com)
 
 Requirements:
 
-- Ordered command list.
-- Skip empty and whitespace-only commands.
-- Deduplicate consecutive identical commands.
-- Preserve insertion order.
-- Track navigation cursor.
-- Maintain an unsent draft.
+1. Store previously executed commands.
+2. Preserve history across application restarts.
+3. Avoid recording empty commands.
+4. Avoid consecutive duplicates.
+5. Allow editing recalled commands.
+6. Allow executing previous commands again.
+7. Support configurable history limits.
+8. Provide a Clear History operation.
+9. Keep internal commands in history.
+10. Do not record individual commands typed inside Terminal.app.
 
-Behavior:
+Recommended shortcuts:
 
-**Ctrl+K — Older command**
+| Shortcut  | Operation                                         |
+| --------- | ------------------------------------------------- |
+| Alt+F8    | Open command history                              |
+| Ctrl+Down | Open history dropdown                             |
+| Up        | Previous command                                  |
+| Down      | Next command                                      |
+| Escape    | Close dropdown / clear input according to context |
 
-- First press saves current input as `draft`.
-- Displays most recent command.
-- Further presses navigate older commands.
-- Clamp at oldest command.
+History should be stored in ClassicCommander's own preferences or application support directory.
 
-**Ctrl+J — Newer command**
+It must not depend on `.zsh_history` or `.bash_history`.
 
-- Navigate toward newer commands.
-- Moving past newest restores the saved draft.
-- Clear navigation cursor.
+# **10. Autocomplete**
 
-Submitting a command resets navigation and draft state.
+Implement native command-line completion.
 
-History should be maintained by ClassicCommander, not delegated to Bash's interactive history.
+Three completion categories are required.
 
-# 9. Filename Insertion
+**A. Executable completion**
 
-Implement:
-
-```
-ShellSession.escape(_ name: String) -> String
-```
-
-Use POSIX shell-safe escaping.
-
-Prefer single-quote escaping:
+Input:
 
 ```
-My File.txt       → 'My File.txt'
-John's File.txt   → 'John'\''s File.txt'
-file.txt          → file.txt
+git sta
 ```
 
-Safe unquoted characters may remain unquoted.
-
-Implement:
+Tab:
 
 ```
-ShellSession.formatInsertion(for entries: [FileEntry]) -> String
+git status
 ```
 
-Join escaped filenames with a single space.
+**B. Filename completion**
 
-## 9.1 Selected Entries
-
-Use:
+Input:
 
 ```
-activeView.model.operationTargets
+open README
 ```
 
-This should return:
-
-- All marked entries, if any exist.
-- Otherwise, the current entry.
-- Exclude `..`.
-
-## 9.2 Cmd+Enter
-
-Handle Cmd+Enter in both:
-
-- `CommanderView.keyDown(with:)`
-- `CommandInputField` key handler.
-
-Behavior:
-
-1. Read selected entries from the active panel.
-2. Escape their names.
-3. Join them with spaces.
-4. Insert at the current caret position.
-5. Prepend a space if the character immediately before the caret is non-whitespace.
-6. Preserve existing text after the caret.
-7. Move caret after the inserted text.
-8. Focus the command input.
-
-This must work regardless of whether focus was originally in the panels or command input.
-
-Do not automatically submit the command.
-
-# 10. Keyboard Shortcuts
-
-Add:
+Tab:
 
 ```
-case toggleCommandLine
-case focusCommandLine
+open README.md
 ```
 
-to `CommandAction`.
+**C. Directory completion**
 
-Standard bindings:
-
-```
-.focusCommandLine: [
-    KeyCombo(KeyCode.j, .control),
-    KeyCombo(KeyCode.down, .control)
-]
-```
-
-Toggle:
+Input:
 
 ```
-.toggleCommandLine: []
+cd ~/Doc
 ```
 
-## Shortcut table
-
-| Shortcut  | Context              | Action                               |
-| --------- | -------------------- | ------------------------------------ |
-| Ctrl+J    | Panels               | Focus command input                  |
-| Ctrl+Down | Panels               | Focus command input                  |
-| Ctrl+K    | Command input        | Previous command                     |
-| Ctrl+J    | Command input        | Next command                         |
-| Cmd+Enter | Panels               | Insert selected filenames            |
-| Cmd+Enter | Command input        | Insert selected filenames            |
-| Return    | Command input        | Execute command                      |
-| Esc       | Command input        | Return to panels                     |
-| Ctrl+C    | Running command      | Send interrupt                       |
-| Esc       | Interactive terminal | Normal terminal/application behavior |
-
-Ctrl+J must have context-sensitive behavior.
-
-When the command input is focused, it must navigate newer history rather than attempting to refocus itself.
-
-When the terminal is running an interactive application, keyboard events must be routed to that application.
-
-# 11. Settings
-
-File:
-
-`Sources/App/Core/Settings.swift`
-
-## 11.1 DisplayOptions
-
-Add:
+Tab:
 
 ```
-public var showCommandLine: Bool = false
+cd ~/Documents/
 ```
 
-Decode:
+Requirements:
+
+- Tab requests completion.
+- Repeated Tab displays alternatives.
+- Preserve the current cursor position.
+- Support spaces and special characters.
+- Support absolute and relative paths.
+- Support `~` expansion.
+- Support shell quoting.
+- Never execute commands during completion.
+- Provide configurable completion behavior.
+
+Use the configured shell's native completion capabilities where appropriate, supplemented by ClassicCommander's own file-panel-aware completion.
+
+The completion system must not require third-party shell plugins such as Oh My Zsh.
+
+# **11. Keyboard shortcuts and focus**
+
+The command line should be usable without a mouse.
+
+Recommended default bindings:
+
+| Shortcut         | Operation                                    |
+| ---------------- | -------------------------------------------- |
+| Ctrl+J           | Focus command input                          |
+| Ctrl+Down        | Open command history                         |
+| Enter            | Execute command                              |
+| Shift+Enter      | Execute in Terminal.app                      |
+| Ctrl+Enter       | Insert filename under cursor                 |
+| Ctrl+Shift+Enter | Insert full filename path                    |
+| Ctrl+P           | Insert active panel path                     |
+| Ctrl+T           | Insert inactive panel path                   |
+| Up / Down        | Navigate command history                     |
+| Tab              | Autocomplete                                 |
+| Escape           | Cancel/clear current input or close dropdown |
+
+Bindings must be configurable.
+
+### **Keyboard focus behavior**
+
+When the user types while a file panel has focus, ClassicCommander should respect its Quick Search configuration.
+
+If Quick Search is disabled or the command-line activation behavior is configured, typing can redirect focus to the command line.
+
+The user must be able to switch between:
+
+- Left panel.
+- Right panel.
+- Command input.
+- Command history.
+- Output window.
+
+No keyboard shortcut should unexpectedly send text to a background process.
+
+# **12. Working directory behavior**
+
+The active panel determines the working directory for normal command execution.
+
+Example:
+
+Left panel:
 
 ```
-self.showCommandLine = Self.decodeBool(
-    c,
-    .showCommandLine,
-    default: false
-)
+/Users/me/Projects
 ```
 
-Legacy settings must remain valid.
-
-## 11.2 OperationOptions
-
-Add:
+Right panel:
 
 ```
-public var commandLineShell: String = "/usr/bin/env bash"
+/Users/me/Backup
 ```
 
-Decode with the same fallback when missing or empty.
+The left panel is active.
 
-## 11.3 Options Window
-
-File:
-
-`Sources/App/Presentation/OptionsWindowController.swift`
-
-Display page:
-
-- Add checkbox: `Show command line`.
-- Synchronize from settings.
-- Save to `working.display.showCommandLine`.
-
-Operation page:
-
-- Add text field: `Command line shell`.
-- Placeholder: `/usr/bin/env bash`.
-- Synchronize from settings.
-- Trim whitespace when saving.
-- Store `/usr/bin/env bash` when empty.
-
-## 11.4 View Menu
-
-File: `AppDelegate.swift`
-
-Add `Command Line` to the View menu toggle array.
-
-State accessor:
+User enters:
 
 ```
-{ _, d in d.showCommandLine }
-```
-
-The menu item must toggle visibility and persist the setting through the existing settings mechanism.
-
-# 12. CommanderView Integration
-
-File:
-
-`Sources/App/Presentation/CommanderView.swift`
-
-Add:
-
-```
-public let commandLineView = CommandLineView()
-```
-
-Add it as a subview.
-
-## 12.1 Settings Application
-
-In `applySettingsToChrome(oldValue:)`:
-
-- Update theme.
-- Update visibility.
-- Start/stop the shell as required.
-- Restart only when shell configuration changes.
-- Preserve the shell when switching panels.
-- Avoid unnecessary restarts when unrelated settings change.
-
-## 12.2 Layout
-
-Preserve the existing layout system.
-
-Calculate:
-
-```
-let barHeight =
-    settings.display.showFunctionKeyBar
-    ? FunctionKeyBar.height
-    : 0
-
-let cmdHeight =
-    settings.display.showCommandLine
-    ? commandLineView.preferredHeight
-    : 0
-```
-
-Position:
-
-```
-Panel area
-Command line
-Function key bar
-```
-
-The command line must sit immediately above the function key bar.
-
-Panel height must be reduced by:
-
-```
-barHeight + cmdHeight
-```
-
-When interactive terminal mode is active, increase the terminal viewport's internal height without changing the command input's height.
-
-# 13. Process Interruption and Shutdown
-
-Ctrl+C must interrupt the foreground command without killing Bash.
-
-Use the PTY's normal interrupt mechanism:
-
-- Send the appropriate Ctrl+C input (`0x03`) through the terminal.
-- Let the PTY line discipline deliver SIGINT to the foreground process group.
-
-Do not kill the entire shell process group indiscriminately.
-
-Verify:
-
-- Ctrl+C interrupts `sleep 100`.
-- Bash remains alive.
-- The next command can be executed.
-- Ctrl+C works inside interactive applications.
-
-On shutdown:
-
-- Terminate the shell cleanly.
-- Close PTY resources through SwiftTerm.
-- Remove temporary shell integration resources.
-- Remove FIFO/control-channel resources.
-- Avoid orphaned child processes.
-
-# 14. Sandbox and Filesystem Access
-
-Inspect the application's existing App Sandbox configuration before implementation.
-
-SwiftTerm's local process implementation documents filesystem and process restrictions when the App Sandbox is enabled.
-
-Do not silently disable the App Sandbox.
-
-Determine whether the existing application can support a fully functional local shell under its current distribution and security model.
-
-If necessary, document the limitations and present the implementation options before changing signing or sandbox capabilities.
-
-Filesystem access through security-scoped bookmarks and panel access must not be assumed to grant unrestricted shell access.
-
-# 15. Suggested File Organization
-
-Follow existing project conventions, but aim for:
-
-```
-Sources/App/
-│
-├── Core/
-│   ├── Settings.swift
-│   ├── KeyBindings.swift
-│   ├── ShellSession.swift
-│   ├── ShellHistory.swift
-│   └── ShellIntegration.swift
-│
-└── Presentation/
-    ├── CommanderView.swift
-    ├── CommandLineView.swift
-    ├── CommandInputField.swift
-    ├── TerminalViewport.swift
-    └── OptionsWindowController.swift
-
-Tests/AppTests/
-│
-├── CommandHistoryTests.swift
-├── ShellEscapingTests.swift
-├── ShellSessionTests.swift
-├── ShellSettingsTests.swift
-└── CommandLineIntegrationTests.swift
-```
-
-The shell engine and history logic should be testable independently of AppKit wherever practical.
-
-# 16. Testing Requirements
-
-## 16.1 Settings
-
-- `showCommandLine` defaults to false.
-- Legacy JSON decodes without errors.
-- `commandLineShell` defaults correctly.
-- Empty shell configuration falls back to Bash.
-- Saving and reloading preserves settings.
-
-## 16.2 History
-
-- Empty commands are ignored.
-- Consecutive duplicates are ignored.
-- Older/newer navigation works.
-- Unsent draft is restored.
-- Navigation clamps at boundaries.
-
-## 16.3 Escaping
-
-Test:
-
-```
-file.txt
-My File.txt
-John's File.txt
-file (1).txt
-file&test.txt
-file;test.txt
-$(touch unwanted)
-```
-
-Verify that filenames are inserted as literal arguments and cannot execute unintended shell expressions.
-
-## 16.4 Shell Persistence
-
-Run sequential commands:
-
-```
-cd /tmp
 pwd
 ```
 
-```
-export TEST_VALUE=123
-echo "$TEST_VALUE"
-```
+Expected result:
 
 ```
-alias testalias='echo working'
-testalias
+/Users/me/Projects
 ```
 
-Verify state persists.
-
-## 16.5 Directory Synchronization
-
-Test:
-
-- Shell `cd` updates active local panel.
-- Panel navigation updates shell.
-- Active panel switching updates shell.
-- Remote panels do not trigger synchronization.
-- Archive navigation does not trigger synchronization.
-- Paths containing spaces work.
-- Synchronization does not enter command history.
-- Synchronization does not appear in terminal output.
-- Directory requests are deferred while a foreground command runs.
-
-## 16.6 Interactive Applications
-
-These are mandatory manual acceptance tests:
+If the user switches to the right panel and executes:
 
 ```
-vi /tmp/classiccommander-test.txt
+pwd
 ```
 
-Verify:
-
-- Opens correctly.
-- Cursor movement works.
-- Text editing works.
-- Saving works.
-- Quitting returns to ClassicCommander.
-- Command input is restored.
-- Shell state remains intact.
-
-Also test:
+Expected result:
 
 ```
-nano /tmp/classiccommander-test.txt
-top
-less /etc/hosts
-sleep 30
+/Users/me/Backup
 ```
 
-Verify Ctrl+C interrupts `sleep 30` and leaves Bash running.
+The same applies to:
 
-## 16.7 UI
+```
+ls
+find .
+du -sh *
+git status
+```
 
-Verify:
+The command execution environment must use the active panel's directory.
 
-- Command input is always 26 pt.
-- Command input never becomes multiline.
-- Terminal viewport expands and collapses correctly.
-- Panels never overlap the command line.
-- Function key bar remains correctly positioned.
-- Theme changes apply.
-- Hiding the command line does not leave orphaned processes.
-- Re-enabling the command line starts a new session.
-- Changing shell configuration restarts the session cleanly.
+### **Directory rules**
 
-# 17. Acceptance Criteria
+- Resolve relative paths against the active panel.
+- Expand `~` using the current user's home directory.
+- Support symbolic links.
+- Handle directories containing spaces.
+- Handle inaccessible directories.
+- Handle directories that disappear during execution.
+- Preserve the panel's own navigation state.
+- Never change the inactive panel unless explicitly instructed.
 
-The implementation is complete only when all of the following are true:
+### **Interactive Terminal sessions**
 
-- Command line is optional and disabled by default.
-- Command input is permanently single-line and 26 pt high.
-- Bash is the default shell.
-- Shell configuration is editable in Settings.
-- One persistent shell session is maintained.
-- Shell state persists between commands.
-- Ordinary command output is displayed correctly.
-- ANSI colors and terminal escape sequences work.
-- Interactive applications work correctly.
-- Terminal viewport expands for interactive applications.
-- Terminal viewport collapses when the shell returns to its prompt.
-- Command input remains visible during interactive applications.
-- Directory synchronization works in both directions.
-- Remote and archive panels are excluded from synchronization.
-- Silent directory synchronization works.
-- Command history works.
-- Unsent drafts are preserved.
-- Filename insertion works with marked and unmarked entries.
-- Shell escaping is safe.
-- Keyboard shortcuts work in their respective contexts.
-- Ctrl+C interrupts foreground commands without killing Bash.
-- Shell shutdown and restart are clean.
-- Existing application functionality is unaffected.
-- All existing and new tests pass.
-- Application builds for macOS 12.7.
+When Shift+Enter opens Terminal.app, initialize its working directory to the active panel directory.
 
-# 18. Implementation Workflow
+After that, Terminal.app owns its own working directory.
 
-Work in the following order:
+Changes made inside Terminal.app must not automatically navigate ClassicCommander's panels.
 
-**Phase 1 — Dependency and proof of concept**
+This is consistent with the original Total Commander model.
 
-- Inspect SwiftTerm compatibility.
-- Add the dependency.
-- Embed `LocalProcessTerminalView` in a temporary test view.
-- Launch Bash.
-- Verify command input can be sent to the same PTY.
-- Verify interactive `vi` works.
-- Verify resizing works.
+# **13. Output handling**
 
-Do not proceed until this works.
+ClassicCommander should not permanently display terminal output.
 
-**Phase 2 — Shell infrastructure**
+For normal command execution, provide a temporary native output window.
 
-- Implement `ShellSession`.
-- Implement process lifecycle.
-- Implement shell configuration parsing.
-- Implement Bash shell integration.
-- Implement directory notifications.
-- Implement silent directory synchronization.
+**Command output**
 
-**Phase 3 — Command line UI**
+Completed
 
-- Implement `CommandLineView`.
-- Implement the fixed-height input field.
-- Implement the terminal viewport.
-- Implement output drawer behavior.
-- Implement interactive mode transitions.
-- Apply ClassicCommander theme.
+git status
 
-**Phase 4 — Settings and layout**
+On branch main
 
-- Implement DisplayOptions and OperationOptions.
-- Implement Options UI.
-- Implement View menu toggle.
-- Integrate with CommanderView layout.
+Your branch is up to date with 'origin/main'.
 
-**Phase 5 — Keyboard interaction**
+Working tree clean.
 
-- Implement focus handling.
-- Implement command history.
-- Implement filename insertion.
-- Implement Ctrl+C and Esc behavior.
+Exit code: 0
 
-**Phase 6 — Testing and hardening**
+Copy
 
-- Add unit tests.
-- Add integration tests.
-- Run the full existing test suite.
-- Run manual interactive terminal tests.
-- Verify macOS 12.7 compatibility.
-- Inspect for leaked processes and resources.
+Close
 
-# 19. Final Instructions to the Implementing Agent
+The output window must support:
 
-Do not stop after producing a design or architectural proposal.
+- Multiline output.
+- Standard output and standard error.
+- UTF-8.
+- ANSI color handling where supported.
+- Text selection.
+- Copying output.
+- Scrolling.
+- Exit status.
+- Process running indication.
+- Cancel/interrupt operation.
 
-Implement the complete feature in the existing repository.
+For long-running processes:
 
-Work incrementally, build after each major phase, and fix compilation errors before proceeding.
+- Keep the output window open.
+- Display ongoing output.
+- Provide a Stop action.
+- Do not freeze the main application.
+- Do not terminate the process merely because the user switches windows.
 
-Do not introduce unnecessary abstractions or dependencies.
+The output window is not a terminal emulator. It does not support interactive applications.
 
-Do not replace working application components just to simplify integration.
+Interactive applications must use Terminal.app.
 
-Do not fake terminal support using captured stdout and stderr. A proper PTY-backed terminal emulator is mandatory.
+## **Exit status**
 
-Do not use a second Bash process for interactive applications.
+Display the process exit status.
 
-Do not compromise the single-line command input requirement.
+Examples:
 
-If a requirement conflicts with the existing architecture or a SwiftTerm API limitation, investigate the actual implementation and document the issue. Do not silently omit functionality.
+```
+Exit code: 0
+```
 
-At completion:
+```
+Exit code: 1
+```
 
-1. List all files created and modified.
-2. Explain the architecture implemented.
-3. Report any deviations from this specification.
-4. Report the exact SwiftTerm version selected.
-5. Report macOS deployment compatibility.
-6. Run `swift test` or the repository's existing test script.
-7. Report test results.
-8. Provide any remaining manual verification steps.
+A nonzero exit code must not automatically be interpreted as a ClassicCommander error. It is the program's exit status.
 
-**Definition of done:** I can use ClassicCommander exactly as before, but I can also type normal Bash commands into its permanent one-line command input, execute them in a persistent shell, and run fully interactive terminal applications such as `vi` without leaving ClassicCommander.
+# **14. Native macOS technologies**
 
-One technical detail worth highlighting: SwiftTerm's `LocalProcessTerminalView` already provides the local PTY-backed process integration, including current-directory and process lifecycle callbacks. That is why this specification avoids implementing another PTY engine.&#x20;
+No third-party dependencies should be required.
+
+| Requirement                | Native technology               |
+| -------------------------- | ------------------------------- |
+| Command input              | SwiftUI / AppKit                |
+| Process execution          | Foundation `Process`            |
+| Output capture             | `Pipe`, `FileHandle`            |
+| Application launching      | `NSWorkspace` / Launch Services |
+| Terminal launching         | Apple Terminal.app              |
+| Terminal automation        | AppleScript / Apple Events      |
+| File access                | Foundation FileManager          |
+| Path handling              | Foundation URL                  |
+| Settings                   | UserDefaults                    |
+| History storage            | Application Support             |
+| Shell execution            | `/bin/zsh`, `/bin/bash`         |
+| File selection integration | ClassicCommander panel model    |
+
+### **Important implementation restriction**
+
+Do not introduce:
+
+- SwiftTerm.
+- iTerm2.
+- Alacritty.
+- Kitty.
+- Oh My Zsh.
+- Homebrew as a runtime dependency.
+- Custom shell frameworks.
+- External command interpreters.
+
+Homebrew-installed utilities can be used if the user has them, but ClassicCommander must not require Homebrew.
+
+**Terminal.app is an Apple-provided macOS application, not a third-party dependency.**
+
+## **Process execution requirements**
+
+Use Foundation `Process` for normal execution.
+
+The process must have:
+
+- Explicit executable URL.
+- Explicit working directory.
+- Controlled environment variables.
+- Separate stdout/stderr handling.
+- Asynchronous execution.
+- Cancellation support.
+- Exit status reporting.
+
+Do not execute user input using Swift's `eval`, or construct executable arguments by unsafe string concatenation.
+
+When invoking a shell, preserve the complete command expression as one shell command string. For file-manager-generated arguments, perform correct shell escaping.
+
+# **15. Environment and shell configuration**
+
+Default shell:
+
+```
+/bin/zsh
+```
+
+Allow:
+
+```
+/bin/bash
+```
+
+as an alternative.
+
+The shell executable should be configurable.
+
+The application should inherit the user's normal macOS environment where practical.
+
+Support:
+
+- PATH.
+- HOME.
+- USER.
+- SHELL.
+- Environment variables.
+- Shell startup configuration.
+- User-installed command-line tools.
+- Aliases and shell functions where the selected execution mode supports them.
+
+For ordinary one-shot commands, use a fresh shell invocation.
+
+For example:
+
+```
+/bin/zsh -c 'git status'
+```
+
+This means shell state does not persist between normal command executions.
+
+For Shift+Enter, the interactive session is owned by Terminal.app and follows the user's normal shell configuration.
+
+Do not silently replace PATH with a minimal application-specific path.
+
+On macOS, GUI applications may inherit a different environment from shells launched through Terminal.app. ClassicCommander should account for this when resolving executables, particularly those installed in:
+
+```
+/opt/homebrew/bin
+/usr/local/bin
+```
+
+These are common locations, not guaranteed locations.
+
+# **16. Error handling**
+
+| Situation                          | Expected behavior                                  |
+| ---------------------------------- | -------------------------------------------------- |
+| Unknown command                    | Display shell error                                |
+| Invalid path                       | Display error                                      |
+| Permission denied                  | Display error                                      |
+| Missing executable                 | Display actionable error                           |
+| Nonzero exit status                | Show exit status                                   |
+| Long-running process               | Keep UI responsive                                 |
+| User cancels process               | Terminate appropriately                            |
+| Output too large                   | Stream output without excessive memory consumption |
+| Terminal.app unavailable           | Display error                                      |
+| Terminal automation denied         | Explain required macOS permission                  |
+| Application bundle missing         | Display launch error                               |
+| Directory removed during execution | Handle gracefully                                  |
+| Invalid shell configuration        | Report shell startup failure                       |
+
+### **Process cancellation**
+
+For a normal process:
+
+- Attempt graceful termination.
+- Escalate to termination if necessary.
+- Do not leave orphaned subprocesses.
+- Avoid terminating unrelated processes.
+
+For Terminal.app sessions:
+
+- Do not terminate the user's entire Terminal application.
+- Only close or stop the session that ClassicCommander created when explicitly requested and when it can identify that session safely.
+
+# **17. Security and permissions**
+
+ClassicCommander executes commands with the permissions of the logged-in user.
+
+Requirements:
+
+- No automatic administrator privileges.
+- No automatic `sudo`.
+- No hidden command execution.
+- No execution during autocomplete.
+- No execution when inserting filenames.
+- Correct filename escaping.
+- Explicit user action required for execution.
+- Clear distinction between internal and external commands.
+- No automatic modification of shell configuration files.
+- No automatic installation of command-line utilities.
+
+macOS privacy protections must be respected.
+
+Some directories may require Full Disk Access or other user-granted permissions.
+
+ClassicCommander must not attempt to bypass these restrictions.
+
+# **18. Settings specification**
+
+Add a dedicated **Command Line** section in ClassicCommander Settings.
+
+**Command Line**
+
+Show command line
+
+On
+
+Default shell\
+**Zsh**
+
+Shell path
+
+/bin/zsh
+
+Initial working directory\
+**Active panel**
+
+Command history
+
+On
+
+Autocomplete
+
+On
+
+Execution mode\
+**Automatic**
+
+Keep output window open
+
+Off
+
+Synchronize `cd` with active panel
+
+On
+
+**History**
+
+- Maximum entries: 1,000
+- Clear history
+
+  **Terminal**
+- Application: Apple Terminal
+- Use new window: On
+- Initial directory: Active panel
+- Shell: Configured shell
+
+  **Advanced**
+- Edit environment variables
+- Edit execution rules
+- Manage internal commands
+- Manage user-defined commands
+
+# **19. Acceptance tests**
+
+The implementation is complete only when these scenarios work.
+
+**Acceptance test progress**
+
+0/45
+
+**Command execution**
+
+Execute ls -la and display output.
+
+Execute pwd using the active panel directory.
+
+Execute git status without opening Terminal.app.
+
+Execute commands with pipes and redirection.
+
+Execute commands containing quoted paths and spaces.
+
+Display standard output and standard error.
+
+Display the correct exit status.
+
+**macOS applications**
+
+Launch TextEdit with a document.
+
+Launch Xcode with a project directory.
+
+Launch Safari with a URL.
+
+Launch Finder at the active directory.
+
+Launch an application bundle by path.
+
+**Interactive applications**
+
+Run vim through Terminal.app.
+
+Run nano through Terminal.app.
+
+Run Python interactively.
+
+Run Node interactively.
+
+Run SSH interactively.
+
+Open a persistent Zsh session using Shift+Enter.
+
+Keep Terminal sessions independent of ClassicCommander panel navigation.
+
+**File manager integration**
+
+Insert filename under cursor.
+
+Insert absolute filename.
+
+Insert active panel path.
+
+Insert inactive panel path.
+
+Insert multiple selected files.
+
+Handle spaces, quotes and special characters in filenames.
+
+Execute a custom command using %P and %T.
+
+Handle large selections using %L.
+
+**Internal commands**
+
+Execute cm_Refresh internally.
+
+Execute cm_Copy internally.
+
+Execute cm_SwitchToNextTab internally.
+
+Execute an em\_ user-defined command.
+
+Reject or report unknown internal commands correctly.
+
+**History and autocomplete**
+
+Recall previous commands.
+
+Persist history across application restarts.
+
+Open history using Alt+F8.
+
+Complete executable names.
+
+Complete filenames and directories.
+
+Allow recalled commands to be edited.
+
+**Reliability and security**
+
+Run a long command without freezing the UI.
+
+Cancel a running command.
+
+Handle nonexistent executables.
+
+Handle permission-denied errors.
+
+Handle Terminal automation permission denial.
+
+Avoid orphaned processes after application termination.
+
+Never execute commands during filename insertion or autocomplete.
+
+Reset tests
+
+# **20. Final architectural decisions**
+
+These decisions define the implementation and should not be changed without an explicit product decision.
+
+| Decision                       | Specification                                 |
+| ------------------------------ | --------------------------------------------- |
+| Command input                  | Native, single-line field                     |
+| Default shell                  | `/bin/zsh`                                    |
+| Alternative shell              | `/bin/bash`                                   |
+| Normal execution               | Native `Process`                              |
+| Shell syntax                   | Configured shell with `-c`                    |
+| Interactive programs           | Apple Terminal.app                            |
+| Graphical applications         | Native macOS Launch Services                  |
+| Command output                 | Temporary native output window                |
+| Persistent integrated terminal | No                                            |
+| Shell persistence              | Only in separately launched Terminal sessions |
+| Internal commands              | Native ClassicCommander dispatcher            |
+| User commands                  | `em_` registry                                |
+| Filename insertion             | Native file-manager integration               |
+| Parameter macros               | Total Commander-compatible syntax             |
+| History                        | ClassicCommander-managed                      |
+| Autocomplete                   | Native completion                             |
+| Third-party dependencies       | None                                          |
+
+## **21. Important implementation distinction**
+
+There is one deliberate difference from the original Total Commander implementation.
+
+Windows has a built-in console subsystem and associated console-window behavior. macOS does not provide an equivalent automatic mechanism for identifying and hosting every interactive console application.
+
+Therefore, ClassicCommander uses two native execution mechanisms:
+
+- `Process` plus a native output window for ordinary commands.
+- Apple's Terminal.app for interactive commands.
+
+This avoids implementing an entire terminal emulator and avoids introducing SwiftTerm or another third-party dependency.
+
+**No permanent terminal panel. No custom shell. No external terminal dependency.**
+
+The result should feel like Total Commander's command line, while behaving naturally on macOS.
 
 
+### **External Apps → Terminal**
 
-Hey, Claude! implement Phase 1 first and demonstrate `vi` working before you build the rest.
+- **Default and permanent fallback:** Apple's Terminal.app.
+- **Selectable terminal:** Users can choose another supported terminal emulator from a Preferences dropdown (e.g. Alacritty).
+- **Custom arguments:** Allow configuring launch arguments, including a `{dir}` placeholder for the active panel's directory.
+- **Fallback behavior:** If the selected emulator is unavailable or cannot be launched, automatically use Terminal.app.
+- **No third-party dependency:** ClassicCommander must work without Alacritty or any other external terminal installed.
+
+If the selected terminal is unavailable, ClassicCommander uses Terminal.app.
+
+One important detail: the fallback MUST be independent of the selected terminal's arguments. Terminal.app needs its own launch implementation rather than blindly receiving the selected terminal's arguments.
