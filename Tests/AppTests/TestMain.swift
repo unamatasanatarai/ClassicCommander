@@ -88,6 +88,9 @@ struct TestMain {
         print("\n--- Security Regression Suite ---")
         SecurityTests.run(testRunner: runTest)
 
+        print("\n--- Form Controls Library Suite ---")
+        ComponentTests.run(testRunner: runTest)
+
         print("\n--- Coverage Suite ---")
         CoverageTests.run(testRunner: runTest)
 

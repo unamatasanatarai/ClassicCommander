@@ -10,13 +10,13 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
     private lazy var detachedRepository = FTPProfileRepository(defaults: UserDefaults(suiteName: "ClassicCommander.detached") ?? .standard,
                                                               credentials: MemoryCredentialStore())
     let outline = NSOutlineView()
-    let status = NSTextField(wrappingLabelWithString: "Double-click a saved profile to connect.")
+    let status = UI.wrappingLabel("Double-click a saved profile to connect.")
     private(set) var editor: FTPProfileEditorController?
     /// Need a saved connection selected (Delete also takes a folder); greyed out otherwise.
-    let connectButton = NSButton(title: "Connect", target: nil, action: nil)
-    let duplicateButton = NSButton(title: "Duplicate…", target: nil, action: nil)
-    let editButton = NSButton(title: "Edit…", target: nil, action: nil)
-    let deleteButton = NSButton(title: "Delete", target: nil, action: nil)
+    let connectButton = UI.button("Connect")
+    let duplicateButton = UI.button("Duplicate…")
+    let editButton = UI.button("Edit…")
+    let deleteButton = UI.button("Delete")
 
     /// Folder rows are their names; profile rows are profile ids.
     private final class Node: NSObject {
@@ -79,10 +79,10 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
 
         let buttons: [(NSButton, Selector)] = [
             (connectButton, #selector(connectSelected)),
-            (NSButton(title: "New connection…", target: nil, action: nil), #selector(newProfile)),
-            (NSButton(title: "New URL…", target: nil, action: nil), #selector(newURL)),
+            (UI.button("New connection…"), #selector(newProfile)),
+            (UI.button("New URL…"), #selector(newURL)),
             (duplicateButton, #selector(duplicate)),
-            (NSButton(title: "New folder…", target: nil, action: nil), #selector(newFolder)),
+            (UI.button("New folder…"), #selector(newFolder)),
             (editButton, #selector(edit)), (deleteButton, #selector(deleteSelected)),
         ]
         var views: [NSView] = []
@@ -100,14 +100,12 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
         // All buttons always visible: the column must not be clipped by the stack layout.
         side.setClippingResistancePriority(.required, for: .vertical)
         side.setHuggingPriority(.required, for: .vertical)
-        let cancel = NSButton(title: "Cancel", target: self, action: #selector(close))
-        cancel.keyEquivalent = "\u{1b}"
-        cancel.bezelStyle = .rounded
+        let cancel = UI.cancelButton(target: self, action: #selector(close))
         let bottom = NSStackView(views: [status, NSView(), cancel])
         status.textColor = .secondaryLabelColor
         status.preferredMaxLayoutWidth = 420
 
-        let title = NSTextField(labelWithString: "Connect to FTP server")
+        let title = UI.label("Connect to FTP server")
         title.font = .boldSystemFont(ofSize: 15)
         let main = NSStackView(views: [scroll, side])
         main.alignment = .top
@@ -183,7 +181,7 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
         guard let node = item as? Node else { return nil }
         let colID = tableColumn?.identifier.rawValue
         let profile = node.profileID.flatMap(repository.profile)
-        let label = NSTextField(labelWithString: Self.cellText(node: node, profile: profile, columnID: colID))
+        let label = UI.label(Self.cellText(node: node, profile: profile, columnID: colID))
         if node.folder != nil { label.font = .boldSystemFont(ofSize: 13) }
         if colID == "detail" {
             label.textColor = (profile?.isEncrypted == false) ? .systemOrange : .secondaryLabelColor
@@ -287,7 +285,8 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
 
     /// The password (or key passphrase) prompt, with "Save in Keychain" (ticked when the profile saves passwords).
     private func askPassword(for profile: FTPProfile) -> (password: String, save: Bool)? {
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 21))
+        let field = UI.secureField()
+        field.frame = NSRect(x: 0, y: 0, width: 260, height: SquareControls.boxHeight)   // an alert's accessory is placed by its frame
         let alert = Self.passwordAlert(for: profile, field: field)
         guard Modal.run(alert) == .alertFirstButtonReturn else { return nil }
         return (field.stringValue, alert.suppressionButton?.state == .on)
@@ -340,7 +339,8 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
         let alert = NSAlert()
         alert.messageText = "New connection from URL"
         alert.informativeText = "e.g. ftp://user@ftp.example.com:21/var/www, ftps://… (implicit TLS) or sftp://user@host/path. A password in the URL is moved to the Keychain."
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 21))
+        let field = UI.textField()
+        field.frame = NSRect(x: 0, y: 0, width: 380, height: SquareControls.boxHeight)   // an alert's accessory is placed by its frame
         alert.accessoryView = field
         alert.addButton(withTitle: "Continue")
         alert.addButton(withTitle: "Cancel")
@@ -363,7 +363,8 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
     static func newFolderAlert() -> (NSAlert, NSTextField) {
         let alert = NSAlert()
         alert.messageText = "New folder for connections"
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 21))
+        let field = UI.textField()
+        field.frame = NSRect(x: 0, y: 0, width: 260, height: SquareControls.boxHeight)   // an alert's accessory is placed by its frame
         alert.accessoryView = field
         alert.addButton(withTitle: "Create")
         alert.addButton(withTitle: "Cancel")

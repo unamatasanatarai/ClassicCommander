@@ -32,7 +32,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
 
     private var wells: [ThemeSlot: NSColorWell] = [:]
     private let presetPopup: NSPopUpButton = {
-        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        let popup = UI.select()
         popup.identifier = Translator.keepAsIs   // scheme names, the user's own among them
         return popup
     }()
@@ -41,62 +41,55 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
     private let previewActive: PanelView
     private let previewInactive: PanelView
     private let previewPair: PreviewPair
-    private let previewInput = NSTextField(string: "Sample input")
-    private let previewCheckbox = NSButton(checkboxWithTitle: "Option", target: nil, action: nil)
-    private let previewCancelButton = NSButton(title: "Cancel", target: nil, action: nil)
-    private let previewApplyButton = NSButton(title: "Save", target: nil, action: nil)
-    private let bracketsCheckbox = NSButton(checkboxWithTitle: "Show square brackets around folder names",
-                                            target: nil, action: nil)
-    private let functionBarCheckbox = NSButton(checkboxWithTitle: "Show function key buttons (Copy, Move, NewFolder, Delete)",
-                                               target: nil, action: nil)
+    private let previewInput = UI.textField("Sample input")
+    private let previewCheckbox = UI.checkbox("Option")
+    private let previewCancelButton = UI.button("Cancel")
+    private let previewApplyButton = UI.button("Save")
+    private let bracketsCheckbox = UI.checkbox("Show square brackets around folder names")
+    private let functionBarCheckbox = UI.checkbox("Show function key buttons (Copy, Move, NewFolder, Delete)")
     /// "Show \(app) in:" Dock and menu bar / Dock only / Menu bar only.
     var presenceRadios: [NSButton] = []
-    let hiddenFilesCheckbox = NSButton(checkboxWithTitle: "Show hidden files", target: nil, action: nil)
-    private let hiddenFilesHint = NSTextField(wrappingLabelWithString: "")
+    let hiddenFilesCheckbox = UI.checkbox("Show hidden files")
+    private let hiddenFilesHint = UI.note("")
     /// Sizes in the Copy / Move dialogs and the queue: bytes or readable.
-    let sizeBytesCheckbox = NSButton(checkboxWithTitle: "Show exact byte counts in copy dialogs and the queue", target: nil, action: nil)
+    let sizeBytesCheckbox = UI.checkbox("Show exact byte counts in copy dialogs and the queue")
     /// The tab bar: always or only with two or more tabs.
-    let tabBarAlwaysCheckbox = NSButton(checkboxWithTitle: "Always show the tab bar, even with one tab", target: nil, action: nil)
-    private let tabBarHint = NSTextField(wrappingLabelWithString: "")
-    private let sizeCheckbox = NSButton(checkboxWithTitle: "Space calculates the size of folders",
-                                        target: nil, action: nil)
+    let tabBarAlwaysCheckbox = UI.checkbox("Always show the tab bar, even with one tab")
+    private let tabBarHint = UI.note("")
+    private let sizeCheckbox = UI.checkbox("Space calculates the size of folders")
     /// Transfers at the same time: total, uploads, downloads (0 = the total), local copies.
-    let transferFields = [NSTextField(), NSTextField(), NSTextField(), NSTextField()]
+    let transferNumbers = (0..<4).map {
+        NumberField(range: Double(OptionsWindowController.transferMinimum($0))...32, width: 48)
+    }
     /// "Open terminal here": which app, and its arguments ({dir} = the folder).
-    let terminalPopup = NSPopUpButton()
-    let terminalArgumentsField = NSTextField()
-    let editorPopup = NSPopUpButton()
-    private let terminalHint = NSTextField(wrappingLabelWithString: "")
-    private let editorHint = NSTextField(wrappingLabelWithString: "")
-    private let spaceSelectionHeading = NSTextField(labelWithString: "")
-    private let ftpConnectionInfo = NSTextField(wrappingLabelWithString: "")
+    let terminalPopup = UI.select()
+    let terminalArgumentsField = UI.textField()
+    let editorPopup = UI.select()
+    private let terminalHint = UI.note("")
+    private let editorHint = UI.note("")
+    private let spaceSelectionHeading = UI.heading("")
+    private let ftpConnectionInfo = UI.note("")
     private var openFTPManagerButton: NSButton?
-    private let transferSteppers = [NSStepper(), NSStepper(), NSStepper(), NSStepper()]
-    private let moveDownCheckbox = NSButton(checkboxWithTitle: "Space moves the cursor down after selecting",
-                                            target: nil, action: nil)
+    private let moveDownCheckbox = UI.checkbox("Space moves the cursor down after selecting")
     /// Select group / same extension / Compare directories: also hide what they didn't select.
-    let hideOthersCheckbox = NSButton(checkboxWithTitle: "Hide the files that were not selected",
-                                      target: nil, action: nil)
+    let hideOthersCheckbox = UI.checkbox("Hide the files that were not selected")
     /// + / − also select folders (off: files only).
-    let maskFoldersCheckbox = NSButton(checkboxWithTitle: "Select / deselect by mask includes folders", target: nil, action: nil)
+    let maskFoldersCheckbox = UI.checkbox("Select / deselect by mask includes folders")
     /// ⇧6 preselects the extension too.
-    let renameExtensionCheckbox = NSButton(checkboxWithTitle: "Rename preselects the extension too",
-                                           target: nil, action: nil)
-    private let renameHint = NSTextField(wrappingLabelWithString: "")
+    let renameExtensionCheckbox = UI.checkbox("Rename preselects the extension too")
+    private let renameHint = UI.note("")
     /// Long right-click: seconds until the context menu opens.
-    let holdField = NSTextField()
-    let barDelayField = NSTextField()
+    let hold = NumberField(range: OperationOptions.contextMenuHoldRange, step: 0.5, decimals: 1, width: 44)
+    let barDelayField = UI.textField()
     /// Refresh automatically: off, on create/delete/rename, or on every change.
     var autoRefreshRadios: [NSButton] = []
     /// Finder's "Open With → ClassicCommander": left or right panel.
-    let finderPanelControl = NSSegmentedControl(labels: FinderPanel.allCases.map(\.label), trackingMode: .selectOne, target: nil, action: nil)
-    private let holdStepper = NSStepper()
+    let finderPanelControl = UI.segments(FinderPanel.allCases.map(\.label))
     let shortcutsPage = ShortcutsPage()
     private lazy var commandLinePage = CommandLineOptionsPage(options: working.commandLine)
     private var commandBrowser: CommandBrowserWindowController?
     private var quickSearchRadios: [NSButton] = []
-    private let filterByDefaultCheckbox = NSButton(checkboxWithTitle: "Filter files by default (hide non-matching names)",
-                                                   target: nil, action: nil)
+    private let filterByDefaultCheckbox = UI.checkbox("Filter files by default (hide non-matching names)")
     private let pageList = OptionsPageList(pages: ["General", "Panels", "Formats", "Selection & Mouse", "Quick Search", "Operations",
                                                    "Confirmations", "FTP", "Appearance", "Shortcuts", "Command Line"])
     /// Options → Formats, → Confirmations and → FTP (their controls live in `OptionsPages`).
@@ -104,14 +97,14 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
     private(set) lazy var confirmationsPage = ConfirmationsOptionsPage(options: working.operation.confirmations)
     private(set) lazy var ftpPage = FTPOptionsPage(options: working.ftp)
     /// General → Language: English or Polski.
-    let languagePopup = NSPopUpButton()
+    let languagePopup = UI.select()
     public var onOpenFTPManager: (() -> Void)?
     /// Runs a command in the main window's command line (the Command Browser's Run / Test).
     public var onRunCommand: ((String) -> Void)?
     public var onClearHistory: (() -> Void)?
     /// Searches every setting: the page list keeps the pages that mention it, matches are highlighted.
-    let searchField = NSSearchField()
-    private let noMatchLabel = NSTextField(wrappingLabelWithString: "No setting matches.")
+    let searchField = UI.searchField()
+    private let noMatchLabel = UI.wrappingLabel("No setting matches.")
     /// Controls highlighted by the current search.
     private(set) var highlighted: [NSView] = []
     private var pages: [NSView] = []
@@ -227,8 +220,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         ])
         buttons.spacing = AppWindows.Layout.controlSpacing
 
-        let footerSeparator = NSBox()
-        footerSeparator.boxType = .separator
+        let footerSeparator = UI.separator()
         footerSeparator.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(footerSeparator)
 
@@ -368,7 +360,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
 
     /// A page: bold title, then sections (each a header and its controls) with space between them.
     private static func page(_ title: String, sections: [[NSView]]) -> NSStackView {
-        let heading = NSTextField(labelWithString: title)
+        let heading = UI.label(title)
         heading.font = .boldSystemFont(ofSize: 15)
         let groups = sections.map { views -> NSStackView in
             let group = NSStackView(views: views)
@@ -385,29 +377,9 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         return stack
     }
 
-    /// A section header inside a page.
-    private static func sectionHeader(_ text: String = "") -> NSTextField {
-        let label = NSTextField(labelWithString: text)
-        styleSectionHeader(label)
-        return label
-    }
-
-    private static func styleSectionHeader(_ label: NSTextField) {
-        label.font = .systemFont(ofSize: 13, weight: .semibold)
-    }
-
-    /// Small grey explanation under a control.
-    private static func hint(_ text: String = "", label: NSTextField? = nil) -> NSTextField {
-        let hint = label ?? NSTextField(wrappingLabelWithString: text)
-        hint.textColor = .secondaryLabelColor
-        hint.font = .systemFont(ofSize: 11)
-        hint.preferredMaxLayoutWidth = 480
-        return hint
-    }
-
     /// A checkbox with its hint lined up under the checkbox title.
     private static func checkbox(_ box: NSButton, hint text: NSTextField) -> NSStackView {
-        let hintRow = NSStackView(views: [hint(label: text)])
+        let hintRow = NSStackView(views: [text])
         hintRow.edgeInsets = NSEdgeInsets(top: 0, left: 20, bottom: 0, right: 0)
         let stack = NSStackView(views: [box, hintRow])
         stack.orientation = .vertical
@@ -426,7 +398,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
 
     private func makeRadios(_ labels: [String], action: Selector) -> [NSButton] {
         labels.enumerated().map { i, label in
-            let r = NSButton(radioButtonWithTitle: label, target: self, action: action)
+            let r = UI.radio(label, target: self, action: action)
             r.tag = i
             return r
         }
@@ -437,11 +409,11 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
     /// How the app fits into macOS: Dock / menu bar, Finder, the terminal and editor it opens.
     private func buildGeneralPage() -> NSView {
         presenceRadios = makeRadios(AppPresence.allCases.map(\.label), action: #selector(presenceChosen(_:)))
-        let presenceHint = Self.hint("Menu bar only hides the Dock icon; click the menu bar icon to bring the window back.")
+        let presenceHint = UI.note("Menu bar only hides the Dock icon; click the menu bar icon to bring the window back.")
 
         finderPanelControl.target = self
         finderPanelControl.action = #selector(finderPanelChosen)
-        let finderRow = NSStackView(views: [NSTextField(labelWithString: "Open With → \(AppConfig.appName) opens in:"), finderPanelControl])
+        let finderRow = NSStackView(views: [UI.label("Open With → \(AppConfig.appName) opens in:"), finderPanelControl])
         finderRow.spacing = 8
 
         terminalPopup.target = self
@@ -453,11 +425,11 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         editorPopup.target = self
         editorPopup.action = #selector(editorChosen)
         let appsGrid = NSGridView(views: [
-            [NSTextField(labelWithString: "Terminal:"), terminalPopup],
-            [NSTextField(labelWithString: "Arguments:"), terminalArgumentsField],
-            [NSGridCell.emptyContentView, Self.hint(label: terminalHint)],
-            [NSTextField(labelWithString: "Editor:"), editorPopup],
-            [NSGridCell.emptyContentView, Self.hint(label: editorHint)],
+            [UI.label("Terminal:"), terminalPopup],
+            [UI.label("Arguments:"), terminalArgumentsField],
+            [NSGridCell.emptyContentView, terminalHint],
+            [UI.label("Editor:"), editorPopup],
+            [NSGridCell.emptyContentView, editorHint],
         ])
         appsGrid.column(at: 0).xPlacement = .trailing
         appsGrid.rowSpacing = 6
@@ -466,15 +438,15 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         languagePopup.addItems(withTitles: AppLanguage.allCases.map(\.label))
         languagePopup.target = self
         languagePopup.action = #selector(languageChosen)
-        let languageRow = NSStackView(views: [NSTextField(labelWithString: "Language of menus and dialogs:"), languagePopup])
+        let languageRow = NSStackView(views: [UI.label("Language of menus and dialogs:"), languagePopup])
         languageRow.spacing = 8
 
         return Self.page("General", sections: [
-            [Self.sectionHeader("Language"), languageRow,
-             Self.hint("Menus, Options and the common dialogs switch at once; some longer texts are still English.")],
-            [Self.sectionHeader("Show \(AppConfig.appName) in"), Self.radios(presenceRadios), presenceHint],
-            [Self.sectionHeader("Finder"), finderRow],
-            [Self.sectionHeader("External Apps"), appsGrid],
+            [UI.heading("Language"), languageRow,
+             UI.note("Menus, Options and the common dialogs switch at once; some longer texts are still English.")],
+            [UI.heading("Show \(AppConfig.appName) in"), Self.radios(presenceRadios), presenceHint],
+            [UI.heading("Finder"), finderRow],
+            [UI.heading("External Apps"), appsGrid],
         ])
     }
 
@@ -486,9 +458,9 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         }
         autoRefreshRadios = makeRadios(AutoRefresh.allCases.map(\.label), action: #selector(autoRefreshChosen(_:)))
         return Self.page("Panels", sections: [
-            [Self.sectionHeader("Files"), Self.checkbox(hiddenFilesCheckbox, hint: hiddenFilesHint), bracketsCheckbox],
-            [Self.sectionHeader("Layout"), Self.checkbox(tabBarAlwaysCheckbox, hint: tabBarHint), functionBarCheckbox],
-            [Self.sectionHeader("Refresh Automatically"), Self.radios(autoRefreshRadios)],
+            [UI.heading("Files"), Self.checkbox(hiddenFilesCheckbox, hint: hiddenFilesHint), bracketsCheckbox],
+            [UI.heading("Layout"), Self.checkbox(tabBarAlwaysCheckbox, hint: tabBarHint), functionBarCheckbox],
+            [UI.heading("Refresh Automatically"), Self.radios(autoRefreshRadios)],
         ])
     }
 
@@ -498,26 +470,11 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
             box.target = self
             box.action = #selector(operationToggled)
         }
-        Self.styleSectionHeader(spaceSelectionHeading)
 
-        let holdFormatter = NumberFormatter()
-        holdFormatter.minimum = NSNumber(value: OperationOptions.contextMenuHoldRange.lowerBound)
-        holdFormatter.maximum = NSNumber(value: OperationOptions.contextMenuHoldRange.upperBound)
-        holdFormatter.maximumFractionDigits = 1
-        holdFormatter.minimumFractionDigits = 0
-        holdField.formatter = holdFormatter
-        holdField.alignment = .right
-        holdField.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        holdStepper.minValue = OperationOptions.contextMenuHoldRange.lowerBound
-        holdStepper.maxValue = OperationOptions.contextMenuHoldRange.upperBound
-        holdStepper.increment = 0.5
-        holdStepper.valueWraps = false
-        for control in [holdField, holdStepper] as [NSControl] {
-            control.target = self
-            control.action = #selector(holdChanged(_:))
-        }
-        let holdRow = NSStackView(views: [NSTextField(labelWithString: "Hold the right mouse button"), holdField, holdStepper,
-                                          NSTextField(labelWithString: "seconds for the context menu")])
+        hold.target = self
+        hold.action = #selector(holdChanged(_:))
+        let holdRow = NSStackView(views: [UI.label("Hold the right mouse button"), hold,
+                                          UI.label("seconds for the context menu")])
         holdRow.spacing = 6
         let delayFormatter = NumberFormatter()
         delayFormatter.minimum = 0
@@ -528,16 +485,16 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         barDelayField.widthAnchor.constraint(equalToConstant: 60).isActive = true
         barDelayField.target = self
         barDelayField.action = #selector(barDelayChanged)
-        let barDelayRow = NSStackView(views: [NSTextField(labelWithString: "Show the hold bar after"), barDelayField,
-                                              NSTextField(labelWithString: "ms (0: at once)")])
+        let barDelayRow = NSStackView(views: [UI.label("Show the hold bar after"), barDelayField,
+                                              UI.label("ms (0: at once)")])
         barDelayRow.spacing = 6
 
         return Self.page("Selection & Mouse", sections: [
             [spaceSelectionHeading, sizeCheckbox, moveDownCheckbox],
-            [Self.sectionHeader("Select by Mask"),
-             Self.checkbox(maskFoldersCheckbox, hint: NSTextField(wrappingLabelWithString: "Off: only files are selected.")),
-             Self.checkbox(hideOthersCheckbox, hint: NSTextField(wrappingLabelWithString: "Also after Select same extension and Compare directories; Esc shows them again."))],
-            [Self.sectionHeader("Mouse"), holdRow, barDelayRow],
+            [UI.heading("Select by Mask"),
+             Self.checkbox(maskFoldersCheckbox, hint: UI.wrappingLabel("Off: only files are selected.")),
+             Self.checkbox(hideOthersCheckbox, hint: UI.wrappingLabel("Also after Select same extension and Compare directories; Esc shows them again."))],
+            [UI.heading("Mouse"), holdRow, barDelayRow],
         ])
     }
 
@@ -545,7 +502,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         quickSearchRadios = makeRadios(QuickSearchOptions.Activation.allCases.map(\.label), action: #selector(quickSearchRadioChanged(_:)))
         filterByDefaultCheckbox.target = self
         filterByDefaultCheckbox.action = #selector(quickSearchChanged)
-        let help = NSTextField(wrappingLabelWithString: """
+        let help = UI.wrappingLabel("""
             Typing searches for files matching the typed text (* and ? are wildcards).
             When filtering, only matching names stay visible (Esc clears the filter).
             In the box: ↓ or ⌃↩ next match, ↑ previous, ↩ open / keep filter, Esc close.
@@ -555,20 +512,20 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         help.textColor = .secondaryLabelColor
         help.preferredMaxLayoutWidth = 480
         return Self.page("Quick Search", sections: [
-            [Self.sectionHeader("Start Quick Search With"), Self.radios(quickSearchRadios)],
-            [Self.sectionHeader("Matching"), filterByDefaultCheckbox, help],
+            [UI.heading("Start Quick Search With"), Self.radios(quickSearchRadios)],
+            [UI.heading("Matching"), filterByDefaultCheckbox, help],
         ])
     }
 
     /// Copy, move, rename and how many transfers run at once (local and FTP / SFTP).
     private func buildOperationsPage() -> NSView {
-        let localRow = NSStackView(views: [NSTextField(labelWithString: "Local copies at once:"), makeTransferControl(3)])
+        let localRow = NSStackView(views: [UI.label("Local copies at once:"), makeTransferControl(3)])
         localRow.spacing = 10
-        let localHint = Self.hint("1 = one after another. Local copies also count toward the total below.")
+        let localHint = UI.note("1 = one after another. Local copies also count toward the total below.")
 
         var rows: [[NSView]] = []
         for (i, name) in ["Total open transfers:", "Max uploads:", "Max downloads:"].enumerated() {
-            let rowLabel = NSTextField(labelWithString: name)
+            let rowLabel = UI.label(name)
             rowLabel.setContentHuggingPriority(.required, for: .horizontal)
             rows.append([rowLabel, makeTransferControl(i)])
         }
@@ -580,43 +537,26 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         grid.rowSpacing = AppWindows.Layout.controlSpacing
         grid.columnSpacing = 10
         grid.setContentHuggingPriority(.required, for: .horizontal)
-        let transfersHint = Self.hint("0 uploads or downloads = up to the total. Applies to files that start next.")
+        let transfersHint = UI.note("0 uploads or downloads = up to the total. Applies to files that start next.")
 
-        _ = Self.hint(label: ftpConnectionInfo)
         let openManagerButton = button("Open FTP Connection Manager…", action: #selector(openFTPManagerPressed), key: "")
         openFTPManagerButton = openManagerButton
 
         return Self.page("Operations", sections: [
-            [Self.sectionHeader("Copy & Move"),
-             Self.checkbox(sizeBytesCheckbox, hint: NSTextField(wrappingLabelWithString: "Off: readable sizes, e.g. 1,9 MB.")),
+            [UI.heading("Copy & Move"),
+             Self.checkbox(sizeBytesCheckbox, hint: UI.wrappingLabel("Off: readable sizes, e.g. 1,9 MB.")),
              localRow, localHint],
-            [Self.sectionHeader("Rename"), Self.checkbox(renameExtensionCheckbox, hint: renameHint)],
-            [Self.sectionHeader("FTP & SFTP Transfers"), grid, transfersHint, ftpConnectionInfo, openManagerButton],
+            [UI.heading("Rename"), Self.checkbox(renameExtensionCheckbox, hint: renameHint)],
+            [UI.heading("FTP & SFTP Transfers"), grid, transfersHint, ftpConnectionInfo, openManagerButton],
         ])
     }
 
-    /// Field + stepper for transfer limit `i` (0 total, 1 uploads, 2 downloads, 3 local copies).
-    private func makeTransferControl(_ i: Int) -> NSStackView {
-        let field = transferFields[i], stepper = transferSteppers[i]
-        let minimum = Self.transferMinimum(i)
-        field.alignment = .right
-        field.widthAnchor.constraint(equalToConstant: 48).isActive = true
-        let formatter = NumberFormatter()
-        formatter.minimum = NSNumber(value: minimum)
-        formatter.maximum = 32
-        formatter.allowsFloats = false
-        field.formatter = formatter
-        field.target = self
-        field.action = #selector(transfersChanged(_:))
-        stepper.minValue = Double(minimum)
-        stepper.maxValue = 32
-        stepper.increment = 1
-        stepper.valueWraps = false
-        stepper.target = self
-        stepper.action = #selector(transfersChanged(_:))
-        let pair = NSStackView(views: [field, stepper])
-        pair.spacing = 4
-        return pair
+    /// The number for transfer limit `i` (0 total, 1 uploads, 2 downloads, 3 local copies).
+    private func makeTransferControl(_ i: Int) -> NumberField {
+        let number = transferNumbers[i]
+        number.target = self
+        number.action = #selector(transfersChanged(_:))
+        return number
     }
 
     /// Total and local copies need at least 1; 0 uploads / downloads means "up to the total".
@@ -645,18 +585,18 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
     }
 
     private func buildColorPage() -> NSView {
-        let title = NSTextField(labelWithString: "Appearance")
+        let title = UI.label("Appearance")
         title.font = .boldSystemFont(ofSize: 15)
 
         presetPopup.target = self
         presetPopup.action = #selector(presetChosen)
-        let presetRow = NSStackView(views: [NSTextField(labelWithString: "Scheme:"), presetPopup, schemesButton])
+        let presetRow = NSStackView(views: [UI.label("Scheme:"), presetPopup, schemesButton])
         presetRow.spacing = 8
 
         // Two label/well pairs per row.
         let grid = buildColorWellGrid()
 
-        let previewLabel = Self.sectionHeader("Preview")
+        let previewLabel = UI.heading("Preview")
         let preview = previewPair
         preview.translatesAutoresizingMaskIntoConstraints = false
         preview.heightAnchor.constraint(equalToConstant: PreviewPair.preferredHeight).isActive = true
@@ -689,7 +629,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
     }
 
     private func button(_ title: String, action: Selector, key: String) -> NSButton {
-        let b = NSButton(title: title, target: self, action: action)
+        let b = UI.button(title, target: self, action: action)
         b.bezelStyle = .rounded
         b.keyEquivalent = key
         return b
@@ -729,8 +669,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
 
     private func syncOperationControls() {
         Self.selectRadio(quickSearchRadios, at: QuickSearchOptions.Activation.allCases.firstIndex(of: working.quickSearch.activation) ?? 0)
-        holdField.doubleValue = working.operation.contextMenuHold
-        holdStepper.doubleValue = working.operation.contextMenuHold
+        hold.doubleValue = working.operation.contextMenuHold
         barDelayField.integerValue = working.operation.contextMenuBarDelay
         finderPanelControl.selectedSegment = FinderPanel.allCases.firstIndex(of: working.operation.finderOpensIn) ?? 0
         Self.selectRadio(autoRefreshRadios, at: AutoRefresh.allCases.firstIndex(of: working.operation.autoRefresh) ?? 1)
@@ -788,8 +727,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
     private func syncTransferLimitControls() {
         let values = [working.operation.maxTransfers, working.operation.maxUploads, working.operation.maxDownloads, working.operation.maxLocals]
         for i in values.indices {
-            transferFields[i].integerValue = values[i]
-            transferSteppers[i].integerValue = values[i]
+            transferNumbers[i].integerValue = values[i]
         }
     }
 
@@ -817,14 +755,11 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
     }
 
     private func makeColorSlotViews(_ slot: ThemeSlot) -> [NSView] {
-        let well = SquareColorWell()
+        let well = UI.colorWell(width: 38)
         well.target = self
         well.action = #selector(wellChanged(_:))
-        well.translatesAutoresizingMaskIntoConstraints = false
-        well.widthAnchor.constraint(equalToConstant: 38).isActive = true
-        well.heightAnchor.constraint(equalToConstant: 18).isActive = true
         wells[slot] = well
-        let lbl = NSTextField(labelWithString: slot.label + ":")
+        let lbl = UI.label(slot.label + ":")
         lbl.font = .systemFont(ofSize: 12)
         return [lbl, well]
     }
@@ -1108,17 +1043,15 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         working.operation.terminalArguments = terminalArgumentsField.stringValue.trimmingCharacters(in: .whitespaces)
     }
 
-    /// A field or its stepper changed: keep both in step and save (live).
-    @objc func transfersChanged(_ sender: NSControl) {
-        for i in transferFields.indices where sender === transferFields[i] || sender === transferSteppers[i] {
-            let v = min(32, max(Self.transferMinimum(i), sender.integerValue))
-            transferFields[i].integerValue = v
-            transferSteppers[i].integerValue = v
+    /// A transfer limit changed (typed or stepped): kept in its range and saved (live).
+    @objc func transfersChanged(_ sender: NumberField) {
+        for i in transferNumbers.indices where sender === transferNumbers[i] {
+            sender.integerValue = min(32, max(Self.transferMinimum(i), sender.integerValue))
         }
-        working.operation.maxTransfers = transferFields[0].integerValue
-        working.operation.maxUploads = transferFields[1].integerValue
-        working.operation.maxDownloads = transferFields[2].integerValue
-        working.operation.maxLocals = transferFields[3].integerValue
+        working.operation.maxTransfers = transferNumbers[0].integerValue
+        working.operation.maxUploads = transferNumbers[1].integerValue
+        working.operation.maxDownloads = transferNumbers[2].integerValue
+        working.operation.maxLocals = transferNumbers[3].integerValue
     }
 
     @objc private func operationToggled() {
@@ -1150,13 +1083,11 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         working.operation.finderOpensIn = finderPanelControl.selectedSegment == 1 ? .right : .left
     }
 
-    /// The hold field or its stepper changed: keep both in step and save (live).
-    @objc func holdChanged(_ sender: NSControl) {
+    /// The hold time changed (typed or stepped): kept in its range, to a tenth, and saved (live).
+    @objc func holdChanged(_ sender: NumberField) {
         let range = OperationOptions.contextMenuHoldRange
-        let value = min(range.upperBound, max(range.lowerBound, (sender.doubleValue * 10).rounded() / 10))
-        holdField.doubleValue = value
-        holdStepper.doubleValue = value
-        working.operation.contextMenuHold = value
+        sender.doubleValue = min(range.upperBound, max(range.lowerBound, (sender.doubleValue * 10).rounded() / 10))
+        working.operation.contextMenuHold = sender.doubleValue
     }
 
     /// Milliseconds before the hold bar shows: any whole number from 0 (saved live).
@@ -1456,7 +1387,7 @@ final class OptionsPageList: NSScrollView, NSTableViewDataSource, NSTableViewDel
     func numberOfRows(in tableView: NSTableView) -> Int { shown.count }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let label = NSTextField(labelWithString: L10n.tr(pages[shown[row]]))
+        let label = UI.label(L10n.tr(pages[shown[row]]))
         label.lineBreakMode = .byTruncatingTail
         return AppWindows.centeredCell(label, leading: 6)
     }

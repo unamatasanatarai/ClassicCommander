@@ -6,23 +6,23 @@ public final class CommandBrowserWindowController: NSWindowController, NSTableVi
     private let onCommandsChange: ([UserDefinedCommand]) -> Void
     private let onExecuteCommand: (String) -> Void
 
-    private let tabs = NSSegmentedControl(labels: ["User Commands (em_)", "Internal Commands (cm_)"], trackingMode: .selectOne, target: nil, action: nil)
+    private let tabs = UI.segments(["User Commands (em_)", "Internal Commands (cm_)"])
     private let tableView = NSTableView()
     private let scrollView = NSScrollView()
 
     // Editor fields for em_ commands
-    private let nameField = NSTextField()
-    private let commandField = NSTextField()
-    private let browseButton = NSButton(title: ">>", target: nil, action: nil)
-    private let paramsField = NSTextField()
-    private let workDirField = NSTextField()
-    private let modePopup = NSPopUpButton()
-    private let addButton = NSButton(title: "New", target: nil, action: nil)
-    private let saveButton = NSButton(title: "Save", target: nil, action: nil)
-    private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
-    private let deleteButton = NSButton(title: "Delete", target: nil, action: nil)
-    private let testButton = NSButton(title: "Run / Test", target: nil, action: nil)
-    private let macroHint = NSTextField(wrappingLabelWithString: "Macros: %P active dir  %T inactive dir  %N active file  %M inactive file  %S selected  %R inactive selected  %L list file  %O name  %E ext")
+    private let nameField = UI.textField()
+    /// The executable or application, and its `>>`.
+    private let command = PickerField(tooltip: "Choose the executable or application")
+    private let paramsField = UI.textField()
+    private let workDirField = UI.textField()
+    private let modePopup = UI.select()
+    private let addButton = UI.button("New")
+    private let saveButton = UI.primaryButton("Save")
+    private let cancelButton = UI.cancelButton()
+    private let deleteButton = UI.button("Delete")
+    private let testButton = UI.button("Run / Test")
+    private let macroHint = UI.wrappingLabel("Macros: %P active dir  %T inactive dir  %N active file  %M inactive file  %S selected  %R inactive selected  %L list file  %O name  %E ext")
 
     private var userCommands: [UserDefinedCommand] = []
     private var showingInternal = false
@@ -92,7 +92,7 @@ public final class CommandBrowserWindowController: NSWindowController, NSTableVi
         root.addSubview(formStack)
 
         func makeLabeled(_ label: String, view: NSView) -> NSStackView {
-            let lbl = NSTextField(labelWithString: label)
+            let lbl = UI.label(label)
             lbl.font = .systemFont(ofSize: 11.5, weight: .medium)
             let s = NSStackView(views: [lbl, view])
             s.orientation = .vertical
@@ -102,17 +102,9 @@ public final class CommandBrowserWindowController: NSWindowController, NSTableVi
         }
 
         nameField.placeholderString = "em_mycommand"
-        commandField.placeholderString = "/usr/bin/diff or /Applications/MyApp.app"
-        browseButton.bezelStyle = .rounded
-        browseButton.widthAnchor.constraint(equalToConstant: 40).isActive = true
-        browseButton.toolTip = "Choose the executable or application"
-        browseButton.setAccessibilityLabel(browseButton.toolTip)
-        browseButton.target = self
-        browseButton.action = #selector(browseCommand)
-
-        let cmdRow = NSStackView(views: [commandField, browseButton])
-        cmdRow.orientation = .horizontal
-        cmdRow.spacing = 8
+        command.field.placeholderString = "/usr/bin/diff or /Applications/MyApp.app"
+        command.button.target = self
+        command.button.action = #selector(browseCommand)
 
         paramsField.placeholderString = "-r %P %T"
         workDirField.placeholderString = "(Optional — defaults to active panel)"
@@ -125,7 +117,7 @@ public final class CommandBrowserWindowController: NSWindowController, NSTableVi
         macroHint.maximumNumberOfLines = 3
 
         let nameGroup = makeLabeled("Command name (em_…):", view: nameField)
-        let cmdGroup = makeLabeled("Executable or application:", view: cmdRow)
+        let cmdGroup = makeLabeled("Executable or application:", view: command)
         let paramsGroup = makeLabeled("Parameters:", view: paramsField)
         let workDirGroup = makeLabeled("Working directory:", view: workDirField)
         let modeGroup = makeLabeled("Execution mode:", view: modePopup)
@@ -135,23 +127,18 @@ public final class CommandBrowserWindowController: NSWindowController, NSTableVi
         }
         NSLayoutConstraint.activate([
             nameField.widthAnchor.constraint(equalTo: formStack.widthAnchor),
-            cmdRow.widthAnchor.constraint(equalTo: formStack.widthAnchor),
+            command.widthAnchor.constraint(equalTo: formStack.widthAnchor),
             paramsField.widthAnchor.constraint(equalTo: formStack.widthAnchor),
             workDirField.widthAnchor.constraint(equalTo: formStack.widthAnchor),
             macroHint.widthAnchor.constraint(equalTo: formStack.widthAnchor),
         ])
 
-        cancelButton.bezelStyle = .rounded
-        cancelButton.keyEquivalent = "\u{1b}"
         cancelButton.target = self
         cancelButton.action = #selector(cancelClicked)
 
-        saveButton.bezelStyle = .rounded
-        saveButton.keyEquivalent = "\r"
         saveButton.target = self
         saveButton.action = #selector(saveCommand)
 
-        testButton.bezelStyle = .rounded
         testButton.target = self
         testButton.action = #selector(testCommand)
 
@@ -194,9 +181,10 @@ public final class CommandBrowserWindowController: NSWindowController, NSTableVi
     @objc private func tabChanged() {
         showingInternal = tabs.selectedSegment == 1
         let editable = !showingInternal
-        for v: NSControl in [nameField, commandField, paramsField, workDirField, modePopup, browseButton, addButton, saveButton, deleteButton] {
+        for v: NSControl in [nameField, paramsField, workDirField, modePopup, addButton, saveButton, deleteButton] {
             v.isEnabled = editable
         }
+        command.isEnabled = editable
         tableView.reloadData()
         if tableView.numberOfRows > 0 {
             tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
@@ -220,7 +208,7 @@ public final class CommandBrowserWindowController: NSWindowController, NSTableVi
         let mode = CommandLineExecutionMode.allCases[max(0, modePopup.indexOfSelectedItem)]
         let updated = UserDefinedCommand(
             name: canonical,
-            command: commandField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
+            command: command.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
             parameters: paramsField.stringValue,
             workingDirectory: workDirField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
             executionMode: mode
@@ -249,7 +237,7 @@ public final class CommandBrowserWindowController: NSWindowController, NSTableVi
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         Modal.choose(panel, for: window) { [weak self] urls in
-            if let url = urls.first { self?.commandField.stringValue = url.path }
+            if let url = urls.first { self?.command.stringValue = url.path }
         }
     }
 
@@ -294,21 +282,21 @@ public final class CommandBrowserWindowController: NSWindowController, NSTableVi
         if showingInternal {
             nameField.stringValue = (row >= 0 && row < InternalCommandDispatcher.allCommandNames.count)
                 ? InternalCommandDispatcher.allCommandNames[row] : ""
-            commandField.stringValue = "(Built-in ClassicCommander internal command)"
+            command.stringValue = "(Built-in ClassicCommander internal command)"
             paramsField.stringValue = ""
             workDirField.stringValue = ""
             return
         }
         guard row >= 0, row < userCommands.count else {
             nameField.stringValue = ""
-            commandField.stringValue = ""
+            command.stringValue = ""
             paramsField.stringValue = ""
             workDirField.stringValue = ""
             return
         }
         let cmd = userCommands[row]
         nameField.stringValue = cmd.canonicalName
-        commandField.stringValue = cmd.command
+        command.stringValue = cmd.command
         paramsField.stringValue = cmd.parameters
         workDirField.stringValue = cmd.workingDirectory
         if let idx = CommandLineExecutionMode.allCases.firstIndex(of: cmd.executionMode) {

@@ -259,6 +259,10 @@ enum AppWindows {
         static let sectionSpacing: CGFloat = 12
         static let controlSpacing: CGFloat = 8
         static let buttonMinWidth: CGFloat = 88
+        /// Between the rows of a form grid (`UI.formGrid`).
+        static let formRowSpacing: CGFloat = 8
+        /// Between a form grid's label column and its control column.
+        static let formColumnSpacing: CGFloat = 10
     }
 
     /// Makes the window exactly as tall as its content needs (wrapped text measured at the
@@ -312,7 +316,7 @@ enum AppWindows {
     static func squareCorners(of view: NSView) {
         if let field = view as? NSTextField { matchControlFont(field) }
         if let grid = view as? NSGridView { alignOnBaselines(grid) }
-        if let stack = view as? NSStackView { alignOnBaselines(stack); attachSteppers(in: stack) }
+        if let stack = view as? NSStackView { alignOnBaselines(stack) }
         if let secure = view as? NSSecureTextField { SquareSecureTextField.adopt(secure) }
         if let scroll = view as? NSScrollView { SquareScrollBorder.adopt(scroll) }
         if let segments = view as? NSSegmentedControl, segments.segmentStyle != .smallSquare {
@@ -321,15 +325,6 @@ enum AppWindows {
         if let field = view as? NSTextField, field.isBezeled, field.bezelStyle != .squareBezel,
            field.bezelStyle == .roundedBezel || field is NSSearchField {
             field.bezelStyle = .squareBezel
-        }
-    }
-
-    /// A stepper right after its number field sits against it: the two boxes share one border line.
-    static func attachSteppers(in stack: NSStackView) {
-        guard stack.orientation == .horizontal else { return }
-        for (view, next) in zip(stack.arrangedSubviews, stack.arrangedSubviews.dropFirst())
-        where view is NSTextField && next is NSStepper {
-            stack.setCustomSpacing(-1, after: view)
         }
     }
 
@@ -348,7 +343,9 @@ enum AppWindows {
     /// between them; rows with anything else (icons, lists) stay centred.
     static func alignOnBaselines(_ stack: NSStackView) {
         let views = stack.arrangedSubviews
-        func hasText(_ view: NSView) -> Bool { view is NSTextField || view is NSButton || view is NSSegmentedControl }
+        func hasText(_ view: NSView) -> Bool {
+            view is NSTextField || view is NSButton || view is NSSegmentedControl || view is CompositeControl
+        }
         func isSpacer(_ view: NSView) -> Bool { type(of: view) == NSView.self && view.subviews.isEmpty }
         func anchorsText(_ view: NSView) -> Bool {
             if let field = view as? NSTextField { return !field.isEditable }
@@ -451,8 +448,9 @@ enum AppWindows {
     // MARK: - Tab Navigation & Key View Order
 
     /// Sets a closed-loop tab key view navigation sequence for `views` in `window`.
+    /// A composite control (`NumberField`, `PickerField`) is visited part by part.
     static func setTabOrder(_ views: [NSView], in window: NSWindow) {
-        let validViews = views.filter { !$0.isHidden }
+        let validViews = keyViews(views.filter { !$0.isHidden }).filter { !$0.isHidden }
         guard !validViews.isEmpty else { return }
         window.autorecalculatesKeyViewLoop = false
         for i in 0..<(validViews.count - 1) {

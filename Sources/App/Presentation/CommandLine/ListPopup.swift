@@ -148,7 +148,7 @@ final class ListPopupRowView: NSTableRowView {
 
 /// A row's label, vertically centred, white on the selected row.
 final class ListPopupCell: NSTableCellView {
-    let label = NSTextField(labelWithString: "")
+    let label = UI.label("")
 
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)

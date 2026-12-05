@@ -390,11 +390,11 @@ public enum OptionsFeaturesTests {
             let page = FTPOptionsPage(options: .standard)
             var got: FTPOptions?
             page.onChange = { got = $0 }
-            page.retriesStepper.integerValue = 4
-            page.changed(page.retriesStepper)
-            page.delayStepper.integerValue = 9
-            page.changed(page.delayStepper)
-            try expect(got?.retries == 4 && got?.retryDelay == 9 && page.retriesField.integerValue == 4, "steppers")
+            page.retries.stepper.integerValue = 4
+            page.retries.stepped()
+            page.delay.stepper.integerValue = 9
+            page.delay.stepped()
+            try expect(got?.retries == 4 && got?.retryDelay == 9 && page.retries.integerValue == 4, "steppers")
             page.modePopup.selectItem(at: 1)
             page.placePopup.selectItem(at: 1)
             page.passiveCheckbox.state = .off
@@ -403,7 +403,7 @@ public enum OptionsFeaturesTests {
             page.addressField.stringValue = "bad host"
             page.resumeCheckbox.state = .off
             page.logCheckbox.state = .on
-            page.logField.stringValue = "  "
+            page.log.stringValue = "  "
             page.changed(nil)
             try expect(got?.defaultTransferMode == .text && got?.openConnectionsIn == .newTab && got?.passiveByDefault == false
                        && got?.limitPorts == true && got?.resumeStalled == false && got?.writeLog == true

@@ -11,10 +11,10 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
     var onChange: ((KeyBindings) -> Void)?
 
     private let table = ShortcutsTableView()
-    private let addButton = NSButton(title: "Add Shortcut…", target: nil, action: nil)
-    private let removeButton = NSButton(title: "Remove Shortcut", target: nil, action: nil)
-    private let resetButton = NSButton(title: "Reset to Defaults", target: nil, action: nil)
-    let note = NSTextField(labelWithString: "")
+    private let addButton = UI.button("Add Shortcut…")
+    private let removeButton = UI.button("Remove Shortcut")
+    private let resetButton = UI.button("Reset to Defaults")
+    let note = UI.label("")
     private var monitor: Any?
     private(set) var recordingAction: CommandAction?
 
@@ -22,7 +22,7 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
     /// partial, then fuzzy), sorted by the clicked column within each of those groups.
     private(set) var actions = CommandAction.allCases
     /// Fuzzy filter over command names and their keys ("copy", "F5", "⌥7", "nwfl").
-    let filterField = NSSearchField()
+    let filterField = UI.searchField()
 
     /// The context menu of one row (what a right click on it opens).
     func rowMenu(at row: Int) -> NSMenu {
@@ -33,7 +33,7 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         super.init(frame: .zero)
         table.shortcutsPage = self
 
-        let title = NSTextField(labelWithString: "Shortcuts")
+        let title = UI.label("Shortcuts")
         title.font = .boldSystemFont(ofSize: 15)
 
         let actionColumn = NSTableColumn(identifier: .init("action"))
@@ -116,25 +116,25 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
             return keysCell(for: action)
         }
         if column?.identifier.rawValue == "scope" {
-            let label = NSTextField(labelWithString: Self.placeName(action.scope))
+            let label = UI.label(Self.placeName(action.scope))
             label.textColor = .secondaryLabelColor
             label.lineBreakMode = .byTruncatingTail
             return AppWindows.centeredCell(label)
         }
-        let label = NSTextField(labelWithString: action.label)
+        let label = UI.label(action.label)
         label.lineBreakMode = .byTruncatingTail
         return AppWindows.centeredCell(label)
     }
 
     private func keysCell(for action: CommandAction) -> NSView {
         if recordingAction == action {
-            let label = NSTextField(labelWithString: "Press keys…  (Esc cancels)")
+            let label = UI.label("Press keys…  (Esc cancels)")
             label.lineBreakMode = .byTruncatingTail
             label.textColor = AppWindows.accent
             return AppWindows.centeredCell(label)
         }
         let keys = bindings.keys(for: action)
-        if keys.isEmpty { return AppWindows.centeredCell(NSTextField(labelWithString: "")) }
+        if keys.isEmpty { return AppWindows.centeredCell(UI.label("")) }
         return makeKeyPillsCell(action: action, keys: keys)
     }
 
@@ -428,7 +428,7 @@ final class KeyPillView: NSView {
 
         let (pillText, pillMute) = Self.pillColors()
 
-        let label = NSTextField(labelWithString: combo.displayName)
+        let label = UI.label(combo.displayName)
         label.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         label.textColor = pillText
         label.lineBreakMode = .byClipping

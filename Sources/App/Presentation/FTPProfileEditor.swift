@@ -8,46 +8,46 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
     var onSave: ((FTPProfile, String?) -> Void)?
     var onCancel: (() -> Void)?
 
-    let nameField = NSTextField()
-    let hostField = NSTextField()
-    let userField = NSTextField()
-    let passwordField = NSSecureTextField()
-    private let plainPasswordField = NSTextField()
-    private let showPassword = NSButton(checkboxWithTitle: "Show", target: nil, action: nil)
-    let remoteDirField = NSTextField()
-    let localDirField = NSTextField()
+    let nameField = UI.textField()
+    let hostField = UI.textField()
+    let userField = UI.textField()
+    let passwordField = UI.secureField()
+    private let plainPasswordField = UI.textField()
+    private let showPassword = UI.checkbox("Show")
+    let remoteDirField = UI.textField()
+    let localDirField = UI.textField()
     let folderPopup: NSPopUpButton = {
-        let popup = NSPopUpButton()
+        let popup = UI.select()
         popup.identifier = Translator.keepAsIs   // folder names are the user's
         return popup
     }()
-    let securityPopup = NSPopUpButton()
-    let protocolPopup = NSPopUpButton()
-    let authPopup = NSPopUpButton()
-    let keyFileField = NSTextField()
-    private let chooseKeyButton = NSButton(title: ">>", target: nil, action: nil)
-    private let passwordLabel = NSTextField(labelWithString: "Password:")
+    let securityPopup = UI.select()
+    let protocolPopup = UI.select()
+    let authPopup = UI.select()
+    /// The private key file and its `>>`.
+    let keyFile = PickerField(tooltip: "Choose the private key file", minWidth: 360)
+    private let passwordLabel = UI.label("Password:")
     private var general: NSGridView!
     private var advanced: NSGridView!
-    let anonymousBox = NSButton(checkboxWithTitle: "Anonymous login", target: nil, action: nil)
-    let passiveBox = NSButton(checkboxWithTitle: "Passive mode (recommended behind NAT/firewalls)", target: nil, action: nil)
-    let savePasswordBox = NSButton(checkboxWithTitle: "Save password in Keychain", target: nil, action: nil)
-    private let securityWarning = NSTextField(wrappingLabelWithString: "")
+    let anonymousBox = UI.checkbox("Anonymous login")
+    let passiveBox = UI.checkbox("Passive mode (recommended behind NAT/firewalls)")
+    let savePasswordBox = UI.checkbox("Save password in Keychain")
+    private let securityWarning = UI.wrappingLabel("")
 
-    let serverTypePopup = NSPopUpButton()
-    let transferPopup = NSPopUpButton()
-    let commandsView = NSTextView()
-    let cacheBox = NSButton(checkboxWithTitle: "Enable directory listing cache (Refresh with ⌃R)", target: nil, action: nil)
-    let proxyPopup = NSPopUpButton()
-    let proxyHostField = NSTextField()
-    let proxyUserField = NSTextField()
-    private let pinLabel = NSTextField(wrappingLabelWithString: "")
-    private let forgetPin = NSButton(title: "Forget trusted key", target: nil, action: nil)
-    let testResult = NSTextField(wrappingLabelWithString: "")
+    let serverTypePopup = UI.select()
+    let transferPopup = UI.select()
+    let commands = TextArea(width: 420, height: 70, monospaced: true)
+    let cacheBox = UI.checkbox("Enable directory listing cache (Refresh with ⌃R)")
+    let proxyPopup = UI.select()
+    let proxyHostField = UI.textField()
+    let proxyUserField = UI.textField()
+    private let pinLabel = UI.wrappingLabel("")
+    private let forgetPin = UI.button("Forget trusted key")
+    let testResult = UI.wrappingLabel("")
 
-    private let testButton = NSButton(title: "Test connection", target: nil, action: nil)
-    private let okButton = NSButton(title: "OK", target: nil, action: nil)
-    private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
+    private let testButton = UI.button("Test connection")
+    private let okButton = UI.primaryButton("OK")
+    private let cancelButton = UI.cancelButton()
     let tabs = SquareTabView()
     private var tabsHeight: NSLayoutConstraint?
     /// The tab strip plus the padding around a tab's content.
@@ -69,13 +69,11 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    private func label(_ s: String) -> NSTextField { NSTextField(labelWithString: s) }
-
     /// Why most of the Advanced tab is greyed out for SFTP.
-    let sftpNote = NSTextField(wrappingLabelWithString: "Server type, transfer mode, commands after login and the proxy user are for FTP only: SFTP does not use them.")
+    let sftpNote = UI.note("Server type, transfer mode, commands after login and the proxy user are for FTP only: SFTP does not use them.", width: 420)
 
     private func build(folders: [String]) -> NSView {
-        for f in [nameField, hostField, userField, passwordField, plainPasswordField, remoteDirField, localDirField, proxyHostField, proxyUserField, keyFileField] {
+        for f in [nameField, hostField, userField, passwordField, plainPasswordField, remoteDirField, localDirField, proxyHostField, proxyUserField] {
             f.widthAnchor.constraint(greaterThanOrEqualToConstant: 360).isActive = true
         }
         hostField.placeholderString = "ftp.example.com or ftp.example.com:2121"
@@ -87,14 +85,9 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
         authPopup.addItems(withTitles: SSHAuthMethod.allCases.map(\.label))
         authPopup.target = self
         authPopup.action = #selector(authChanged)
-        keyFileField.placeholderString = "~/.ssh/id_ed25519"
-        chooseKeyButton.bezelStyle = .rounded
-        chooseKeyButton.widthAnchor.constraint(equalToConstant: 40).isActive = true
-        chooseKeyButton.toolTip = "Choose the private key file"
-        chooseKeyButton.setAccessibilityLabel(chooseKeyButton.toolTip)
-        chooseKeyButton.target = self
-        chooseKeyButton.action = #selector(chooseKeyFile)
-        let keyRow = NSStackView(views: [keyFileField, chooseKeyButton])
+        keyFile.field.placeholderString = "~/.ssh/id_ed25519"
+        keyFile.button.target = self
+        keyFile.button.action = #selector(chooseKeyFile)
         securityPopup.addItems(withTitles: FTPSecurity.allCases.map(\.label))
         securityPopup.target = self
         securityPopup.action = #selector(securityChanged)
@@ -107,25 +100,22 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
         securityWarning.textColor = AppWindows.errorText
         securityWarning.preferredMaxLayoutWidth = 520
         let passwordRow = NSStackView(views: [passwordField, plainPasswordField, showPassword])
-        let general = NSGridView(views: [
-            [label("Session:"), nameField],
-            [label("Protocol:"), protocolPopup],
-            [label("Host name[:Port]:"), hostField],
-            [label("Security:"), securityPopup],
-            [label("Login with:"), authPopup],
-            [label("Key file:"), keyRow],
+        let general = UI.formGrid([
+            [UI.label("Session:"), nameField],
+            [UI.label("Protocol:"), protocolPopup],
+            [UI.label("Host name[:Port]:"), hostField],
+            [UI.label("Security:"), securityPopup],
+            [UI.label("Login with:"), authPopup],
+            [UI.label("Key file:"), keyFile],
             [NSGridCell.emptyContentView, securityWarning],
-            [label("User name:"), userField],
+            [UI.label("User name:"), userField],
             [passwordLabel, passwordRow],
-            [label("Remote dir:"), remoteDirField],
-            [label("Local dir:"), localDirField],
-            [label("Folder:"), folderPopup],
+            [UI.label("Remote dir:"), remoteDirField],
+            [UI.label("Local dir:"), localDirField],
+            [UI.label("Folder:"), folderPopup],
             [anonymousBox, passiveBox],
             [NSGridCell.emptyContentView, savePasswordBox],
         ])
-        general.rowSpacing = 8
-        general.columnSpacing = 10
-        general.column(at: 0).xPlacement = .trailing
         general.row(at: Row.ftpOptions).cell(at: 0).xPlacement = .leading
         self.general = general
 
@@ -133,53 +123,31 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
         serverTypePopup.toolTip = "How folder listings are read. Automatic tries MLSD and falls back to LIST."
         transferPopup.addItems(withTitles: FTPTransferMode.allCases.map(\.label))
         transferPopup.toolTip = "Binary keeps every byte; text mode converts line endings and can damage non-text files."
-        commandsView.isRichText = false
-        commandsView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        let commandsScroll = NSScrollView()
-        commandsScroll.documentView = commandsView
-        commandsScroll.hasVerticalScroller = true
-        commandsScroll.borderType = .bezelBorder
-        commandsScroll.heightAnchor.constraint(equalToConstant: 70).isActive = true
-        commandsScroll.widthAnchor.constraint(equalToConstant: 420).isActive = true
-        commandsView.frame = NSRect(x: 0, y: 0, width: 420, height: 70)
-        commandsView.autoresizingMask = [.width]
         // Wrapped at the text area's width: one long line made the window (both tabs) wider than General.
-        let warning = NSTextField(wrappingLabelWithString: "Sent to the server after every login, one per line (e.g. SITE UMASK 022). Only use commands you understand.")
-        warning.textColor = .secondaryLabelColor
-        warning.font = .systemFont(ofSize: 11)
-        warning.preferredMaxLayoutWidth = 420
-        sftpNote.textColor = .secondaryLabelColor
-        sftpNote.font = .systemFont(ofSize: 11)
-        sftpNote.preferredMaxLayoutWidth = 420
+        let warning = UI.note("Sent to the server after every login, one per line (e.g. SITE UMASK 022). Only use commands you understand.",
+                              width: 420)
         cacheBox.toolTip = "Re-use folder listings while browsing; Refresh (⌃R) and file operations re-read them."
         proxyPopup.addItems(withTitles: FTPProxyKind.allCases.map(\.label))
         proxyHostField.placeholderString = "proxy.example.com:8080"
         pinLabel.textColor = .secondaryLabelColor
         pinLabel.preferredMaxLayoutWidth = 420
-        forgetPin.bezelStyle = .rounded
         forgetPin.target = self
         forgetPin.action = #selector(forgetPinned)
-        let commandsLabel = label("Commands after login:")
-        let advanced = NSGridView(views: [
+        let commandsLabel = UI.label("Commands after login:")
+        let advanced = UI.formGrid([
             [NSGridCell.emptyContentView, sftpNote],
-            [label("Server type:"), serverTypePopup],
-            [label("Transfer mode:"), transferPopup],
-            [commandsLabel, commandsScroll],
+            [UI.label("Server type:"), serverTypePopup],
+            [UI.label("Transfer mode:"), transferPopup],
+            [commandsLabel, commands],
             [NSGridCell.emptyContentView, warning],
             [NSGridCell.emptyContentView, cacheBox],
-            [label("Proxy:"), proxyPopup],
-            [label("Proxy host:port:"), proxyHostField],
-            [label("Proxy user:"), proxyUserField],
-            [label("Trusted key:"), pinLabel],
+            [UI.label("Proxy:"), proxyPopup],
+            [UI.label("Proxy host:port:"), proxyHostField],
+            [UI.label("Proxy user:"), proxyUserField],
+            [UI.label("Trusted key:"), pinLabel],
             [NSGridCell.emptyContentView, forgetPin],
         ])
-        advanced.rowSpacing = 8
-        advanced.columnSpacing = 10
-        advanced.column(at: 0).xPlacement = .trailing
-        // The label level with the text area as with a field: its text as far below the box's top.
-        advanced.cell(for: commandsLabel)?.yPlacement = .none
-        commandsLabel.firstBaselineAnchor.constraint(equalTo: commandsScroll.topAnchor,
-                                                     constant: SquareControls.fieldBaseline(for: commandsLabel.font)).isActive = true
+        commands.alignLabel(commandsLabel, in: advanced)
         self.advanced = advanced
 
         // One label column width on both pages: switching tabs never resizes the window.
@@ -214,9 +182,6 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
         okButton.action = #selector(okPressed)
         cancelButton.target = self
         cancelButton.action = #selector(cancelPressed)
-        for b in [testButton, okButton, cancelButton] { b.bezelStyle = .rounded }
-        okButton.keyEquivalent = "\r"
-        cancelButton.keyEquivalent = "\u{1b}"
         testResult.preferredMaxLayoutWidth = 560
         testResult.textColor = .secondaryLabelColor
         testResult.isHidden = true   // shown with a message, right under the tabs
@@ -254,7 +219,7 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
         passwordField.stringValue = initialPassword ?? ""
         remoteDirField.stringValue = profile.remoteDirectory
         localDirField.stringValue = profile.localDirectory
-        keyFileField.stringValue = profile.keyFile
+        keyFile.stringValue = profile.keyFile
         loadPopupsAndBoxes()
         loadAdvancedSettings()
         updateSecurityWarning()
@@ -280,7 +245,7 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
     private func loadAdvancedSettings() {
         serverTypePopup.selectItem(at: FTPServerType.allCases.firstIndex(of: profile.serverType) ?? 0)
         transferPopup.selectItem(at: FTPTransferMode.allCases.firstIndex(of: profile.transferMode) ?? 0)
-        commandsView.string = profile.commandsAfterLogin.joined(separator: "\n")
+        commands.string = profile.commandsAfterLogin.joined(separator: "\n")
         cacheBox.state = profile.cacheListings ? .on : .off
         proxyPopup.selectItem(at: FTPProxyKind.allCases.firstIndex(of: profile.proxyKind) ?? 0)
         proxyHostField.stringValue = profile.proxyHost
@@ -312,8 +277,7 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
         anonymousChanged()
         for c in [serverTypePopup, transferPopup, proxyUserField] as [NSControl] { c.isEnabled = !sftp }
         advanced.row(at: AdvancedRow.sftpNote).isHidden = !sftp
-        commandsView.isEditable = !sftp
-        commandsView.textColor = sftp ? .disabledControlTextColor : .controlTextColor
+        commands.isEnabled = !sftp
         updateSecurityWarning()
         updatePin()
         updateTabOrder()
@@ -347,7 +311,7 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
     @objc private func protocolChanged() {
         let old = profile.defaultPort
         profile.connectionProtocol = selectedProtocol
-        if profile.isSFTP && keyFileField.stringValue.isEmpty { keyFileField.stringValue = FTPProfile.defaultKeyFile() }
+        if profile.isSFTP && keyFile.stringValue.isEmpty { keyFile.stringValue = FTPProfile.defaultKeyFile() }
         // Follow the default port when it was the old default (21 ↔ 22).
         var p = read().0
         if p.port == old {
@@ -370,7 +334,7 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
         panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/.ssh")
         Modal.choose(panel, for: window) { [weak self] urls in
             guard let url = urls.first else { return }
-            self?.keyFileField.stringValue = (url.path as NSString).abbreviatingWithTildeInPath
+            self?.keyFile.stringValue = (url.path as NSString).abbreviatingWithTildeInPath
         }
     }
 
@@ -378,7 +342,7 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
     func read() -> (FTPProfile, String?) {
         var p = profile
         p.name = nameField.stringValue.trimmingCharacters(in: .whitespaces)
-        p.keyFile = keyFileField.stringValue.trimmingCharacters(in: .whitespaces)
+        p.keyFile = keyFile.stringValue.trimmingCharacters(in: .whitespaces)
         if !p.setHostAndPort(hostField.stringValue) { p.host = hostField.stringValue.trimmingCharacters(in: .whitespaces) }
         p.username = userField.stringValue
         p.remoteDirectory = remoteDirField.stringValue.trimmingCharacters(in: .whitespaces)
@@ -398,7 +362,7 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
         p.savePassword = savePasswordBox.state == .on
         p.serverType = FTPServerType.allCases[max(0, serverTypePopup.indexOfSelectedItem)]
         p.transferMode = FTPTransferMode.allCases[max(0, transferPopup.indexOfSelectedItem)]
-        p.commandsAfterLogin = commandsView.string.components(separatedBy: .newlines)
+        p.commandsAfterLogin = commands.string.components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         p.cacheListings = cacheBox.state == .on
         p.proxyKind = FTPProxyKind.allCases[max(0, proxyPopup.indexOfSelectedItem)]
@@ -525,8 +489,7 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
                 hostField,
                 securityPopup,
                 authPopup,
-                keyFileField,
-                chooseKeyButton,
+                keyFile,
                 userField,
                 activePassword,
                 showPassword,
@@ -544,7 +507,7 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
             controls = [
                 serverTypePopup,
                 transferPopup,
-                commandsView,
+                commands.textView,
                 cacheBox,
                 proxyPopup,
                 proxyHostField,

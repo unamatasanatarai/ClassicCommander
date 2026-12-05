@@ -37,21 +37,21 @@ public final class AboutWindowController: NSWindowController {
         iconView.widthAnchor.constraint(equalToConstant: 72).isActive = true
         iconView.heightAnchor.constraint(equalToConstant: 72).isActive = true
 
-        let nameLabel = NSTextField(labelWithString: AppConfig.appName)
+        let nameLabel = UI.label(AppConfig.appName)
         nameLabel.font = .systemFont(ofSize: 22, weight: .semibold)
         nameLabel.alignment = .center
 
-        let versionLabel = NSTextField(labelWithString: "Version \(AppConfig.version) (\(AppConfig.buildNumber))")
+        let versionLabel = UI.label("Version \(AppConfig.version) (\(AppConfig.buildNumber))")
         versionLabel.font = .systemFont(ofSize: 13)
         versionLabel.textColor = .secondaryLabelColor
         versionLabel.alignment = .center
 
-        let copyrightLabel = NSTextField(labelWithString: "© 2026. All rights reserved.")
+        let copyrightLabel = UI.label("© 2026. All rights reserved.")
         copyrightLabel.font = .systemFont(ofSize: 12)
         copyrightLabel.textColor = .secondaryLabelColor
         copyrightLabel.alignment = .center
 
-        let githubButton = NSButton(title: "View on GitHub", target: self, action: #selector(openGitHub))
+        let githubButton = UI.button("View on GitHub", target: self, action: #selector(openGitHub))
         githubButton.isBordered = false
         githubButton.attributedTitle = NSAttributedString(string: "View on GitHub", attributes: [
             .foregroundColor: AppWindows.accent,

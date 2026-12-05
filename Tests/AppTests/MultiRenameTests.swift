@@ -201,7 +201,8 @@ enum MultiRenameTests {
             try expect(tool.nameField.nextKeyView === tool.extField, "name -> ext")
             try expect(tool.extField.nextKeyView === tool.searchField, "ext -> search")
             try expect(tool.searchField.nextKeyView === tool.replaceField, "search -> replace")
-            try expect(tool.digitsField.nextKeyView === tool.digitsStepper && tool.digitsStepper.nextKeyView === tool.startButton, "digits -> start")
+            try expect(tool.digitsNumber.field.nextKeyView === tool.digitsNumber.stepper
+                       && tool.digitsNumber.stepper.nextKeyView === tool.startButton, "digits -> start")
             try expect(tool.startButton.nextKeyView === tool.undoButton, "start -> undo")
             try expect(tool.undoButton.nextKeyView === tool.closeButton, "undo -> close")
             try expect(tool.closeButton.nextKeyView === tool.nameField, "close -> name")
@@ -213,27 +214,30 @@ enum MultiRenameTests {
             tool.window?.makeFirstResponder(nil)
             tool.nameField.stringValue = "file_"
             tool.insertToken(CommanderTests.allViews(NSButton.self, in: tool.window!.contentView!).first { $0.title == "[C] Counter" }!)
-            tool.digitsField.integerValue = 2
+            tool.digitsNumber.integerValue = 2
             tool.changed()
             try expect(tool.rows.map(\.newName) == ["file_01.txt", "file_02.txt"], "preview: \(tool.rows.map(\.newName))")
             // The counter's arrows step its numbers; a typed number is where they step from.
-            tool.startStepper.performClick(nil)
-            tool.stepped(tool.startStepper)
-            tool.stepStepper.integerValue = 2
-            tool.stepped(tool.stepStepper)
-            tool.digitsStepper.integerValue = 3
-            tool.stepped(tool.digitsStepper)
-            try expect(tool.digitsField.integerValue == 3 && tool.rules.counterDigits == 3, "digits stepped")
-            tool.digitsStepper.integerValue = 2
-            tool.stepped(tool.digitsStepper)
-            try expect(tool.startField.integerValue == tool.startStepper.integerValue && tool.stepField.integerValue == 2
-                       && tool.rows.map(\.newName) == ["file_\(String(format: "%02d", tool.startField.integerValue)).txt",
-                                                    "file_\(String(format: "%02d", tool.startField.integerValue + 2)).txt"],
+            tool.startNumber.stepper.performClick(nil)
+            tool.startNumber.stepped()
+            tool.stepNumber.stepper.integerValue = 2
+            tool.stepNumber.stepped()
+            tool.digitsNumber.stepper.integerValue = 3
+            tool.digitsNumber.stepped()
+            try expect(tool.digitsNumber.integerValue == 3 && tool.rules.counterDigits == 3, "digits stepped")
+            tool.digitsNumber.stepper.integerValue = 2
+            tool.digitsNumber.stepped()
+            try expect(tool.startNumber.integerValue == tool.startNumber.stepper.integerValue && tool.stepNumber.integerValue == 2
+                       && tool.rows.map(\.newName) == ["file_\(String(format: "%02d", tool.startNumber.integerValue)).txt",
+                                                    "file_\(String(format: "%02d", tool.startNumber.integerValue + 2)).txt"],
                        "stepped: \(tool.rows.map(\.newName))")
-            tool.startField.integerValue = 1
-            tool.stepField.integerValue = 1
+            // Typed (a keystroke, not the arrows): the arrows step from the typed number.
+            for number in [tool.startNumber, tool.stepNumber] {
+                number.field.integerValue = 1
+                NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: number.field)
+            }
             tool.changed()
-            try expect(tool.startStepper.integerValue == 1 && tool.stepStepper.integerValue == 1, "typed numbers move the arrows")
+            try expect(tool.startNumber.stepper.integerValue == 1 && tool.stepNumber.stepper.integerValue == 1, "typed numbers move the arrows")
             try expect(tool.startButton.isEnabled, "Start! on")
             func cell(_ column: String, _ row: Int) -> NSTextField? {
                 let view = tool.tableView(tool.table, viewFor: tool.table.tableColumns.first { $0.identifier.rawValue == column }, row: row)

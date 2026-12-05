@@ -82,32 +82,32 @@ public final class ChmodDialogController: NSWindowController, NSTextFieldDelegat
 
     // UI Controls
     /// The mode as octal digits; typing 3 (755) or 4 (4755) digits sets the checkboxes.
-    public let octalField = NSTextField(string: "0755")
-    private let symbolicLabel = NSTextField(labelWithString: "-rwxr-xr-x")
+    public let octalField = UI.textField("0755")
+    private let symbolicLabel = UI.label("-rwxr-xr-x")
     /// The digit under Owner, Group, Others and next to Special.
-    private let ownerDigit = NSTextField(labelWithString: "7")
-    private let groupDigit = NSTextField(labelWithString: "5")
-    private let otherDigit = NSTextField(labelWithString: "5")
-    private let specialDigit = NSTextField(labelWithString: "0")
+    private let ownerDigit = UI.label("7")
+    private let groupDigit = UI.label("5")
+    private let otherDigit = UI.label("5")
+    private let specialDigit = UI.label("0")
 
     // Checkboxes
-    public let cbOwnerRead = NSButton(checkboxWithTitle: "Read (r)", target: nil, action: nil)
-    public let cbOwnerWrite = NSButton(checkboxWithTitle: "Write (w)", target: nil, action: nil)
-    public let cbOwnerExec = NSButton(checkboxWithTitle: "Execute (x)", target: nil, action: nil)
+    public let cbOwnerRead = UI.checkbox("Read (r)")
+    public let cbOwnerWrite = UI.checkbox("Write (w)")
+    public let cbOwnerExec = UI.checkbox("Execute (x)")
 
-    public let cbGroupRead = NSButton(checkboxWithTitle: "Read (r)", target: nil, action: nil)
-    public let cbGroupWrite = NSButton(checkboxWithTitle: "Write (w)", target: nil, action: nil)
-    public let cbGroupExec = NSButton(checkboxWithTitle: "Execute (x)", target: nil, action: nil)
+    public let cbGroupRead = UI.checkbox("Read (r)")
+    public let cbGroupWrite = UI.checkbox("Write (w)")
+    public let cbGroupExec = UI.checkbox("Execute (x)")
 
-    public let cbOtherRead = NSButton(checkboxWithTitle: "Read (r)", target: nil, action: nil)
-    public let cbOtherWrite = NSButton(checkboxWithTitle: "Write (w)", target: nil, action: nil)
-    public let cbOtherExec = NSButton(checkboxWithTitle: "Execute (x)", target: nil, action: nil)
+    public let cbOtherRead = UI.checkbox("Read (r)")
+    public let cbOtherWrite = UI.checkbox("Write (w)")
+    public let cbOtherExec = UI.checkbox("Execute (x)")
 
-    public let cbSetUID = NSButton(checkboxWithTitle: "SetUID (s)", target: nil, action: nil)
-    public let cbSetGID = NSButton(checkboxWithTitle: "SetGID (s)", target: nil, action: nil)
-    public let cbSticky = NSButton(checkboxWithTitle: "Sticky bit (t)", target: nil, action: nil)
+    public let cbSetUID = UI.checkbox("SetUID (s)")
+    public let cbSetGID = UI.checkbox("SetGID (s)")
+    public let cbSticky = UI.checkbox("Sticky bit (t)")
 
-    public let cbRecursive = NSButton(checkboxWithTitle: "Include subfolders and files (recursive)", target: nil, action: nil)
+    public let cbRecursive = UI.checkbox("Include subfolders and files (recursive)")
 
     private var presetChips: [(mode: Int, button: NSButton, title: String, sub: String)] = []
 
@@ -142,11 +142,11 @@ public final class ChmodDialogController: NSWindowController, NSTextFieldDelegat
     }
 
     private func makeHeaderRow() -> NSStackView {
-        let heading = NSTextField(labelWithString: "Permissions")
+        let heading = UI.label("Permissions")
         heading.font = .systemFont(ofSize: 20, weight: .semibold)
 
         let targetDesc = targets.count == 1 ? targets[0].name : "\(targets.count) selected items"
-        let targetLabel = NSTextField(labelWithString: targetDesc)
+        let targetLabel = UI.label(targetDesc)
         targetLabel.font = .systemFont(ofSize: 14)
         targetLabel.textColor = .secondaryLabelColor
         targetLabel.lineBreakMode = .byTruncatingMiddle
@@ -189,7 +189,7 @@ public final class ChmodDialogController: NSWindowController, NSTextFieldDelegat
     }
 
     private func makeColHeader(_ text: String, align: NSTextAlignment = .center) -> NSTextField {
-        let lbl = NSTextField(labelWithString: text)
+        let lbl = UI.label(text)
         lbl.font = .systemFont(ofSize: 13)
         lbl.textColor = .secondaryLabelColor
         lbl.alignment = align
@@ -297,14 +297,14 @@ public final class ChmodDialogController: NSWindowController, NSTextFieldDelegat
         let write = row(makeRowLabel("Write", "w"), [cbOwnerWrite, cbGroupWrite, cbOtherWrite].map(centered))
         let exec = row(makeRowLabel("Execute", "x"), [cbOwnerExec, cbGroupExec, cbOtherExec].map(centered))
 
-        let specialTitle = NSTextField(labelWithString: "Special")
+        let specialTitle = UI.label("Special")
         specialTitle.font = .systemFont(ofSize: 14, weight: .semibold)
         specialDigit.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
         specialDigit.textColor = .secondaryLabelColor
         let specialLabel = NSStackView(views: [specialTitle, specialDigit])
         specialLabel.spacing = 12
         func special(_ box: NSButton, _ caption: String) -> NSView {
-            let c = NSTextField(labelWithString: caption)
+            let c = UI.label(caption)
             c.font = .systemFont(ofSize: 11)
             c.textColor = .secondaryLabelColor
             let s = NSStackView(views: [box, c])
@@ -342,7 +342,7 @@ public final class ChmodDialogController: NSWindowController, NSTextFieldDelegat
     private func makePresets() -> NSView {
         let presetsTitle = makeColHeader("Presets", align: .left)
         func makeChip(_ mode: Int, _ title: String, _ sub: String, _ tip: String, _ action: Selector) -> NSButton {
-            let b = NSButton(title: "\(title) \(sub)", target: self, action: action)
+            let b = UI.button("\(title) \(sub)", target: self, action: action)
             b.bezelStyle = .rounded
             b.toolTip = tip
             presetChips.append((mode, b, title, sub))
@@ -395,14 +395,10 @@ public final class ChmodDialogController: NSWindowController, NSTextFieldDelegat
         let hasFolder = targets.contains { $0.kind == .directory }
         cbRecursive.isHidden = !hasFolder
 
-        let applyButton = NSButton(title: "Apply", target: self, action: #selector(applyPressed))
-        applyButton.bezelStyle = .rounded
-        applyButton.keyEquivalent = "\r"
+        let applyButton = UI.primaryButton("Apply", target: self, action: #selector(applyPressed))
         applyButton.widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth).isActive = true
 
-        let cancelButton = NSButton(title: "Cancel", target: self, action: #selector(cancelPressed))
-        cancelButton.bezelStyle = .rounded
-        cancelButton.keyEquivalent = "\u{1b}"
+        let cancelButton = UI.cancelButton(target: self, action: #selector(cancelPressed))
         cancelButton.widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth).isActive = true
 
         // "Recursive" (folders only) on the buttons' row: no extra line under the card.

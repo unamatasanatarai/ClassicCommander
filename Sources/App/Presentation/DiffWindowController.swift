@@ -10,10 +10,10 @@ final class DiffWindowController: NSWindowController, NSWindowDelegate {
     let rightText = DiffTextView()
     private let leftScroll = NSScrollView()
     private let rightScroll = NSScrollView()
-    let statusLabel = NSTextField(labelWithString: "…")
-    private let previousButton = NSButton()
-    private let nextButton = NSButton()
-    let wrapCheckbox = NSButton(checkboxWithTitle: "Word wrap", target: nil, action: nil)
+    let statusLabel = UI.label("…")
+    private let previousButton = UI.iconButton(symbol: "arrow.up", tooltip: "Previous difference (⌥↑ or p)")
+    private let nextButton = UI.iconButton(symbol: "arrow.down", tooltip: "Next difference (⌥↓ or n)")
+    let wrapCheckbox = UI.checkbox("Word wrap")
     /// Long lines wrap at the window's edge (the choice stays for the next compare while the app runs).
     static var wrapsLinesByDefault = false
     private(set) var wrapsLines = DiffWindowController.wrapsLinesByDefault
@@ -64,33 +64,12 @@ final class DiffWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func configureNavButton(
-        _ button: NSButton, symbol: String, fallback: String, label: String, action: Selector, toolTip: String
-    ) {
-        button.bezelStyle = .regularSquare
-        button.isBordered = true
-        button.showsBorderOnlyWhileMouseInside = false
-        button.controlSize = .small
-        button.target = self
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.widthAnchor.constraint(equalToConstant: 26).isActive = true
-        button.heightAnchor.constraint(equalToConstant: 24).isActive = true
-        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: label) {
-            button.image = img
-            button.imagePosition = .imageOnly
-        } else {
-            button.title = fallback
-        }
-        button.action = action
-        button.toolTip = toolTip
-    }
-
     private func build() -> NSView {
         configureDiffTextViews()
-        configureNavButton(previousButton, symbol: "arrow.up", fallback: "↑", label: "Previous difference",
-                           action: #selector(previousDifference), toolTip: "Previous difference (⌥↑ or p)")
-        configureNavButton(nextButton, symbol: "arrow.down", fallback: "↓", label: "Next difference",
-                           action: #selector(nextDifference), toolTip: "Next difference (⌥↓ or n)")
+        for (button, action) in [(previousButton, #selector(previousDifference)), (nextButton, #selector(nextDifference))] {
+            button.target = self
+            button.action = action
+        }
 
         wrapCheckbox.target = self
         wrapCheckbox.action = #selector(wrapToggled)
@@ -126,12 +105,12 @@ final class DiffWindowController: NSWindowController, NSWindowDelegate {
             iconView.heightAnchor.constraint(equalToConstant: 16).isActive = true
 
             let filename = (path as NSString).lastPathComponent
-            let nameLabel = NSTextField(labelWithString: filename)
+            let nameLabel = UI.label(filename)
             nameLabel.font = .systemFont(ofSize: 13, weight: .bold)
             nameLabel.textColor = .labelColor
             nameLabel.lineBreakMode = .byTruncatingMiddle
 
-            let pathLabel = NSTextField(labelWithString: path)
+            let pathLabel = UI.label(path)
             pathLabel.font = .systemFont(ofSize: 10)
             pathLabel.textColor = .secondaryLabelColor
             pathLabel.lineBreakMode = .byTruncatingMiddle

@@ -100,106 +100,38 @@ enum ControlsShowcase {
     /// Rows with no text to line up with (a colour, bars, a key, a line, icons): centred on their label.
     static let centredRows: Set<String> = ["Colour:", "Progress:", "Shortcut:", "Separator:", "Icon buttons:"]
 
+    /// The showcase's other form rows, every control built by the `UI` library.
     static func extraFormRows() -> [[NSView]] {
-        let label = { (s: String) in NSTextField(labelWithString: s) }
-        func button(_ title: String, enabled: Bool = true, isActive: Bool = false, pressed: Bool = false) -> NSButton {
-            let b = NSButton(title: title, target: nil, action: nil)
-            b.bezelStyle = .rounded
-            b.isEnabled = enabled
-            if isActive { (b.cell as? SquareButtonCell)?.showsAsActive = true }
-            if pressed { b.highlight(true) }
-            return b
+        let label = UI.label
+        func disabled<C: NSControl>(_ control: C) -> C {
+            control.isEnabled = false
+            return control
         }
-        let picker = button(">>")
-        picker.widthAnchor.constraint(equalToConstant: 40).isActive = true
-        picker.toolTip = "Choose the folder"
-        func toggle(_ title: String, on: Bool, enabled: Bool = true, colour: NSColor = .labelColor) -> NSButton {
-            let b = NSButton(title: title, target: nil, action: nil)
-            b.setButtonType(.pushOnPushOff)
-            b.bezelStyle = .rounded
-            b.state = on ? .on : .off
-            b.isEnabled = enabled
-            if title.count == 1 {
-                let font = NSFont.boldSystemFont(ofSize: 15)
-                b.attributedTitle = NSAttributedString(string: title, attributes: [
-                    .foregroundColor: colour, .font: font, .baselineOffset: SyncWindowController.inkCentringOffset(title, font: font),
-                ])
-                b.widthAnchor.constraint(equalToConstant: 34).isActive = true
-            }
-            return b
-        }
-        func icon(_ symbol: String, enabled: Bool = true) -> NSButton {
-            let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: symbol) ?? NSImage(), target: nil, action: nil)
-            b.bezelStyle = .rounded
-            b.imagePosition = .imageOnly
-            b.isEnabled = enabled
-            b.widthAnchor.constraint(equalToConstant: 32).isActive = true
-            return b
-        }
-        func borderlessIcon(_ symbol: String) -> NSButton {
-            let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: symbol) ?? NSImage(), target: nil, action: nil)
-            b.isBordered = false
-            b.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 16, weight: .regular)
-            return b
-        }
-        let bar = NSProgressIndicator()
-        bar.isIndeterminate = false
-        bar.doubleValue = 40
-        bar.widthAnchor.constraint(equalToConstant: 110).isActive = true
-        let busy = NSProgressIndicator()
-        busy.isIndeterminate = true
-        busy.widthAnchor.constraint(equalToConstant: 110).isActive = true
-        let spinner = NSProgressIndicator()
-        spinner.style = .spinning
-        spinner.controlSize = .small
-        let heading = NSTextField(labelWithString: "Heading")
-        heading.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
-        let secondary = NSTextField(labelWithString: "Secondary")
-        secondary.textColor = .secondaryLabelColor
-        let error = NSTextField(labelWithString: "Error text")
-        error.textColor = AppWindows.errorText
-        let badge = NSTextField(labelWithString: "")
-        let dot = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: NSColor.systemOrange])
-        dot.append(NSAttributedString(string: "Finished (3 failed)", attributes: [.foregroundColor: NSColor.labelColor]))
-        badge.attributedStringValue = dot
-        let tabs = SquareTabView()
-        for (title, text) in [("General", "The first page"), ("Advanced", "")] {
-            let item = NSTabViewItem(identifier: title)
-            item.label = title
-            item.view = NSStackView(views: [NSTextField(labelWithString: text)])
-            tabs.addTabViewItem(item)
-        }
-        tabs.widthAnchor.constraint(equalToConstant: 310).isActive = true
-        tabs.heightAnchor.constraint(equalToConstant: 70).isActive = true
-        let box = NSBox()
-        box.title = "Titled box"
-        let boxed = NSTextField(labelWithString: "Grouped options")
-        boxed.translatesAutoresizingMaskIntoConstraints = false
-        box.contentView?.addSubview(boxed)
-        if let inside = box.contentView {
-            NSLayoutConstraint.activate([
-                boxed.leadingAnchor.constraint(equalTo: inside.leadingAnchor, constant: 8),
-                boxed.topAnchor.constraint(equalTo: inside.topAnchor, constant: 8),
-                boxed.bottomAnchor.constraint(equalTo: inside.bottomAnchor, constant: -8),
-            ])
-        }
-        box.widthAnchor.constraint(equalToConstant: 310).isActive = true
-        let separator = NSBox()
-        separator.boxType = .separator
-        separator.widthAnchor.constraint(equalToConstant: 310).isActive = true
+        let pressed = UI.button("Pressed")
+        pressed.highlight(true)
+        let shownActive = disabled(UI.button("Active"))
+        (shownActive.cell as? SquareButtonCell)?.showsAsActive = true
         let pill = KeyPillView(action: .parentFolder, combo: KeyCombo(KeyCode.up, [.command])) { _, _ in }
+        let tabs = UI.tabView([("General", NSStackView(views: [label("The first page")])), ("Advanced", NSStackView(views: [label("")]))],
+                              width: 310)
+        tabs.heightAnchor.constraint(equalToConstant: 70).isActive = true
         return [
-            [label("More buttons:"), row(button("Pressed", pressed: true), button("Active", enabled: false, isActive: true), picker)],
-            [label("Icon buttons:"), row(icon("arrow.clockwise"), icon("xmark"), icon("trash", enabled: false),
-                                         borderlessIcon("arrow.clockwise.circle.fill"), borderlessIcon("xmark.circle.fill"))],
-            [label("Toggles:"), row(toggle("→", on: true, colour: .systemGreen), toggle("=", on: false), toggle("≠", on: true, colour: .systemRed),
-                                    toggle("duplicates", on: true), toggle("singles", on: false), toggle("off", on: false, enabled: false))],
-            [label("Progress:"), row(bar, busy, spinner)],
-            [label("Labels:"), row(heading, NSTextField(labelWithString: "Plain"), secondary, error, badge)],
+            [label("More buttons:"), row(pressed, shownActive, UI.pickerButton(tooltip: "Choose the folder"))],
+            [label("Icon buttons:"), row(UI.iconButton(symbol: "arrow.clockwise", tooltip: "Refresh"),
+                                         UI.iconButton(symbol: "xmark", tooltip: "Remove"),
+                                         disabled(UI.iconButton(symbol: "trash", tooltip: "Delete")),
+                                         UI.plainIconButton(symbol: "arrow.clockwise.circle.fill", tooltip: "Retry"),
+                                         UI.plainIconButton(symbol: "xmark.circle.fill", tooltip: "Cancel"))],
+            [label("Toggles:"), row(UI.toggle("→", on: true, colour: .systemGreen), UI.toggle("=", on: false),
+                                    UI.toggle("≠", on: true, colour: .systemRed), UI.toggle("duplicates", on: true, width: 92),
+                                    UI.toggle("singles", on: false, width: 92), disabled(UI.toggle("off", on: false, width: 92)))],
+            [label("Progress:"), row(UI.progressBar(value: 40, width: 110), UI.progressBar(value: nil, width: 110), UI.spinner())],
+            [label("Labels:"), row(UI.heading("Heading"), label("Plain"), UI.secondaryLabel("Secondary"), UI.errorLabel("Error text"),
+                                   UI.statusDot("Finished (3 failed)", colour: .systemOrange))],
             [label("Shortcut:"), row(pill)],
             [label("Tabs:"), tabs],
-            [label("Box:"), box],
-            [label("Separator:"), separator],
+            [label("Box:"), UI.titledBox("Titled box", content: label("Grouped options"), width: 310)],
+            [label("Separator:"), UI.separator(width: 310)],
         ]
     }
 
@@ -312,21 +244,17 @@ enum ControlsShowcase {
 
     // MARK: - Helpers
 
-    static func row(_ views: NSView...) -> NSStackView {
-        let stack = NSStackView(views: views)
-        stack.spacing = 8
-        return stack
-    }
+    static func row(_ views: NSView...) -> NSStackView { UI.row(views) }
 
     static func caption(_ text: String) -> NSTextField {
-        let label = NSTextField(labelWithString: text)
+        let label = UI.label(text)
         label.textColor = .secondaryLabelColor
         label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         return label
     }
 
     static func column(_ title: String, _ body: NSView) -> NSView {
-        let heading = NSTextField(labelWithString: title)
+        let heading = UI.label(title)
         heading.font = .boldSystemFont(ofSize: NSFont.systemFontSize + 2)
         let stack = NSStackView(views: [heading, body])
         stack.orientation = .vertical
@@ -401,11 +329,11 @@ final class ShowcaseTable: NSObject, NSTableViewDataSource, NSTableViewDelegate 
         switch column?.identifier.rawValue {
         case "state": return TransfersWindowController.statusIcon(symbol, colour, status)
         case "size":
-            let label = NSTextField(labelWithString: size)
+            let label = UI.label(size)
             label.alignment = .right
             return AppWindows.centeredCell(label)
         default:
-            let label = NSTextField(labelWithString: file)
+            let label = UI.label(file)
             label.lineBreakMode = .byTruncatingMiddle
             return AppWindows.centeredCell(label)
         }
@@ -456,7 +384,7 @@ final class ShowcaseOutline: NSObject, NSOutlineViewDataSource, NSOutlineViewDel
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         let name = item as? String ?? ""
         let folder = tree.contains { $0.0 == name }
-        let label = NSTextField(labelWithString: name)
+        let label = UI.label(name)
         if folder { label.font = .boldSystemFont(ofSize: NSFont.systemFontSize) }
         return AppWindows.centeredCell(label)
     }

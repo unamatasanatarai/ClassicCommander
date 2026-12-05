@@ -526,7 +526,7 @@ final class SquareStepperCell: NSStepperCell {
     }
 
     /// The box: as tall as a text field (`boxHeight`), 15 points wide, at the frame's left edge (against
-    /// its field, `AppWindows.attachSteppers`) and in the middle of its height, on whole points.
+    /// its field, `NumberField`) and in the middle of its height, on whole points.
     /// `left`: how far in from the frame the stepper's alignment rect starts (where layout puts its edge).
     static func box(in frame: NSRect, left: CGFloat = 0) -> NSRect {
         let height = min(frame.height, SquareControls.boxHeight), width = min(frame.width - left, 15)

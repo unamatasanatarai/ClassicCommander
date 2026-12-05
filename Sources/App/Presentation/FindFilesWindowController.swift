@@ -37,57 +37,56 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
     private let pendingLock = NSLock()
 
     // General
-    let searchFor = NSComboBox()
-    let searchIn = NSComboBox()
-    private let browseButton = NSButton(title: ">>", target: nil, action: nil)
-    private let drivesButton = NSButton(title: "Drives", target: nil, action: nil)
-    let regexBox = NSButton(checkboxWithTitle: "RegEx", target: nil, action: nil)
-    let selectedOnlyBox = NSButton(checkboxWithTitle: "Only search in selected directories/files", target: nil, action: nil)
-    let archivesBox = NSButton(checkboxWithTitle: "Search archives (zip, tar, …)", target: nil, action: nil)
-    let depthPopup = NSPopUpButton()
-    let findTextBox = NSButton(checkboxWithTitle: "Find text:", target: nil, action: nil)
-    let findTextField = NSComboBox()
-    let wholeWordsBox = NSButton(checkboxWithTitle: "Whole words only", target: nil, action: nil)
-    let caseBox = NSButton(checkboxWithTitle: "Case sensitive", target: nil, action: nil)
-    let textRegexBox = NSButton(checkboxWithTitle: "RegEx (2)", target: nil, action: nil)
-    let hexBox = NSButton(checkboxWithTitle: "Hex", target: nil, action: nil)
-    let notBox = NSButton(checkboxWithTitle: "Find files NOT containing the text", target: nil, action: nil)
+    let searchFor = UI.comboBox()
+    let searchIn = UI.comboBox()
+    /// "Search in:" and its `>>` (choose the folder).
+    private lazy var searchInPicker = PickerField(field: searchIn, tooltip: "Choose the folder to search in")
+    private let drivesButton = UI.button("Drives")
+    let regexBox = UI.checkbox("RegEx")
+    let selectedOnlyBox = UI.checkbox("Only search in selected directories/files")
+    let archivesBox = UI.checkbox("Search archives (zip, tar, …)")
+    let depthPopup = UI.select()
+    let findTextBox = UI.checkbox("Find text:")
+    let findTextField = UI.comboBox()
+    let wholeWordsBox = UI.checkbox("Whole words only")
+    let caseBox = UI.checkbox("Case sensitive")
+    let textRegexBox = UI.checkbox("RegEx (2)")
+    let hexBox = UI.checkbox("Hex")
+    let notBox = UI.checkbox("Find files NOT containing the text")
     private(set) var charsetBoxes: [ContentCharset: NSButton] = [:]
 
     // Advanced
-    let dateBetweenBox = NSButton(checkboxWithTitle: "Date between:", target: nil, action: nil)
+    let dateBetweenBox = UI.checkbox("Date between:")
     let dateFromPicker = DateField()
     let dateToPicker = DateField()
-    let notOlderBox = NSButton(checkboxWithTitle: "Not older than:", target: nil, action: nil)
-    let notOlderField = NSTextField()
-    private let notOlderStepper = NSStepper()
-    let notOlderUnit = NSPopUpButton()
-    let olderBox = NSButton(checkboxWithTitle: "Older than:", target: nil, action: nil)
-    let olderField = NSTextField()
-    private let olderStepper = NSStepper()
-    let olderUnit = NSPopUpButton()
-    let sizeBox = NSButton(checkboxWithTitle: "File size:", target: nil, action: nil)
-    let sizeOperator = NSPopUpButton()
-    let sizeField = NSTextField()
-    private let sizeStepper = NSStepper()
-    let sizeUnit = NSPopUpButton()
-    let attributesBox = NSButton(checkboxWithTitle: "Attributes:", target: nil, action: nil)
+    let notOlderBox = UI.checkbox("Not older than:")
+    /// Typing stays free (the number is read and checked on Start search).
+    let notOlder = NumberField(range: 0...1_000_000, width: 80, limitsTyping: false)
+    let notOlderUnit = UI.select()
+    let olderBox = UI.checkbox("Older than:")
+    let older = NumberField(range: 0...1_000_000, width: 80, limitsTyping: false)
+    let olderUnit = UI.select()
+    let sizeBox = UI.checkbox("File size:")
+    let sizeOperator = UI.select()
+    let sizeNumber = NumberField(range: 0...1_000_000, width: 80, limitsTyping: false)
+    let sizeUnit = UI.select()
+    let attributesBox = UI.checkbox("Attributes:")
     private(set) var attributeBoxes: [FileAttribute: NSButton] = [:]
-    let duplicatesBox = NSButton(checkboxWithTitle: "Find duplicate files:", target: nil, action: nil)
-    let sameNameBox = NSButton(checkboxWithTitle: "same name", target: nil, action: nil)
-    let sameSizeBox = NSButton(checkboxWithTitle: "same size", target: nil, action: nil)
-    let sameContentsBox = NSButton(checkboxWithTitle: "same contents", target: nil, action: nil)
+    let duplicatesBox = UI.checkbox("Find duplicate files:")
+    let sameNameBox = UI.checkbox("same name")
+    let sameSizeBox = UI.checkbox("same size")
+    let sameContentsBox = UI.checkbox("same contents")
 
     // Frame
     let tabs = SquareTabView()
-    let startButton = NSButton(title: "Start search", target: nil, action: nil)
-    let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
+    let startButton = UI.primaryButton("Start search")
+    let cancelButton = UI.cancelButton("Cancel")
     let table = ResultsTableView()
-    let statusLabel = NSTextField(labelWithString: "")
-    let viewButton = NSButton(title: "View", target: nil, action: nil)
-    private let newSearchButton = NSButton(title: "New search", target: nil, action: nil)
-    private let goToButton = NSButton(title: "Go to file", target: nil, action: nil)
-    private let feedButton = NSButton(title: "Feed to listbox", target: nil, action: nil)
+    let statusLabel = UI.label("")
+    let viewButton = UI.button("View")
+    private let newSearchButton = UI.button("New search")
+    private let goToButton = UI.button("Go to file")
+    private let feedButton = UI.button("Feed to listbox")
     /// The calendar both date fields open when clicked.
     let dateCalendar = DateFieldCalendar()
 
@@ -160,14 +159,6 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
 
     // MARK: Building
 
-    private func label(_ s: String) -> NSTextField { NSTextField(labelWithString: s) }
-
-    private func separator() -> NSView {
-        let box = NSBox()
-        box.boxType = .separator
-        return box
-    }
-
     private func wire(_ controls: [NSControl], _ action: Selector) {
         for c in controls {
             c.target = self
@@ -219,11 +210,8 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         }
 
         let allButtons = [startButton, cancelButton, viewButton, newSearchButton, goToButton, feedButton,
-                          browseButton, drivesButton]
+                          searchInPicker.button, drivesButton]
         wire(allButtons, #selector(buttonPressed(_:)))
-        for b in allButtons { b.bezelStyle = .rounded }
-        startButton.keyEquivalent = "\r"
-        cancelButton.keyEquivalent = "\u{1b}"
         // Start search beside "Search for", Cancel beside "Search in": the same rows' tops.
         let rows = Self.rowTops(in: pages[0].1, first: searchFor, second: searchIn)
         let side = NSStackView(views: [startButton, cancelButton])
@@ -266,7 +254,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         tabsHeightConstraint = tabs.heightAnchor.constraint(equalToConstant: tabsHeight)
         tabs.delegate = self
         let root = NSView()
-        let resultsLabel = label("Search results:")
+        let resultsLabel = UI.label("Search results:")
         for v in [tabs, side, resultsLabel, scroll, resultButtons, statusBox] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(v)
@@ -327,7 +315,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
 
         var charsetViews: [NSView] = []
         for cs in ContentCharset.allCases {
-            let b = NSButton(checkboxWithTitle: cs.label, target: self, action: #selector(controlChanged))
+            let b = UI.checkbox(cs.label, target: self, action: #selector(controlChanged))
             charsetBoxes[cs] = b
             charsetViews.append(b)
         }
@@ -343,20 +331,17 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         options.distribution = .fillEqually
         options.spacing = 16
 
-        let depthRow = NSStackView(views: [label("Search in subdirectories:"), NSView(), depthPopup])
-        let searchInRow = NSStackView(views: [searchIn, browseButton, drivesButton])
+        let depthRow = NSStackView(views: [UI.label("Search in subdirectories:"), NSView(), depthPopup])
+        let searchInRow = NSStackView(views: [searchInPicker, drivesButton])
         searchInRow.spacing = 6
-        browseButton.widthAnchor.constraint(equalToConstant: 40).isActive = true
-        browseButton.toolTip = "Choose the folder to search in"
-        browseButton.setAccessibilityLabel(browseButton.toolTip)
 
         let grid = NSGridView(views: [
-            [label("Search for:"), searchFor],
-            [label("Search in:"), searchInRow],
+            [UI.label("Search for:"), searchFor],
+            [UI.label("Search in:"), searchInRow],
             [regexBox, selectedOnlyBox],
             [NSGridCell.emptyContentView, archivesBox],
             [NSGridCell.emptyContentView, depthRow],
-            [separator(), NSGridCell.emptyContentView],
+            [UI.separator(), NSGridCell.emptyContentView],
             [findTextBox, findTextField],
             [NSGridCell.emptyContentView, options],
         ])
@@ -365,7 +350,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
 
     private func buildAdvanced() -> NSView {
         configureDatePickers()
-        configureSteppersAndUnits()
+        configureUnits()
         wire([dateBetweenBox, notOlderBox, olderBox, sizeBox, attributesBox, duplicatesBox], #selector(controlChanged))
         let attrGrid = buildAttributeGrid()
 
@@ -375,14 +360,14 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
             return s
         }
         let grid = NSGridView(views: [
-            [dateBetweenBox, row([dateFromPicker, label("   and   "), dateToPicker])],
-            [notOlderBox, row([notOlderField, notOlderStepper, notOlderUnit])],
-            [olderBox, row([olderField, olderStepper, olderUnit])],
-            [separator(), NSGridCell.emptyContentView],
-            [sizeBox, row([sizeOperator, sizeField, sizeStepper, sizeUnit])],
-            [separator(), NSGridCell.emptyContentView],
+            [dateBetweenBox, row([dateFromPicker, UI.label("   and   "), dateToPicker])],
+            [notOlderBox, row([notOlder, notOlderUnit])],
+            [olderBox, row([older, olderUnit])],
+            [UI.separator(), NSGridCell.emptyContentView],
+            [sizeBox, row([sizeOperator, sizeNumber, sizeUnit])],
+            [UI.separator(), NSGridCell.emptyContentView],
             [attributesBox, attrGrid],
-            [separator(), NSGridCell.emptyContentView],
+            [UI.separator(), NSGridCell.emptyContentView],
             [duplicatesBox, row([sameNameBox, sameSizeBox, sameContentsBox])],
         ])
         let form = Self.labelledForm(grid)
@@ -459,11 +444,9 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         setCheck(dateBetweenBox, a.dateBetweenEnabled)
         dateFromPicker.dateValue = a.dateFrom ?? Date()
         dateToPicker.dateValue = a.dateTo ?? Date()
-        for (box, field, stepper, unit, age) in [(notOlderBox, notOlderField, notOlderStepper, notOlderUnit, a.notOlderThan),
-                                                 (olderBox, olderField, olderStepper, olderUnit, a.olderThan)] {
+        for (box, number, unit, age) in [(notOlderBox, notOlder, notOlderUnit, a.notOlderThan), (olderBox, older, olderUnit, a.olderThan)] {
             setCheck(box, age.enabled)
-            field.stringValue = String(age.value)
-            stepper.integerValue = age.value
+            number.integerValue = age.value
             unit.selectItem(at: AgeUnit.allCases.firstIndex(of: age.unit) ?? 0)
         }
         writeSizeAndAttributesUI(from: a)
@@ -476,9 +459,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
     private func writeSizeAndAttributesUI(from a: AdvancedSearchConfiguration) {
         setCheck(sizeBox, a.fileSize.enabled)
         sizeOperator.selectItem(at: ComparisonOperator.allCases.firstIndex(of: a.fileSize.comparison) ?? 0)
-        sizeField.stringValue = a.fileSize.value.truncatingRemainder(dividingBy: 1) == 0
-            ? String(Int64(a.fileSize.value)) : String(a.fileSize.value)
-        sizeStepper.doubleValue = a.fileSize.value
+        sizeNumber.doubleValue = a.fileSize.value
         sizeUnit.selectItem(at: SizeUnit.allCases.firstIndex(of: a.fileSize.unit) ?? 0)
         writeAttributesUI(from: a)
     }
@@ -525,9 +506,9 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         a.dateFrom = dateFromPicker.dateValue
         a.dateTo = dateToPicker.dateValue
         var problem: SearchValidationError?
-        a.notOlderThan = readAgeFilter(box: notOlderBox, field: notOlderField, unit: notOlderUnit,
+        a.notOlderThan = readAgeFilter(box: notOlderBox, field: notOlder.field, unit: notOlderUnit,
                                        name: "Not older than", problem: &problem)
-        a.olderThan = readAgeFilter(box: olderBox, field: olderField, unit: olderUnit,
+        a.olderThan = readAgeFilter(box: olderBox, field: older.field, unit: olderUnit,
                                     name: "Older than", problem: &problem)
         a.fileSize = readSizeFilter(problem: &problem)
         a.attributesEnabled = attributesBox.state == .on
@@ -554,7 +535,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
     }
 
     private func readSizeFilter(problem: inout SearchValidationError?) -> SizeFilter {
-        let sizeText = sizeField.stringValue.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)
+        let sizeText = sizeNumber.stringValue.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)
         let sizeValue = Double(sizeText)
         if sizeBox.state == .on && (sizeValue == nil || sizeValue! < 0) && problem == nil {
             problem = SearchValidationError(message: "“File size” needs a number of 0 or more.")
@@ -578,11 +559,6 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         updateEnabled()
     }
 
-    @objc private func stepped(_ sender: NSStepper) {
-        let field = sender === notOlderStepper ? notOlderField : sender === olderStepper ? olderField : sizeField
-        field.stringValue = String(sender.integerValue)
-    }
-
     private func configureDatePickers() {
         for p in [dateFromPicker, dateToPicker] {
             dateCalendar.attach(p)
@@ -590,16 +566,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         }
     }
 
-    private func configureSteppersAndUnits() {
-        for (field, stepper) in [(notOlderField, notOlderStepper), (olderField, olderStepper), (sizeField, sizeStepper)] {
-            field.widthAnchor.constraint(equalToConstant: 80).isActive = true
-            stepper.minValue = 0
-            stepper.maxValue = 1_000_000
-            stepper.increment = 1
-            stepper.valueWraps = false
-            stepper.target = self
-            stepper.action = #selector(stepped(_:))
-        }
+    private func configureUnits() {
         for u in [notOlderUnit, olderUnit] { u.addItems(withTitles: AgeUnit.allCases.map(\.label)) }
         sizeOperator.addItems(withTitles: ComparisonOperator.allCases.map(\.rawValue))
         sizeUnit.addItems(withTitles: SizeUnit.allCases.map(\.label))
@@ -620,7 +587,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
     }
 
     private func makeAttributeBox(for attribute: FileAttribute) -> NSButton {
-        let b = NSButton(checkboxWithTitle: attribute.label, target: nil, action: nil)
+        let b = UI.checkbox(attribute.label)
         b.allowsMixedState = true
         b.state = .mixed
         b.toolTip = attribute.macMeaning + "\n– = ignore,  ✓ = must have,  empty = must not have"
@@ -649,16 +616,19 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         let hasSelection = !(commander?.activeView.model.marked.isEmpty ?? true)
         selectedOnlyBox.isEnabled = hasSelection || selectedOnlyBox.state == .on
         searchIn.isEnabled = selectedOnlyBox.state != .on
-        browseButton.isEnabled = searchIn.isEnabled
+        searchInPicker.button.isEnabled = searchIn.isEnabled
         drivesButton.isEnabled = searchIn.isEnabled
     }
 
     private func updateAdvancedAndResultEnabled() {
         let dates = dateBetweenBox.state == .on
         for v in [dateFromPicker, dateToPicker] { v.isEnabled = dates }
-        for v in [notOlderField, notOlderStepper, notOlderUnit] as [NSControl] { v.isEnabled = notOlderBox.state == .on }
-        for v in [olderField, olderStepper, olderUnit] as [NSControl] { v.isEnabled = olderBox.state == .on }
-        for v in [sizeOperator, sizeField, sizeStepper, sizeUnit] as [NSControl] { v.isEnabled = sizeBox.state == .on }
+        notOlder.isEnabled = notOlderBox.state == .on
+        notOlderUnit.isEnabled = notOlder.isEnabled
+        older.isEnabled = olderBox.state == .on
+        olderUnit.isEnabled = older.isEnabled
+        sizeNumber.isEnabled = sizeBox.state == .on
+        for v in [sizeOperator, sizeUnit] { v.isEnabled = sizeNumber.isEnabled }
         updateAttributesAndResultButtons()
     }
 
@@ -688,7 +658,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
             (newSearchButton, newSearch),
             (goToButton, goToFile),
             (feedButton, feedToListbox),
-            (browseButton, browse),
+            (searchInPicker.button, browse),
             (drivesButton, showDrives),
         ]
         actions.first { $0.0 === sender }?.1()
@@ -1021,10 +991,10 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         let label: NSTextField
         switch displayRows[row] {
         case .summary:
-            label = NSTextField(labelWithString: summary)
+            label = UI.label(summary)
             label.font = .boldSystemFont(ofSize: 13)
         case .separator:
-            label = NSTextField(labelWithString: String(repeating: "–", count: 60))
+            label = UI.label(String(repeating: "–", count: 60))
             label.textColor = .tertiaryLabelColor
         case .item(let i):
             label = makeItemCellLabel(for: rows[i].item)
@@ -1035,7 +1005,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
     private func makeItemCellLabel(for item: SearchItem) -> NSTextField {
         let url = item.url
         let shown = url.isRemoteLocation ? commander?.ftp.displayAddress(of: url) ?? url.path : url.path
-        let label = NSTextField(labelWithString: EntryFormatter.visible(shown) + (item.isDirectory ? "/" : ""))
+        let label = UI.label(EntryFormatter.visible(shown) + (item.isDirectory ? "/" : ""))
         label.lineBreakMode = .byTruncatingMiddle
         return label
     }

@@ -9,28 +9,26 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
     weak var commander: CommanderView?
     private let defaults: UserDefaults
 
-    let nameField = NSComboBox()
-    let extField = NSTextField()
-    let searchField = NSComboBox()
-    let replaceField = NSComboBox()
-    let caseBox = NSButton(checkboxWithTitle: "Case sensitive", target: nil, action: nil)
-    let firstOnlyBox = NSButton(checkboxWithTitle: "Only the first (1x)", target: nil, action: nil)
-    let extensionBox = NSButton(checkboxWithTitle: "Also the extension", target: nil, action: nil)
-    let regexBox = NSButton(checkboxWithTitle: "RegEx", target: nil, action: nil)
-    let casePopup = NSPopUpButton()
-    let startField = NSTextField()
-    let stepField = NSTextField()
-    let startStepper = NSStepper()
-    let stepStepper = NSStepper()
-    let digitsField = NSTextField()
-    let digitsStepper = NSStepper()
+    let nameField = UI.comboBox()
+    let extField = UI.textField()
+    let searchField = UI.comboBox()
+    let replaceField = UI.comboBox()
+    let caseBox = UI.checkbox("Case sensitive")
+    let firstOnlyBox = UI.checkbox("Only the first (1x)")
+    let extensionBox = UI.checkbox("Also the extension")
+    let regexBox = UI.checkbox("RegEx")
+    let casePopup = UI.select()
+    /// The counter: where it starts, how far it steps, how many digits it is padded to.
+    let startNumber = NumberField(range: 0...1_000_000, value: 1, stretches: true)
+    let stepNumber = NumberField(range: 1...1_000_000, value: 1, stretches: true)
+    let digitsNumber = NumberField(range: 1...Double(MultiRenameWindowController.maxDigits), value: 1, stretches: true)
     let table = NSTableView()
-    let statusLabel = NSTextField(labelWithString: "")
+    let statusLabel = UI.label("")
     /// "✕ 2 failed" after a run where some names could not be changed (the reasons are on the rows).
-    let failedBadge = NSTextField(labelWithString: "")
-    let startButton = NSButton(title: "Start!", target: nil, action: nil)
-    let undoButton = NSButton(title: "Undo", target: nil, action: nil)
-    let closeButton = NSButton(title: "Close", target: nil, action: nil)
+    let failedBadge = UI.label("")
+    let startButton = UI.primaryButton("Start!")
+    let undoButton = UI.button("Undo")
+    let closeButton = UI.cancelButton("Close")
 
     /// What is being renamed (updated to the new names after Start!).
     private(set) var entries: [FileEntry] = []
@@ -63,7 +61,7 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
         let loop: [NSView] = [
             nameField, extField, searchField, replaceField,
             caseBox, extensionBox, casePopup, regexBox, firstOnlyBox,
-            startField, startStepper, stepField, stepStepper, digitsField, digitsStepper,
+            startNumber, stepNumber, digitsNumber,
             startButton, undoButton, closeButton,
         ]
         AppWindows.setTabOrder(loop, in: window)
@@ -75,7 +73,7 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
     // MARK: Building
 
     private func group(_ title: String, _ views: [NSView]) -> NSStackView {
-        let heading = NSTextField(labelWithString: title)
+        let heading = UI.label(title)
         heading.font = .boldSystemFont(ofSize: 12)
         let stack = NSStackView(views: [heading] + views)
         stack.orientation = .vertical
@@ -85,7 +83,7 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
     }
 
     private func tokenButton(_ title: String, _ token: String, into field: NSTextField) -> NSButton {
-        let b = NSButton(title: title, target: self, action: #selector(insertToken(_:)))
+        let b = UI.button(title, target: self, action: #selector(insertToken(_:)))
         b.bezelStyle = .rounded
         b.controlSize = .small
         b.identifier = NSUserInterfaceItemIdentifier(token)
@@ -101,43 +99,24 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
         searchField.addItems(withObjectValues: defaults.stringArray(forKey: Key.searches) ?? [])
         replaceField.addItems(withObjectValues: defaults.stringArray(forKey: Key.replaces) ?? [])
         configureTargetsAndPopups()
-        configureNumericFields()
         searchField.widthAnchor.constraint(equalToConstant: 180).isActive = true
         replaceField.widthAnchor.constraint(equalToConstant: 180).isActive = true
     }
 
     private func configureTargetsAndPopups() {
-        for f in [nameField, extField, searchField, replaceField, startField, stepField, digitsField] as [NSTextField] {
+        for f in [nameField, extField, searchField, replaceField] as [NSTextField] {
             f.delegate = self; f.target = self; f.action = #selector(changed)
+        }
+        // A number's arrows and Return rename the preview; so does every keystroke in it.
+        for number in [startNumber, stepNumber, digitsNumber] {
+            number.target = self
+            number.action = #selector(changed)
+            number.field.delegate = self
         }
         for c in [caseBox, firstOnlyBox, extensionBox, regexBox, casePopup] as [NSControl] {
             c.target = self; c.action = #selector(changed)
         }
         casePopup.addItems(withTitles: RenameRules.Case.allCases.map(\.label))
-    }
-
-    private func configureNumericFields() {
-        startField.integerValue = 1
-        stepField.integerValue = 1
-        digitsField.integerValue = 1
-        for f in [startField, stepField, digitsField] {
-            f.alignment = .right
-            f.widthAnchor.constraint(greaterThanOrEqualToConstant: 60).isActive = true
-            let formatter = NumberFormatter()
-            formatter.allowsFloats = false
-            f.formatter = formatter
-        }
-        for (stepper, field, low, high) in [(startStepper, startField, 0.0, 1_000_000.0), (stepStepper, stepField, 1.0, 1_000_000.0),
-                                            (digitsStepper, digitsField, 1.0, Double(Self.maxDigits))] {
-            stepper.minValue = low
-            stepper.maxValue = high
-            stepper.increment = 1
-            stepper.valueWraps = false
-            stepper.integerValue = field.integerValue
-            stepper.target = self
-            stepper.action = #selector(stepped(_:))
-        }
-        (digitsField.formatter as? NumberFormatter).map { $0.minimum = 1; $0.maximum = NSNumber(value: Self.maxDigits) }
     }
 
     private func build() -> NSView {
@@ -157,16 +136,16 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
         extButtons.alignment = .width   // the buttons one width
         extButtons.spacing = 4
         let searchGrid = NSGridView(views: [
-            [NSTextField(labelWithString: "Search for:"), searchField],
-            [NSTextField(labelWithString: "Replace with:"), replaceField],
+            [UI.label("Search for:"), searchField],
+            [UI.label("Replace with:"), replaceField],
         ])
         searchGrid.rowSpacing = 6
         let checks = NSGridView(views: [[caseBox, firstOnlyBox], [extensionBox, regexBox]])
         checks.rowSpacing = 4
         let counterGrid = NSGridView(views: [
-            [NSTextField(labelWithString: "Start at:"), Self.numberRow(startField, startStepper)],
-            [NSTextField(labelWithString: "Step by:"), Self.numberRow(stepField, stepStepper)],
-            [NSTextField(labelWithString: "Digits:"), Self.numberRow(digitsField, digitsStepper)],
+            [UI.label("Start at:"), startNumber],
+            [UI.label("Step by:"), stepNumber],
+            [UI.label("Digits:"), digitsNumber],
         ])
         counterGrid.rowSpacing = 6
         counterGrid.column(at: 0).xPlacement = .leading
@@ -177,7 +156,7 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
         let top = NSStackView(views: [
             group("Rename mask: file name", [nameField, nameButtons]),
             group("Extension", [extField, extButtons]),
-            group("Search & Replace", [searchGrid, checks, NSTextField(labelWithString: "Upper/lowercase:"), casePopup]),
+            group("Search & Replace", [searchGrid, checks, UI.label("Upper/lowercase:"), casePopup]),
             group("Counter [C]", [counterGrid]),
         ])
         top.alignment = .top
@@ -203,12 +182,9 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
         scroll.borderType = .bezelBorder
 
         for (b, sel) in [(startButton, #selector(startPressed)), (undoButton, #selector(undoPressed)), (closeButton, #selector(closePressed))] {
-            b.bezelStyle = .rounded
             b.target = self
             b.action = sel
         }
-        startButton.keyEquivalent = "\r"
-        closeButton.keyEquivalent = "\u{1b}"
         statusLabel.lineBreakMode = .byTruncatingTail
         configureFailedBadge()
         let bottom = NSStackView(views: [failedBadge, statusLabel, NSView(), undoButton, closeButton, startButton])
@@ -263,9 +239,9 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
         r.includeExtension = extensionBox.state == .on
         r.regex = regexBox.state == .on
         r.letterCase = RenameRules.Case.allCases[max(0, casePopup.indexOfSelectedItem)]
-        r.counterStart = startField.integerValue
-        r.counterStep = stepField.integerValue
-        r.counterDigits = min(Self.maxDigits, max(1, digitsField.integerValue))
+        r.counterStart = startNumber.integerValue
+        r.counterStep = stepNumber.integerValue
+        r.counterDigits = min(Self.maxDigits, max(1, digitsNumber.integerValue))
         return r
     }
 
@@ -276,37 +252,12 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
     }
 
     /// Recomputes the new names and what is wrong with them (an edit also clears the last run's failures).
-    @objc func changed() { syncSteppers(); masksEdited() }
-    func controlTextDidChange(_ obj: Notification) { syncSteppers(); masksEdited() }
-
-    /// An arrow steps the number in its field and renames the preview.
-    @objc func stepped(_ sender: NSStepper) {
-        (sender === startStepper ? startField : sender === stepStepper ? stepField : digitsField).integerValue = sender.integerValue
-        masksEdited()
-    }
-
-    /// A typed number is where the arrows step from.
-    private func syncSteppers() {
-        startStepper.integerValue = startField.integerValue
-        stepStepper.integerValue = stepField.integerValue
-        digitsStepper.integerValue = digitsField.integerValue
-    }
+    @objc func changed() { masksEdited() }
+    func controlTextDidChange(_ obj: Notification) { masksEdited() }
 
     /// The most digits the counter is padded to.
     static let maxDigits = 10
 
-    /// A number field with its stepper against it (`AppWindows.attachSteppers` joins the borders).
-    private static func numberRow(_ field: NSTextField, _ stepper: NSStepper) -> NSStackView {
-        // The row may be stretched to the column's width: the field takes the slack, the stepper keeps its
-        // own width beside it (squeezed, it was drawn over the field's right edge).
-        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        stepper.setContentHuggingPriority(.required, for: .horizontal)
-        stepper.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let row = NSStackView(views: [field, stepper])
-        row.alignment = .centerY
-        row.distribution = .fill
-        return row
-    }
     func comboBoxSelectionDidChange(_ notification: Notification) {
         DispatchQueue.main.async { [weak self] in self?.masksEdited() }
     }
@@ -501,24 +452,24 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
     private static let cellLabelBuilders: [String: (MultiRenameWindowController, MultiRename.Row) -> NSTextField] = [
         "new": { vc, row in vc.newNameLabel(for: row) },
         "size": { _, row in sizeLabel(for: row.entry) },
-        "date": { _, row in NSTextField(labelWithString: EntryFormatter.shared.date(row.entry)) },
-        "where": { vc, row in NSTextField(labelWithString: vc.locationString(for: row.entry)) },
+        "date": { _, row in UI.label(EntryFormatter.shared.date(row.entry)) },
+        "where": { vc, row in UI.label(vc.locationString(for: row.entry)) },
     ]
 
     private func cellLabel(for r: MultiRename.Row, columnID: String?) -> NSTextField {
         if let id = columnID, let builder = Self.cellLabelBuilders[id] { return builder(self, r) }
-        return NSTextField(labelWithString: EntryFormatter.visible(r.entry.name))
+        return UI.label(EntryFormatter.visible(r.entry.name))
     }
 
     private static func sizeLabel(for entry: FileEntry) -> NSTextField {
         let text = entry.kind == .file ? EntryFormatter.shared.grouped(entry.size ?? 0) : "<DIR>"
-        let label = NSTextField(labelWithString: text)
+        let label = UI.label(text)
         label.alignment = .right
         return label
     }
 
     private func newNameLabel(for r: MultiRename.Row) -> NSTextField {
-        let label = NSTextField(labelWithString: EntryFormatter.visible(r.newName))
+        let label = UI.label(EntryFormatter.visible(r.newName))
         if let problem = r.problem {
             label.textColor = AppWindows.errorText
             label.toolTip = problem
@@ -535,9 +486,9 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
             icon.image = image.withSymbolConfiguration(.init(pointSize: 14, weight: .regular)) ?? image
         }
         icon.contentTintColor = AppWindows.danger
-        let title = NSTextField(labelWithString: EntryFormatter.visible(name))
+        let title = UI.label(EntryFormatter.visible(name))
         title.font = .boldSystemFont(ofSize: 13)
-        let detail = NSTextField(labelWithString: "Not renamed: \(reason).")
+        let detail = UI.label("Not renamed: \(reason).")
         detail.font = .systemFont(ofSize: 11)
         detail.textColor = AppWindows.errorText
         detail.toolTip = detail.stringValue

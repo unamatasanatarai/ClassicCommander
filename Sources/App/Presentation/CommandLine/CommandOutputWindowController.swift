@@ -3,14 +3,14 @@ import AppKit
 /// Temporary native output window for non-interactive commands run via `Foundation.Process`.
 /// Supports streaming UTF-8 stdout/stderr, basic ANSI SGR colors, text selection, Copy, Stop, and Close.
 public final class CommandOutputWindowController: NSWindowController {
-    private let statusLabel = NSTextField(labelWithString: "Running…")
-    private let commandLabel = NSTextField(labelWithString: "")
-    private let exitCodeLabel = NSTextField(labelWithString: "")
+    private let statusLabel = UI.label("Running…")
+    private let commandLabel = UI.label("")
+    private let exitCodeLabel = UI.label("")
     private let textView = NSTextView()
     private let scrollView = NSScrollView()
-    private let stopButton = NSButton(title: "Stop", target: nil, action: nil)
-    private let copyButton = NSButton(title: "Copy", target: nil, action: nil)
-    private let closeButton = NSButton(title: "Close", target: nil, action: nil)
+    private let stopButton = UI.button("Stop")
+    private let copyButton = UI.button("Copy")
+    private let closeButton = UI.cancelButton("Close")
 
     public var onStop: (() -> Void)?
     public var onClose: (() -> Void)?
@@ -81,8 +81,6 @@ public final class CommandOutputWindowController: NSWindowController {
         copyButton.action = #selector(copyClicked)
         copyButton.translatesAutoresizingMaskIntoConstraints = false
 
-        closeButton.bezelStyle = .rounded
-        closeButton.keyEquivalent = "\u{1b}"
         closeButton.target = self
         closeButton.action = #selector(closeClicked)
         closeButton.translatesAutoresizingMaskIntoConstraints = false
