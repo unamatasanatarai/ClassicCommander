@@ -292,6 +292,9 @@ final class SquareButtonCell: NSButtonCell {
             // it lines up with labels and fields beside it.
             return super.drawTitle(title, withFrame: frame.offsetBy(dx: 0, dy: view.isFlipped ? -1 : 1), in: view)
         }
+        if isBordered, SquareControls.isSquared(bezelStyle), title.string.count == 1 {
+            return drawGlyph(title, in: view)
+        }
         // AppKit draws the Return button's title, and an "on" push-on/push-off button's, white (for its
         // blue bezel): on our light box it is the usual label colour. A colour the button set itself stays.
         let appKitWhite = (view as? NSButton)?.keyEquivalent == "\r" || (state == .on && !hasOwnTitleColour)
@@ -302,6 +305,24 @@ final class SquareButtonCell: NSButtonCell {
         plain.addAttribute(.foregroundColor, value: isEnabled ? NSColor.labelColor : NSColor.tertiaryLabelColor,
                            range: NSRange(location: 0, length: plain.length))
         return super.drawTitle(plain, withFrame: frame, in: view)
+    }
+
+    /// A one-glyph title (→ = ≠ ←): its ink, not its line of text, in the middle of the box, across and
+    /// down. AppKit centres the line, and "=" and "≠" sit on the maths axis, lower in the line than the
+    /// arrows: centred by their line, the glyphs sat a point or two off, each by another amount.
+    func drawGlyph(_ title: NSAttributedString, in view: NSView) -> NSRect {
+        let glyph = NSMutableAttributedString(attributedString: title)
+        let whole = NSRange(location: 0, length: glyph.length)
+        glyph.removeAttribute(.baselineOffset, range: whole)
+        if !hasOwnTitleColour || !isEnabled {
+            glyph.addAttribute(.foregroundColor, value: isEnabled ? NSColor.labelColor : NSColor.tertiaryLabelColor, range: whole)
+        }
+        let ink = CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(glyph), .useGlyphPathBounds)
+        let box = SquareControls.bezelRect(view.bounds, in: view)
+        // Drawn from its baseline: the ink's middle on the box's middle.
+        let baseline = NSPoint(x: box.midX - ink.midX, y: view.isFlipped ? box.midY + ink.midY : box.midY - ink.midY)
+        glyph.draw(with: NSRect(origin: baseline, size: .zero), options: [])
+        return NSRect(x: baseline.x + ink.minX, y: box.midY - ink.height / 2, width: ink.width, height: ink.height)
     }
 
     /// The button's attributed title names its own colour (the green → / red ≠ toggles); AppKit's
@@ -503,7 +524,7 @@ final class SquareStepperCell: NSStepperCell {
     }
 
     override func draw(withFrame frame: NSRect, in view: NSView) {
-        let box = Self.box(in: frame, left: view.alignmentRectInsets.left)
+        let box = Self.box(in: frame, insets: view.alignmentRectInsets, flipped: view.isFlipped)
         SquareControls.drawBox(box, fill: AppWindows.Palette.card)
         let middle = view.isFlipped ? box.minY + (box.height / 2).rounded() : box.maxY - (box.height / 2).rounded()
         if let up = pressedHalf(in: view, middle: middle) {
@@ -525,12 +546,15 @@ final class SquareStepperCell: NSStepperCell {
         SquareControls.drawChevron(at: NSPoint(x: box.midX, y: lower), up: false, color: colour, flipped: view.isFlipped)
     }
 
-    /// The box: as tall as a text field (`boxHeight`), 15 points wide, at the frame's left edge (against
-    /// its field, `NumberField`) and in the middle of its height, on whole points.
-    /// `left`: how far in from the frame the stepper's alignment rect starts (where layout puts its edge).
-    static func box(in frame: NSRect, left: CGFloat = 0) -> NSRect {
-        let height = min(frame.height, SquareControls.boxHeight), width = min(frame.width - left, 15)
-        return NSRect(x: (frame.minX + left).rounded(), y: (frame.midY - height / 2).rounded(), width: width, height: height)
+    /// The box: as tall as a text field (`boxHeight`), 15 points wide, at the left edge of the stepper's
+    /// alignment rect (against its field, `NumberField`) and in the middle of that rect, on whole points.
+    /// The alignment rect, not the frame: AppKit pads the frame more below than above, and the box,
+    /// centred on the frame, sat a point higher than the field beside it.
+    static func box(in frame: NSRect, insets: NSEdgeInsets = NSEdgeInsetsZero, flipped: Bool = false) -> NSRect {
+        let aligned = NSRect(x: frame.minX + insets.left, y: frame.minY + (flipped ? insets.top : insets.bottom),
+                             width: frame.width - insets.left - insets.right, height: frame.height - insets.top - insets.bottom)
+        let height = min(aligned.height, SquareControls.boxHeight), width = min(frame.width - insets.left, 15)
+        return NSRect(x: aligned.minX.rounded(), y: (aligned.midY - height / 2).rounded(), width: width, height: height)
     }
 }
 

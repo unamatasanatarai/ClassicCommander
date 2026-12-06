@@ -97,11 +97,7 @@ final class TransferDialogController: NSWindowController, NSComboBoxDelegate {
     }
 
     private func buildButtonRow() -> NSStackView {
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let buttons = NSStackView(views: [queueButton, spacer, cancelButton, okButton])
-        buttons.spacing = AppWindows.Layout.controlSpacing
-        return buttons
+        ButtonRow(leading: [queueButton], cancel: cancelButton, primary: okButton)
     }
 
     private func buildStack(views: [NSView]) -> NSStackView {

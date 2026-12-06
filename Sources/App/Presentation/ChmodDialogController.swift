@@ -265,12 +265,12 @@ public final class ChmodDialogController: NSWindowController, NSTextFieldDelegat
 
     /// Owner / Group / Others × Read / Write / Execute, lines between the rows, the Special row
     /// on a tinted band.
-    private func makeMatrix(isDark: Bool) -> NSView {
+    private func makeMatrix() -> NSView {
         func line(dashed: Bool = false) -> NSBox {
             let l = NSBox()
             l.boxType = .custom
             l.borderWidth = 0
-            l.fillColor = isDark ? NSColor(white: 1, alpha: dashed ? 0.18 : 0.08) : NSColor(white: 0, alpha: dashed ? 0.14 : 0.07)
+            l.fillColor = dashed ? AppWindows.Palette.strongRule : AppWindows.Palette.rule
             l.heightAnchor.constraint(equalToConstant: 1).isActive = true
             return l
         }
@@ -316,7 +316,7 @@ public final class ChmodDialogController: NSWindowController, NSTextFieldDelegat
         let band = NSBox()
         band.boxType = .custom
         band.borderWidth = 0
-        band.fillColor = isDark ? NSColor(white: 1, alpha: 0.04) : NSColor(srgbRed: 249/255, green: 248/255, blue: 245/255, alpha: 1)
+        band.fillColor = AppWindows.Palette.band
         band.contentViewMargins = .zero
         band.titlePosition = .noTitle
         specialRow.edgeInsets.top = 6
@@ -372,11 +372,11 @@ public final class ChmodDialogController: NSWindowController, NSTextFieldDelegat
         let topRow = makeHeaderRow()
         configureMatrixBoxes()
         let card = makeMatrixCard(isDark: isDark)
-        let matrix = makeMatrix(isDark: isDark)
+        let matrix = makeMatrix()
         let divider = NSBox()
         divider.boxType = .custom
         divider.borderWidth = 0
-        divider.fillColor = isDark ? NSColor(white: 1, alpha: 0.08) : NSColor(white: 0, alpha: 0.07)
+        divider.fillColor = AppWindows.Palette.rule
         divider.widthAnchor.constraint(equalToConstant: 1).isActive = true
         let presets = makePresets()
         let presetsWrap = NSStackView(views: [presets])
@@ -396,15 +396,9 @@ public final class ChmodDialogController: NSWindowController, NSTextFieldDelegat
         cbRecursive.isHidden = !hasFolder
 
         let applyButton = UI.primaryButton("Apply", target: self, action: #selector(applyPressed))
-        applyButton.widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth).isActive = true
-
         let cancelButton = UI.cancelButton(target: self, action: #selector(cancelPressed))
-        cancelButton.widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth).isActive = true
-
         // "Recursive" (folders only) on the buttons' row: no extra line under the card.
-        let buttonRow = NSStackView(views: (hasFolder ? [cbRecursive] : []) + [NSView(), cancelButton, applyButton])
-        buttonRow.spacing = 12
-        buttonRow.alignment = .centerY
+        let buttonRow = ButtonRow(leading: hasFolder ? [cbRecursive] : [], cancel: cancelButton, primary: applyButton)
 
         let views: [NSView] = [topRow, card, buttonRow]
 

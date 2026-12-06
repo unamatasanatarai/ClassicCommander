@@ -52,6 +52,10 @@ final class PickerField: NSView, CompositeControl {
 
     var keyViews: [NSView] { [field, button] }
 
+    /// Room around the field and `>>` for the button's box: drawn at the very edge of this view, its
+    /// right border line was cut off (a view's drawing stops at its bounds). Layout does not see it.
+    override var alignmentRectInsets: NSEdgeInsets { NumberField.drawingRoom }
+
     /// Rows and grids line up on the field's text.
     override var firstBaselineOffsetFromTop: CGFloat { field.firstBaselineOffsetFromTop }
     override var lastBaselineOffsetFromBottom: CGFloat { field.lastBaselineOffsetFromBottom }

@@ -8,7 +8,8 @@ public final class CommandBrowserWindowController: NSWindowController, NSTableVi
 
     private let tabs = UI.segments(["User Commands (em_)", "Internal Commands (cm_)"])
     private let tableView = NSTableView()
-    private let scrollView = NSScrollView()
+    private lazy var scrollView = ListView(table: tableView, columns: [.init("name", width: 220, sortable: false)],
+                                           header: false, alternating: false)
 
     // Editor fields for em_ commands
     private let nameField = UI.textField()
@@ -22,7 +23,8 @@ public final class CommandBrowserWindowController: NSWindowController, NSTableVi
     private let cancelButton = UI.cancelButton()
     private let deleteButton = UI.button("Delete")
     private let testButton = UI.button("Run / Test")
-    private let macroHint = UI.wrappingLabel("Macros: %P active dir  %T inactive dir  %N active file  %M inactive file  %S selected  %R inactive selected  %L list file  %O name  %E ext")
+    private let macroHint = UI.note("Macros: %P active dir  %T inactive dir  %N active file  %M inactive file  %S selected  %R inactive selected  %L list file  %O name  %E ext",
+                                    width: 300)   // the form column's width: one long line made the window wider
 
     private var userCommands: [UserDefinedCommand] = []
     private var showingInternal = false
@@ -57,49 +59,17 @@ public final class CommandBrowserWindowController: NSWindowController, NSTableVi
         tabs.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(tabs)
 
-        let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("name"))
-        col.width = 220
-        tableView.addTableColumn(col)
-        tableView.headerView = nil
         tableView.dataSource = self
         tableView.delegate = self
 
-        scrollView.documentView = tableView
-        scrollView.hasVerticalScroller = true
-        scrollView.borderType = .bezelBorder
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(scrollView)
 
-        addButton.bezelStyle = .rounded
         addButton.target = self
         addButton.action = #selector(newCommand)
 
-        deleteButton.bezelStyle = .rounded
         deleteButton.target = self
         deleteButton.action = #selector(deleteCommand)
-
-        let leftButtons = NSStackView(views: [addButton, deleteButton])
-        leftButtons.orientation = .horizontal
-        leftButtons.spacing = 8
-        leftButtons.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(leftButtons)
-
-        let formStack = NSStackView()
-        formStack.orientation = .vertical
-        formStack.alignment = .leading
-        formStack.spacing = 10
-        formStack.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(formStack)
-
-        func makeLabeled(_ label: String, view: NSView) -> NSStackView {
-            let lbl = UI.label(label)
-            lbl.font = .systemFont(ofSize: 11.5, weight: .medium)
-            let s = NSStackView(views: [lbl, view])
-            s.orientation = .vertical
-            s.alignment = .leading
-            s.spacing = 4
-            return s
-        }
 
         nameField.placeholderString = "em_mycommand"
         command.field.placeholderString = "/usr/bin/diff or /Applications/MyApp.app"
@@ -112,26 +82,24 @@ public final class CommandBrowserWindowController: NSWindowController, NSTableVi
             modePopup.addItem(withTitle: mode.label)
         }
 
-        macroHint.font = .systemFont(ofSize: 11)
-        macroHint.textColor = .secondaryLabelColor
         macroHint.maximumNumberOfLines = 3
 
-        let nameGroup = makeLabeled("Command name (em_…):", view: nameField)
-        let cmdGroup = makeLabeled("Executable or application:", view: command)
-        let paramsGroup = makeLabeled("Parameters:", view: paramsField)
-        let workDirGroup = makeLabeled("Working directory:", view: workDirField)
-        let modeGroup = makeLabeled("Execution mode:", view: modePopup)
-
-        for v in [nameGroup, cmdGroup, paramsGroup, workDirGroup, modeGroup, macroHint] {
-            formStack.addArrangedSubview(v)
-        }
-        NSLayoutConstraint.activate([
-            nameField.widthAnchor.constraint(equalTo: formStack.widthAnchor),
-            command.widthAnchor.constraint(equalTo: formStack.widthAnchor),
-            paramsField.widthAnchor.constraint(equalTo: formStack.widthAnchor),
-            workDirField.widthAnchor.constraint(equalTo: formStack.widthAnchor),
-            macroHint.widthAnchor.constraint(equalTo: formStack.widthAnchor),
+        // The standard form: labels right-aligned beside their fields, the macros note under them.
+        let form = UI.formGrid([
+            [UI.label("Name (em_…):"), nameField],
+            [UI.label("Executable or app:"), command],
+            [UI.label("Parameters:"), paramsField],
+            [UI.label("Working directory:"), workDirField],
+            [UI.label("Execution mode:"), modePopup],
+            [NSGridCell.emptyContentView, macroHint],
         ])
+        form.cell(for: modePopup)?.xPlacement = .leading
+        form.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(form)
+        // The fields and the note fill the column, out to the window's margin.
+        NSLayoutConstraint.activate([nameField, command, paramsField, workDirField, macroHint].map {
+            $0.trailingAnchor.constraint(equalTo: form.trailingAnchor)
+        })
 
         cancelButton.target = self
         cancelButton.action = #selector(cancelClicked)
@@ -142,30 +110,28 @@ public final class CommandBrowserWindowController: NSWindowController, NSTableVi
         testButton.target = self
         testButton.action = #selector(testCommand)
 
-        let rightButtons = NSStackView(views: [cancelButton, saveButton, testButton])
-        rightButtons.orientation = .horizontal
-        rightButtons.spacing = 8
-        rightButtons.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(rightButtons)
+        // New, Delete and Run / Test are the other actions: on the left; Cancel and Save (Return) on the right.
+        let buttons = ButtonRow(leading: [addButton, deleteButton, testButton], cancel: cancelButton, primary: saveButton)
+        buttons.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(buttons)
 
+        let m = AppWindows.Layout.margin, gap = AppWindows.Layout.sectionSpacing
         NSLayoutConstraint.activate([
-            tabs.topAnchor.constraint(equalTo: root.topAnchor, constant: 14),
-            tabs.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+            tabs.topAnchor.constraint(equalTo: root.topAnchor, constant: m),
+            tabs.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: m),
 
-            scrollView.topAnchor.constraint(equalTo: tabs.bottomAnchor, constant: 12),
-            scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+            scrollView.topAnchor.constraint(equalTo: tabs.bottomAnchor, constant: gap),
+            scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: m),
             scrollView.widthAnchor.constraint(equalToConstant: 230),
-            scrollView.bottomAnchor.constraint(equalTo: leftButtons.topAnchor, constant: -12),
+            scrollView.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -m),
 
-            formStack.topAnchor.constraint(equalTo: scrollView.topAnchor),
-            formStack.leadingAnchor.constraint(equalTo: scrollView.trailingAnchor, constant: 18),
-            formStack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
+            form.topAnchor.constraint(equalTo: scrollView.topAnchor),
+            form.leadingAnchor.constraint(equalTo: scrollView.trailingAnchor, constant: m),
+            form.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -m),
 
-            leftButtons.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
-            leftButtons.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -14),
-
-            rightButtons.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
-            rightButtons.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -14),
+            buttons.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: m),
+            buttons.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -m),
+            buttons.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -m),
         ])
 
         if !userCommands.isEmpty {

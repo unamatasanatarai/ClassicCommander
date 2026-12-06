@@ -28,7 +28,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         didSet { updateApplyButton() }
     }
     /// Keeps the changes made so far: Cancel no longer undoes them.
-    private(set) lazy var applyButton = button("Apply", action: #selector(applyPressed), key: "")
+    private(set) lazy var applyButton = UI.button("Apply", target: self, action: #selector(applyPressed))
 
     private var wells: [ThemeSlot: NSColorWell] = [:]
     private let presetPopup: NSPopUpButton = {
@@ -37,7 +37,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         return popup
     }()
     /// "Schemes ▾": save as, rename, delete, import, export.
-    private(set) lazy var schemesButton = button("Schemes…", action: #selector(schemesPressed(_:)), key: "")
+    private(set) lazy var schemesButton = UI.button("Schemes…", target: self, action: #selector(schemesPressed(_:)))
     private let previewActive: PanelView
     private let previewInactive: PanelView
     private let previewPair: PreviewPair
@@ -90,7 +90,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
     private var commandBrowser: CommandBrowserWindowController?
     private var quickSearchRadios: [NSButton] = []
     private let filterByDefaultCheckbox = UI.checkbox("Filter files by default (hide non-matching names)")
-    private let pageList = OptionsPageList(pages: ["General", "Panels", "Formats", "Selection & Mouse", "Quick Search", "Operations",
+    private let pageList = PageList(pages: ["General", "Panels", "Formats", "Selection & Mouse", "Quick Search", "Operations",
                                                    "Confirmations", "FTP", "Appearance", "Shortcuts", "Command Line"])
     /// Options → Formats, → Confirmations and → FTP (their controls live in `OptionsPages`).
     private(set) lazy var formatsPage = FormatsOptionsPage(formats: working.display.formats)
@@ -203,22 +203,14 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         }
         sidebar.onSelect = { [weak self] index in self?.showPage(index) }
 
-        let ok = button("OK", action: #selector(okPressed), key: "\r")
-        let cancel = button("Cancel", action: #selector(cancelPressed), key: "\u{1b}")
-        let buttons = NSStackView(views: [applyButton, cancel, ok])
+        let ok = UI.primaryButton("OK", target: self, action: #selector(okPressed))
+        let cancel = UI.cancelButton(target: self, action: #selector(cancelPressed))
+        let exportButton = UI.button("Export…", target: self, action: #selector(exportPressed))
+        let importButton = UI.button("Import…", target: self, action: #selector(importPressed))
+        // Export, Import and Apply are the other actions: on the left; Cancel and OK on the right.
+        let buttons = ButtonRow(leading: [exportButton, importButton, applyButton], cancel: cancel, primary: ok)
         updateApplyButton()
-        let exportButton = button("Export…", action: #selector(exportPressed), key: "")
-        let importButton = button("Import…", action: #selector(importPressed), key: "")
-        let fileButtons = NSStackView(views: [exportButton, importButton])
-        fileButtons.spacing = AppWindows.Layout.controlSpacing
-        fileButtons.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(fileButtons)
         let m = AppWindows.Layout.margin
-        NSLayoutConstraint.activate([
-            fileButtons.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: m),
-            fileButtons.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -m),
-        ])
-        buttons.spacing = AppWindows.Layout.controlSpacing
 
         let footerSeparator = UI.separator()
         footerSeparator.translatesAutoresizingMaskIntoConstraints = false
@@ -258,11 +250,9 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
             footerSeparator.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             footerSeparator.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -AppWindows.Layout.sectionSpacing),
 
+            buttons.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: m),
             buttons.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -m),
             buttons.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -m),
-            ok.widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth),
-            cancel.widthAnchor.constraint(equalTo: ok.widthAnchor),
-            applyButton.widthAnchor.constraint(equalTo: ok.widthAnchor),
         ])
         return root
     }
@@ -539,7 +529,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         grid.setContentHuggingPriority(.required, for: .horizontal)
         let transfersHint = UI.note("0 uploads or downloads = up to the total. Applies to files that start next.")
 
-        let openManagerButton = button("Open FTP Connection Manager…", action: #selector(openFTPManagerPressed), key: "")
+        let openManagerButton = UI.button("Open FTP Connection Manager…", target: self, action: #selector(openFTPManagerPressed))
         openFTPManagerButton = openManagerButton
 
         return Self.page("Operations", sections: [
@@ -613,7 +603,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
             b.refusesFirstResponder = true
             b.widthAnchor.constraint(greaterThanOrEqualToConstant: 76).isActive = true
         }
-        let controlsPreview = NSStackView(views: [previewInput, previewCheckbox, NSView(), previewCancelButton, previewApplyButton])
+        let controlsPreview = NSStackView(views: [previewInput, previewCheckbox, NSView(), previewCancelButton, previewApplyButton])   // design: a sample of the scheme, not a button row (Return and Esc stay with OK and Cancel)
         controlsPreview.spacing = 10
         controlsPreview.alignment = .centerY
 
@@ -626,13 +616,6 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         preview.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         controlsPreview.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         return stack
-    }
-
-    private func button(_ title: String, action: Selector, key: String) -> NSButton {
-        let b = UI.button(title, target: self, action: action)
-        b.bezelStyle = .rounded
-        b.keyEquivalent = key
-        return b
     }
 
     // MARK: State
@@ -1334,65 +1317,4 @@ final class PreviewPair: NSView {
 
     // The preview is for looking at, not clicking.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-}
-
-/// The page list on the left of the Options dialog.
-final class OptionsPageList: NSScrollView, NSTableViewDataSource, NSTableViewDelegate {
-    let pages: [String]
-    var onSelect: ((Int) -> Void)?
-    private let table = NSTableView()
-    /// The pages listed (a search leaves out the others), as indexes into `pages`.
-    private(set) var shown: [Int]
-
-    init(pages: [String]) {
-        self.pages = pages
-        shown = Array(pages.indices)
-        super.init(frame: .zero)
-        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("page"))
-        table.addTableColumn(column)
-        table.headerView = nil
-        table.rowHeight = 26
-        table.intercellSpacing = NSSize(width: 0, height: 2)
-        table.allowsEmptySelection = false
-        table.dataSource = self
-        table.delegate = self
-        documentView = table
-        hasVerticalScroller = true
-        borderType = .bezelBorder
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-    func select(_ index: Int) {
-        guard let row = shown.firstIndex(of: index), table.selectedRow != row else { return }
-        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-    }
-
-    /// Lists only these pages (keeping the selected one selected when it is among them).
-    func show(_ indexes: [Int]) {
-        let selected = shown.indices.contains(table.selectedRow) ? shown[table.selectedRow] : nil
-        shown = indexes
-        table.allowsEmptySelection = true
-        table.reloadData()
-        if let s = selected, let row = shown.firstIndex(of: s) {
-            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-        }
-        table.allowsEmptySelection = shown.isEmpty
-    }
-
-    /// Shows the page names again in the current language, keeping the selection.
-    func relabel() { show(shown) }
-
-    func numberOfRows(in tableView: NSTableView) -> Int { shown.count }
-
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let label = UI.label(L10n.tr(pages[shown[row]]))
-        label.lineBreakMode = .byTruncatingTail
-        return AppWindows.centeredCell(label, leading: 6)
-    }
-
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        if shown.indices.contains(table.selectedRow) { onSelect?(shown[table.selectedRow]) }
-    }
 }

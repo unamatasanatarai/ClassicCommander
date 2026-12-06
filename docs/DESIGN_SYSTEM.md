@@ -43,12 +43,23 @@ hand") fails the build when a window calls `NSTextField(labelWithString:)`, `NSB
 | Button, primary (Return), cancel (Esc), `>>`, icon, plain icon, toggle | `UI.button`, `UI.primaryButton`, `UI.cancelButton`, `UI.pickerButton`, `UI.iconButton`, `UI.plainIconButton`, `UI.toggle` |
 | Progress bar, busy bar, spinner, colour well | `UI.progressBar(value:)` (`nil`: busy), `UI.spinner`, `UI.colorWell` |
 | Separator, tabs, titled box, row, form grid | `UI.separator`, `UI.tabView`, `UI.titledBox`, `UI.row`, `UI.formGrid` |
+| **Dialog button row** (others — space — Cancel, Primary; one control) | `ButtonRow(leading:cancel:primary:)` |
+| **List** (table or outline, columns, bordered scroll view; one control) | `ListView(table:columns:header:rowHeight:…)` |
+| Page list (a dialog's sidebar), queue job card | `PageList`, `QueueJobCell` |
+| Menus (pop-up, context) | `Modal.popUp…` (drawn by `HeldMenu`) |
 
 - A control that needs to be wider takes `width:` (exactly) or `minWidth:` (at least). Nothing takes a height.
+- Lists have two row heights: `AppWindows.Layout.rowHeight` (22, the default) and `compactRowHeight` (18,
+  long file lists: Synchronize, Find Files results, Multi-Rename). Another height only when the rows hold
+  something taller (key pills and file icons: 26; queue cards: 68), with a comment saying so.
 - A composite (`NumberField`, `PickerField`) is **one control**: enable, disable, read and set it as a
   whole; `AppWindows.setTabOrder` visits its parts; form rows line up on its text.
 - A control the library lacks is added to the library (with its test and its showcase row), not built
   in the window.
+- A dialog's buttons are a `ButtonRow(leading:cancel:primary:)`: other actions, a status or an option on
+  the left, flexible space, Cancel, the primary rightmost. It sets Return and Esc and the minimum widths.
+- A line that must build something by hand anyway (a sample in a preview) says why with a
+  `// design: <reason>` comment; the guard skips that line and nothing else.
 
 ---
 
@@ -77,6 +88,9 @@ hand") fails the build when a window calls `NSTextField(labelWithString:)`, `NSB
 | `AppWindows.Palette.panel` | Recessed areas: detail panels, pressed buttons, combo arrow box | Window background |
 | `AppWindows.Palette.card` | Raised areas, control fills (buttons, pop-ups, checkboxes off) | Text |
 | `AppWindows.Palette.cardBorder` | Hairline around a card | Control borders |
+| `AppWindows.Palette.rule` / `strongRule` | Lines between rows or columns inside a card (strong: dashed) | Control borders |
+| `AppWindows.Palette.band` | A tinted band setting a row of a card apart | Window background |
+| `AppWindows.Palette.pillText` / `pillMute` | A key pill's text, and its quieter parts (×) | Body text |
 | `SquareControls.border` | Border of every control and bordered scroll view | Text, fills |
 | `AppWindows.accent` | Active button outline, focus border, checked checkbox/radio, selected segment | Button fills, error or warning states |
 | `AppWindows.danger` | Error icons and failure tints | Buttons, body text |
@@ -289,8 +303,7 @@ let grid = UI.formGrid([                                // 8 / 10 spacing, label
 ])
 
 let m = AppWindows.Layout.margin
-let buttons = NSStackView(views: [secondaryButton, NSView(), cancelButton, okButton])
-buttons.spacing = AppWindows.Layout.controlSpacing
+let buttons = ButtonRow(leading: [secondaryButton], cancel: UI.cancelButton(), primary: UI.primaryButton("OK"))
 let stack = NSStackView(views: [grid, statusLabel, buttons])
 stack.orientation = .vertical
 stack.alignment = .leading
@@ -313,8 +326,9 @@ Rules:
 
 ### 4.2 Button row
 
-- Order, left → right: **[auxiliary actions] — flexible space — [Cancel] [Primary]**.
-  The primary is always rightmost.
+- **MUST** be a `ButtonRow`. Order, left → right: **[auxiliary actions] — flexible space — [Cancel] [Primary]**.
+  The primary is always rightmost. A status line or an option checkbox that belongs with the buttons
+  goes in `leading` too.
 - The row spans the content width (`buttons.widthAnchor == stack.widthAnchor - 2·margin`).
 - Gap above the row: `margin` when the content above is a form; `controlSpacing` is the minimum.
 
@@ -501,13 +515,15 @@ Migrated to the tokens: status and error text in `FTPProfileEditor`,
 `CommandOutputWindowController` (`.systemRed` → `AppWindows.errorText` / `AppWindows.danger`, green
 success text → `.secondaryLabelColor`). The remaining system colours are data colouring (§2.1 exception).
 
-Open (found while building the form-controls library, not yet fixed):
+Fixed with the form-controls library: the Command Browser's form (standard right-aligned labels), the
+command output status line (grey while running, done or cancelled; "Failed (exit N)" in `errorText`),
+and Chmod's and the key pills' colours (now `AppWindows.Palette.rule`, `strongRule`, `band`, `pillText`,
+`pillMute`).
 
-- Dialog button rows are still laid out per window; there is no `ButtonRow` module yet.
-- Command Browser: **Run / Test** sits right of **Save** (the primary must be rightmost); its field
-  labels are 11.5 pt medium above the fields, not 13 pt right-aligned.
-- `CommandOutputWindowController`: the status line is `.systemBlue` while running and `.systemOrange`
-  when cancelled (neutral status should be `.secondaryLabelColor`).
-- Chmod and Shortcuts draw some fills with `NSColor(white:)` / `NSColor(srgbRed:)` instead of tokens.
+Deliberate (not a button row):
+
+- Synchronize's main window keeps **Close** and **Synchronize** at the bottom right without a
+  `ButtonRow`: its Return button is **Compare** at the top, so Synchronize is not a primary.
+- The Copy conflict dialog's choices are a grid with Cancel under its third column, not a button row.
 
 If you find another deviation, fix it or list it here.

@@ -641,8 +641,7 @@ public final class UIGallery: NSObject {
         let bar = UI.progressBar(value: nil)
         bar.startAnimation(nil)
         let cancelBtn = UI.cancelButton(target: win, action: #selector(NSWindow.performClose(_:)))
-        cancelBtn.widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth).isActive = true
-        let btnRow = NSStackView(views: [NSView(), cancelBtn])
+        let btnRow = ButtonRow(cancel: cancelBtn)
         let m = AppWindows.Layout.margin
         let stack = NSStackView(views: [label, bar, btnRow])
         stack.orientation = .vertical

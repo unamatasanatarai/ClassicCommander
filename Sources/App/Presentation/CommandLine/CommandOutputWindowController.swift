@@ -3,7 +3,8 @@ import AppKit
 /// Temporary native output window for non-interactive commands run via `Foundation.Process`.
 /// Supports streaming UTF-8 stdout/stderr, basic ANSI SGR colors, text selection, Copy, Stop, and Close.
 public final class CommandOutputWindowController: NSWindowController {
-    private let statusLabel = UI.label("Running…")
+    /// Running…, Completed, Cancelled (grey: neutral states), Failed (exit N) or Error (`errorText`).
+    private(set) var statusLabel = UI.label("Running…")
     private let commandLabel = UI.label("")
     private let exitCodeLabel = UI.label("")
     private let textView = NSTextView()
@@ -123,7 +124,7 @@ public final class CommandOutputWindowController: NSWindowController {
     public func beginRunning(command: String) {
         isRunning = true
         statusLabel.stringValue = "Running…"
-        statusLabel.textColor = .systemBlue
+        statusLabel.textColor = .secondaryLabelColor
         commandLabel.stringValue = command
         exitCodeLabel.stringValue = ""
         stopButton.isEnabled = true
@@ -166,16 +167,10 @@ public final class CommandOutputWindowController: NSWindowController {
         isRunning = false
         stopButton.isEnabled = false
         stopButton.isHidden = true
-        if cancelled {
-            statusLabel.stringValue = "Cancelled"
-            statusLabel.textColor = .systemOrange
-        } else if exitCode == 0 {
-            statusLabel.stringValue = "Completed"
-            statusLabel.textColor = .secondaryLabelColor
-        } else {
-            statusLabel.stringValue = "Completed"
-            statusLabel.textColor = AppWindows.errorText
-        }
+        // Neutral states read grey; only a failure takes the error colour, and says it failed.
+        let failed = !cancelled && exitCode != 0
+        statusLabel.stringValue = cancelled ? "Cancelled" : failed ? "Failed (exit \(exitCode))" : "Completed"
+        statusLabel.textColor = failed ? AppWindows.errorText : .secondaryLabelColor
         exitCodeLabel.stringValue = "Exit code: \(exitCode)"
     }
 

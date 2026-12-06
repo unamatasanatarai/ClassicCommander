@@ -217,7 +217,7 @@ enum UI {
     }
 
     /// A push button that stays in or out (a filter). A one-glyph title (→ = ≠) is drawn large in
-    /// `colour`, its ink centred in the box; a word keeps the button font.
+    /// `colour`, its ink centred in the box (`SquareButtonCell.drawGlyph`); a word keeps the button font.
     static func toggle(_ title: String, on: Bool, colour: NSColor = .labelColor, target: AnyObject? = nil,
                        action: Selector? = nil, width: CGFloat? = nil) -> NSButton {
         let button = NSButton(title: title, target: target, action: action)
@@ -226,21 +226,10 @@ enum UI {
         button.state = on ? .on : .off
         if title.count == 1 {
             let font = NSFont.boldSystemFont(ofSize: 15)
-            button.attributedTitle = NSAttributedString(string: title, attributes: [
-                .foregroundColor: colour, .font: font, .baselineOffset: inkCentringOffset(title, font: font),
-            ])
+            button.attributedTitle = NSAttributedString(string: title, attributes: [.foregroundColor: colour, .font: font])
             return sized(button, width: width ?? Width.glyphToggle, minWidth: nil)
         }
         return sized(button, width: width, minWidth: nil)
-    }
-
-    /// How far to raise `glyph` so its ink, not its line box, sits in the middle of the button:
-    /// "=" and "≠" sit on the maths axis, lower than the arrows, and looked off-centre.
-    static func inkCentringOffset(_ glyph: String, font: NSFont) -> CGFloat {
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: glyph, attributes: [.font: font]))
-        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-        let lineMid = (font.ascender + font.descender) / 2
-        return (lineMid - ink.midY).rounded()
     }
 
     // MARK: - Progress, colour, structure

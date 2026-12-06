@@ -165,21 +165,12 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
         nameField.widthAnchor.constraint(equalTo: nameButtons.widthAnchor).isActive = true
         extField.widthAnchor.constraint(equalTo: extButtons.widthAnchor).isActive = true
 
-        for (id, title, width) in [("old", "Old name", 300), ("new", "New name", 300), ("size", "Size", 90), ("date", "Date", 140), ("where", "Location", 220)] {
-            let c = NSTableColumn(identifier: .init(id))
-            c.title = title
-            c.width = CGFloat(width)
-            c.sortDescriptorPrototype = NSSortDescriptor(key: id, ascending: true)
-            table.addTableColumn(c)
-        }
+        let scroll = ListView(table: table, columns: [
+            .init("old", "Old name", width: 300), .init("new", "New name", width: 300), .init("size", "Size", width: 90),
+            .init("date", "Date", width: 140), .init("where", "Location", width: 220),
+        ], rowHeight: AppWindows.Layout.compactRowHeight)
         table.dataSource = self
         table.delegate = self
-        table.usesAlternatingRowBackgroundColors = true
-        table.rowHeight = 20
-        let scroll = NSScrollView()
-        scroll.documentView = table
-        scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
 
         for (b, sel) in [(startButton, #selector(startPressed)), (undoButton, #selector(undoPressed)), (closeButton, #selector(closePressed))] {
             b.target = self
@@ -187,8 +178,8 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
         }
         statusLabel.lineBreakMode = .byTruncatingTail
         configureFailedBadge()
-        let bottom = NSStackView(views: [failedBadge, statusLabel, NSView(), undoButton, closeButton, startButton])
-        bottom.spacing = AppWindows.Layout.controlSpacing
+        // Undo is the other action: on the left, before the run's status; Close and Start! on the right.
+        let bottom = ButtonRow(leading: [undoButton, failedBadge, statusLabel], cancel: closeButton, primary: startButton)
 
         let stack = NSStackView(views: [top, scroll, bottom])
         stack.orientation = .vertical

@@ -62,6 +62,7 @@ final class NumberField: NSView, CompositeControl {
         stepper.setContentHuggingPriority(.required, for: .horizontal)
         stepper.setContentCompressionResistancePriority(.required, for: .horizontal)
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        // Anchors are the alignment rect's edges (inside `drawingRoom`): the parts sit on them.
         NSLayoutConstraint.activate([
             fieldWidth,
             field.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -70,9 +71,19 @@ final class NumberField: NSView, CompositeControl {
             // One pixel back: the field's and the arrows' borders are one line.
             stepper.leadingAnchor.constraint(equalTo: field.trailingAnchor, constant: -1),
             stepper.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stepper.centerYAnchor.constraint(equalTo: field.centerYAnchor),
+            // Exactly the field's height (AppKit's stepper is a point taller): centred, its box landed
+            // on a half point and was rounded a point above the field.
+            stepper.topAnchor.constraint(equalTo: field.topAnchor),
+            stepper.bottomAnchor.constraint(equalTo: field.bottomAnchor),
         ])
     }
+
+    /// Room around the field and arrows for the arrows' box: drawn at the very edge of this view, its
+    /// top and right border lines were cut off (a view's drawing stops at its bounds). Layout does not
+    /// see it (`alignmentRectInsets`): rows place the field and arrows exactly where they were.
+    static let drawingRoom = NSEdgeInsets(top: 4, left: 0, bottom: 4, right: 4)
+
+    override var alignmentRectInsets: NSEdgeInsets { Self.drawingRoom }
 
     // MARK: Value
 

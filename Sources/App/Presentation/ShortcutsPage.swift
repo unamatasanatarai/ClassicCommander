@@ -36,33 +36,15 @@ final class ShortcutsPage: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         let title = UI.label("Shortcuts")
         title.font = .boldSystemFont(ofSize: 15)
 
-        let actionColumn = NSTableColumn(identifier: .init("action"))
-        actionColumn.title = "Command"
-        actionColumn.width = 230
-        let scopeColumn = NSTableColumn(identifier: .init("scope"))
-        scopeColumn.title = "Where"
-        scopeColumn.width = 110
-        let keysColumn = NSTableColumn(identifier: .init("keys"))
-        keysColumn.title = "Keys"
-        keysColumn.width = 200
-        // Click a column title to sort by it (again: the other way round).
-        for column in [actionColumn, scopeColumn, keysColumn] {
-            column.sortDescriptorPrototype = NSSortDescriptor(key: column.identifier.rawValue, ascending: true)
-        }
-        table.addTableColumn(actionColumn)
-        table.addTableColumn(keysColumn)
-        table.addTableColumn(scopeColumn)
-        table.rowHeight = 26
+        // Click a column title to sort by it (again: the other way round). Rows 26 points: they hold key pills.
+        let scroll = ListView(table: table, columns: [
+            .init("action", "Command", width: 230), .init("keys", "Keys", width: 200), .init("scope", "Where", width: 110),
+        ], rowHeight: 26)
         table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle   // Command takes the room; Keys and Where stay readable
-        table.usesAlternatingRowBackgroundColors = true
         table.dataSource = self
         table.delegate = self
         table.target = self
         table.doubleAction = #selector(addPressed)
-        let scroll = NSScrollView()
-        scroll.documentView = table
-        scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
 
         for (button, action) in [(addButton, #selector(addPressed)), (removeButton, #selector(removePressed)),
                                  (resetButton, #selector(resetPressed))] {
@@ -473,11 +455,7 @@ final class KeyPillView: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private static func pillColors() -> (text: NSColor, mute: NSColor) {
-        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let t: CGFloat = isDark ? 0.92 : 0.12
-        let m: CGFloat = isDark ? 0.65 : 0.40
-        return (NSColor(srgbRed: t, green: t, blue: t + (isDark ? 0.02 : 0.01), alpha: 1),
-                NSColor(srgbRed: m, green: m, blue: m + 0.03, alpha: 1))
+        (AppWindows.Palette.pillText, AppWindows.Palette.pillMute)
     }
 
     private func makeCloseButton(combo: KeyCombo, color: NSColor) -> NSButton {
