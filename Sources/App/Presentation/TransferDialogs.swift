@@ -302,8 +302,9 @@ final class ConflictDialogController: NSWindowController {
 
     /// Size and date, right-aligned.
     private func cardFacts(size: Int64?, date: Date?, color secondary: NSColor) -> NSStackView {
-        let sizeLabel = UI.label(size.map { EntryFormatter.shared.size($0, as: sizeFormat) } ?? "size unknown")
-        sizeLabel.font = .systemFont(ofSize: 12)
+        // The two cards' sizes and dates stack one above the other: digits all one width, so they compare.
+        let sizeLabel = UI.numberLabel(size.map { EntryFormatter.shared.size($0, as: sizeFormat) } ?? "size unknown")
+        sizeLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         sizeLabel.textColor = .secondaryLabelColor
         let dateLabel = UI.label(date.map { Self.dateText($0) } ?? "date unknown")
         dateLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)

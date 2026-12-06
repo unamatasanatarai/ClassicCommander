@@ -78,6 +78,25 @@ enum UI {
         return label
     }
 
+    /// The font of dates and sizes in a list's columns: the system font with digits all one width, so
+    /// a column of dates or sizes lines up from row to row (the file panels use the same).
+    static let columnFont = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+
+    /// A date in a list's column (`columnFont`). Its column: `ListView.Column.date`.
+    static func dateLabel(_ text: String) -> NSTextField {
+        let label = label(text)
+        label.font = columnFont
+        return label
+    }
+
+    /// A size or count in a list's column: `columnFont`, right-aligned.
+    static func numberLabel(_ text: String) -> NSTextField {
+        let label = label(text)
+        label.font = columnFont
+        label.alignment = .right
+        return label
+    }
+
     /// "● Finished (3 failed)": a coloured dot, then the text in `.labelColor`.
     static func statusDot(_ text: String, colour: NSColor) -> NSTextField {
         let label = label("")

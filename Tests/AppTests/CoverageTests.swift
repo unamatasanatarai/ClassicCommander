@@ -1422,6 +1422,14 @@ public enum CoverageTests {
             for col in dialog.table.tableColumns {
                 for rIdx in 0..<dialog.visibleRows.count { _ = dialog.tableView(dialog.table, viewFor: col, row: rIdx) }
             }
+            // Dates and sizes in the columns' font (digits all one width): they line up from row to row.
+            for id in ["leftDate", "rightDate", "leftSize", "rightSize"] {
+                let col = dialog.table.tableColumns.first { $0.identifier.rawValue == id }
+                for rIdx in 0..<dialog.visibleRows.count {
+                    let label = dialog.tableView(dialog.table, viewFor: col, row: rIdx).flatMap { CommanderTests.allViews(NSTextField.self, in: $0).first }
+                    try expect(label == nil || label?.font == UI.columnFont, "\(id) row \(rIdx): \(String(describing: label?.font))")
+                }
+            }
             send(dialog, "markDeleteRight")
             for col in dialog.table.tableColumns {
                 for rIdx in 0..<dialog.visibleRows.count { _ = dialog.tableView(dialog.table, viewFor: col, row: rIdx) }

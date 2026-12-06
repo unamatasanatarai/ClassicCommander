@@ -245,6 +245,10 @@ enum MultiRenameTests {
             }
             try expect(cell("new", 0)?.stringValue == "file_01.txt" && cell("old", 0)?.stringValue == "one.txt"
                        && cell("size", 0)?.stringValue == "7" && cell("where", 0)?.stringValue == dir.path && cell("date", 0) != nil, "cells")
+            try expect(cell("date", 0)?.font == UI.columnFont && cell("size", 0)?.font == UI.columnFont,
+                       "dates and sizes in the columns' font: they line up from row to row")
+            try expect(tool.table.tableColumns.first { $0.identifier.rawValue == "date" }?.width == ListView.dateColumnWidth(),
+                       "the date column fits the widest date")
             try expect(tool.tableView(tool.table, viewFor: nil, row: 9) == nil, "no row")
             for key in ["size", "date", "where", "new", "old"] {
                 tool.table.sortDescriptors = [NSSortDescriptor(key: key, ascending: false)]

@@ -82,7 +82,8 @@ final class FormatsOptionsPage: NSView {
         dateSeparators = SeparatorChoice(DisplayFormats.dateSeparators, standard: DisplayFormats.defaultDateSeparator)
         timeSeparators = SeparatorChoice(DisplayFormats.timeSeparators, standard: DisplayFormats.defaultTimeSeparator)
         thousands = SeparatorChoice(DisplayFormats.thousandsSeparators, standard: numbers.groupingSeparator ?? ",")
-        decimals = SeparatorChoice(DisplayFormats.decimalSeparators, standard: numbers.decimalSeparator ?? ".")
+        decimals = SeparatorChoice(DisplayFormats.decimalSeparators,
+                                   standard: DisplayFormats.defaultDecimalSeparator(thousands: numbers.groupingSeparator))
         super.init(frame: .zero)
         let controls: [NSControl] = partPopups + [clockCheckbox, dateSeparators.popup, timeSeparators.popup, thousands.popup, decimals.popup]
         for control in controls {
