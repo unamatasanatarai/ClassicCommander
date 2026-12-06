@@ -167,7 +167,7 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
 
         let scroll = ListView(table: table, columns: [
             .init("old", "Old name", width: 300), .init("new", "New name", width: 300), .init("size", "Size", width: 90),
-            .init("date", "Date", width: 140), .init("where", "Location", width: 220),
+            .date("date"), .init("where", "Location", width: 220),
         ], rowHeight: AppWindows.Layout.compactRowHeight)
         table.dataSource = self
         table.delegate = self
@@ -443,7 +443,7 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
     private static let cellLabelBuilders: [String: (MultiRenameWindowController, MultiRename.Row) -> NSTextField] = [
         "new": { vc, row in vc.newNameLabel(for: row) },
         "size": { _, row in sizeLabel(for: row.entry) },
-        "date": { _, row in UI.label(EntryFormatter.shared.date(row.entry)) },
+        "date": { _, row in UI.dateLabel(EntryFormatter.shared.date(row.entry)) },
         "where": { vc, row in UI.label(vc.locationString(for: row.entry)) },
     ]
 
@@ -453,10 +453,7 @@ final class MultiRenameWindowController: NSWindowController, NSWindowDelegate, N
     }
 
     private static func sizeLabel(for entry: FileEntry) -> NSTextField {
-        let text = entry.kind == .file ? EntryFormatter.shared.grouped(entry.size ?? 0) : "<DIR>"
-        let label = UI.label(text)
-        label.alignment = .right
-        return label
+        UI.numberLabel(entry.kind == .file ? EntryFormatter.shared.grouped(entry.size ?? 0) : "<DIR>")
     }
 
     private func newNameLabel(for r: MultiRename.Row) -> NSTextField {

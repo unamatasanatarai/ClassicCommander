@@ -31,6 +31,8 @@ final class NumberField: NSView, CompositeControl {
             formatter.maximum = NSNumber(value: range.upperBound)
             formatter.allowsFloats = decimals > 0
             formatter.maximumFractionDigits = decimals
+            // The app's decimal separator (Options → Formats), not the locale's: "1.5" as everywhere else.
+            formatter.decimalSeparator = EntryFormatter.shared.decimalSeparator
             formatter.usesGroupingSeparator = false
             field.formatter = formatter
         }

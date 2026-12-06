@@ -1,7 +1,8 @@
 import Foundation
 
 /// Text for the panel columns, drive bar and status line, in Total Commander's format.
-/// Numbers follow the locale (e.g. "15.965" and "88,4 k" in German, "15,965" and "88.4 k" in English).
+/// Thousands follow the locale ("15.965" in German, "15,965" in English, "15 965" in Polish); the decimal
+/// separator is a period unless the thousands one is (`DisplayFormats.defaultDecimalSeparator`).
 public struct EntryFormatter {
     /// The formatter every window uses; replaced when Options → Formats changes.
     public static var shared = EntryFormatter(locale: .current)
@@ -45,14 +46,18 @@ public struct EntryFormatter {
         shortDateFormatter.dateFormat = formats.datePattern(includeTime: false)
     }
 
-    /// Thousands and decimal separators chosen in Options (nil: the locale's). "" turns grouping off.
+    /// Thousands and decimal separators chosen in Options. Thousands nil: the locale's; "" turns grouping
+    /// off. Decimal nil: `DisplayFormats.defaultDecimalSeparator` (a period, or a comma after period thousands).
     private static func applySeparators(_ formats: DisplayFormats, to f: NumberFormatter) {
         if let group = formats.thousandsSeparator {
             f.groupingSeparator = group
             f.usesGroupingSeparator = !group.isEmpty
         }
-        if let decimal = formats.decimalSeparator { f.decimalSeparator = decimal }
+        f.decimalSeparator = formats.decimalSeparator ?? DisplayFormats.defaultDecimalSeparator(thousands: f.groupingSeparator)
     }
+
+    /// The decimal separator numbers are shown with (for fields that type decimals, `NumberField`).
+    public var decimalSeparator: String { compactFormatter.decimalSeparator }
 
     /// Files show the name without extension (it has its own column); folders show the full name,
     /// optionally in square brackets ("[media]", "[..]").

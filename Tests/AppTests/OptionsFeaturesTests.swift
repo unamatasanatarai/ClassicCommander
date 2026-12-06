@@ -48,6 +48,18 @@ public enum OptionsFeaturesTests {
             try expect(DatePart.allCases.map(\.label) == ["YYYY (2025)", "YY (25)", "MM (02)", "M (2)", "DD (03)", "D (3)"], "part names")
             let none = EntryFormatter(locale: Locale(identifier: "de_DE"), formats: DisplayFormats(thousandsSeparator: "", decimalSeparator: "."))
             try expect(none.grouped(1_234_567) == "1234567" && none.compact(90_522) == "88.4 k", "no grouping, dot decimal")
+            // The decimal separator is a period unless Options says otherwise, whatever the locale.
+            let comma = EntryFormatter(locale: Locale(identifier: "pl_PL"), formats: .standard)
+            try expect(comma.compact(90_522) == "88.4 k", "period by default: \(comma.compact(90_522))")
+            let chosen = EntryFormatter(locale: Locale(identifier: "en_US"), formats: DisplayFormats(decimalSeparator: ","))
+            try expect(chosen.compact(90_522) == "88,4 k", "the comma when chosen: \(chosen.compact(90_522))")
+            let german = EntryFormatter(locale: Locale(identifier: "de_DE"), formats: .standard)
+            try expect(german.grouped(1_234_567) == "1.234.567" && german.compact(90_522) == "88,4 k",
+                       "period thousands keep the comma: \(german.compact(90_522))")
+            try expect(DisplayFormats.defaultDecimalSeparator(thousands: " ") == "." && DisplayFormats.defaultDecimalSeparator(thousands: ".") == ",",
+                       "the default follows the thousands")
+            let pl = FormatsOptionsPage(formats: .standard, locale: Locale(identifier: "pl_PL"))
+            try expect(pl.decimals.popup.itemTitles == [",", ". <default>"], "Polish: the period is the default: \(pl.decimals.popup.itemTitles)")
             let space = EntryFormatter(locale: Locale(identifier: "en_US"), formats: DisplayFormats(thousandsSeparator: " "))
             try expect(space.grouped(1_234_567) == "1 234 567", "space grouping")
             try expect(DisplayFormats.separatorLabel("") == "None" && DisplayFormats.separatorLabel(" ") == "Space"
@@ -104,7 +116,7 @@ public enum OptionsFeaturesTests {
             try expect(got == DisplayFormats(dateParts: [.yyyy, .mm, .dd], twelveHourClock: true, dateSeparator: "-",
                                              thousandsSeparator: "", decimalSeparator: "."), "formats: \(String(describing: got))")
             try expect(page.sample.stringValue.hasPrefix("2025-02-03") && page.sample.stringValue.contains("1234567"), "sample: \(page.sample.stringValue)")
-            page.decimals.popup.selectItem(at: 0)           // ", <default>": back to the default
+            page.decimals.popup.selectItem(at: 0)           // ", <default>": German thousands are periods
             page.changed(nil)
             try expect(got?.decimalSeparator == nil, "the marked one is the default")
             page.formats = .standard

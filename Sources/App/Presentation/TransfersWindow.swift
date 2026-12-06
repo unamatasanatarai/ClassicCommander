@@ -432,9 +432,7 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
             let (text, color) = Self.status(of: job, at: index)
             return Self.statusIcon(Self.symbol(of: job, at: index), color, text)
         case "size":
-            let label = UI.label(item.isFolder ? "folder" : EntryFormatter.shared.size(item.size, as: sizeFormat))
-            label.alignment = .right
-            return AppWindows.centeredCell(label)
+            return AppWindows.centeredCell(UI.numberLabel(item.isFolder ? "folder" : EntryFormatter.shared.size(item.size, as: sizeFormat)))
         default:
             let label = UI.label(EntryFormatter.visible(item.destination.displayPath))
             label.lineBreakMode = .byTruncatingMiddle

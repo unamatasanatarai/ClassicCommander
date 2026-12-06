@@ -23,11 +23,11 @@ enum TransferTests {
             let dialog = TransferDialogController(question: question, sizeFormat: .readable, defaults: defaults)
             try expect(dialog.window?.title == AppWindows.title("Copy") && dialog.targetField.stringValue == "/tmp/", "target preset")
             CoverageTests.wait(5) { dialog.stats != nil }
-            try expect(dialog.stats?.files == 2 && dialog.statsLabel.stringValue == "2,0 KB · 2 files", "stats: \(dialog.statsLabel.stringValue)")
+            try expect(dialog.stats?.files == 2 && dialog.statsLabel.stringValue == "2\(EntryFormatter.shared.decimalSeparator)0 KB · 2 files", "stats: \(dialog.statsLabel.stringValue)")
             dialog.maskField.stringValue = "*.jpg"
             dialog.maskChanged()
             CoverageTests.wait(5) { dialog.stats?.files == 1 }
-            try expect(dialog.statsLabel.stringValue == "1,0 KB · 1 file", "masked: \(dialog.statsLabel.stringValue)")
+            try expect(dialog.statsLabel.stringValue == "1\(EntryFormatter.shared.decimalSeparator)0 KB · 1 file", "masked: \(dialog.statsLabel.stringValue)")
             dialog.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
             dialog.comboBoxSelectionDidChange(Notification(name: NSComboBox.selectionDidChangeNotification))
             dialog.show(TransferStats(files: 1, folders: 2, bytes: 5, complete: false))
@@ -74,7 +74,8 @@ enum TransferTests {
             try expect(dialog.window?.title == AppWindows.title("Target file exists"), "title")
             let labels = CommanderTests.allViews(NSTextField.self, in: dialog.window!.contentView!).map(\.stringValue)
             // Two cards, the existing file first: name, what it is, folder, size, date.
-            try expect(Set(["existing · will be replaced", "new", "/to", "/from", "1,0 KB", "date unknown", "1,9 MB"]).isSubset(of: labels)
+            let d = EntryFormatter.shared.decimalSeparator   // the app's decimal separator (a period by default)
+            try expect(Set(["existing · will be replaced", "new", "/to", "/from", "1\(d)0 KB", "date unknown", "1\(d)9 MB"]).isSubset(of: labels)
                        && labels.filter { $0 == "photo.jpg" }.count == 2 && labels.contains { $0.contains("2015") }, "both sides: \(labels)")
             // The existing file's card above the new one's.
             let content = dialog.window!.contentView!

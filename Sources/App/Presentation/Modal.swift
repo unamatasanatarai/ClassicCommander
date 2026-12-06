@@ -278,47 +278,60 @@ enum Modal {
         return b
     }
 
+    /// The detail rows of an alert ("SHA256  3f9a…", "Problem  …"): the key in a fixed column, the value
+    /// in exactly the rest of the panel's width. Every width is set, so there is no slack: in a grid
+    /// pinned to both edges, AppKit sometimes gave the slack to the key column, pushing the value right
+    /// and cutting its end (a host key's fingerprint lost its last characters). A fingerprint or hash has
+    /// no spaces to wrap at: it wraps by character, so it is always shown whole.
     private static func makeDetailPanel(pairs: [(String, String)], background: NSColor, width: CGFloat) -> NSView {
         let box = NSBox()
         box.boxType = .custom
         box.borderWidth = 0
         box.fillColor = background
-
-        var rows: [[NSView]] = []
-        for (k, v) in pairs {
-            let keyLabel = UI.label(k)
-            keyLabel.font = .systemFont(ofSize: 13)
-            keyLabel.textColor = .secondaryLabelColor
-            keyLabel.widthAnchor.constraint(equalToConstant: 86).isActive = true
-
-            let valLabel = UI.wrappingLabel(v)
-            valLabel.isSelectable = false
-            valLabel.preferredMaxLayoutWidth = width - 86 - 40
-            if k.lowercased().contains("sha") || k.lowercased().contains("fingerprint") {
-                valLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-            } else if k.lowercased() == "problem" {
-                valLabel.font = .systemFont(ofSize: 13, weight: .semibold)
-                valLabel.textColor = AppWindows.errorText
-            } else {
-                valLabel.font = .systemFont(ofSize: 13)
-            }
-            rows.append([keyLabel, valLabel])
-        }
-        let grid = NSGridView(views: rows)
-        grid.rowSpacing = 8
-        grid.columnSpacing = 12
-        grid.column(at: 0).xPlacement = .leading
-        grid.column(at: 1).xPlacement = .leading
-        grid.translatesAutoresizingMaskIntoConstraints = false
-        box.addSubview(grid)
+        let rows = pairs.map { detailRow(key: $0.0, value: $0.1, valueWidth: width - 2 * detailInset - detailKeyWidth - detailGap) }
+        let list = NSStackView(views: rows)
+        list.orientation = .vertical
+        list.alignment = .leading
+        list.spacing = 8
+        list.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(list)
         NSLayoutConstraint.activate([
-            grid.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 14),
-            grid.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -14),
-            grid.topAnchor.constraint(equalTo: box.topAnchor, constant: 12),
-            grid.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -12),
+            list.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: detailInset),
+            list.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -detailInset),
+            list.topAnchor.constraint(equalTo: box.topAnchor, constant: 12),
+            list.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -12),
             box.widthAnchor.constraint(equalToConstant: width),
         ])
         return box
+    }
+
+    static let detailInset: CGFloat = 14, detailKeyWidth: CGFloat = 86, detailGap: CGFloat = 12
+
+    /// One detail row: the grey key, then its value, on one baseline.
+    static func detailRow(key: String, value: String, valueWidth: CGFloat) -> NSStackView {
+        let keyLabel = UI.label(key)
+        keyLabel.font = .systemFont(ofSize: 13)
+        keyLabel.textColor = .secondaryLabelColor
+        keyLabel.widthAnchor.constraint(equalToConstant: detailKeyWidth).isActive = true
+        let valueLabel = UI.wrappingLabel(value)
+        valueLabel.isSelectable = false
+        valueLabel.preferredMaxLayoutWidth = valueWidth
+        valueLabel.widthAnchor.constraint(equalToConstant: valueWidth).isActive = true
+        valueLabel.setContentCompressionResistancePriority(.required, for: .vertical)
+        let lowered = key.lowercased()
+        if lowered.contains("sha") || lowered.contains("fingerprint") {
+            valueLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+            valueLabel.lineBreakMode = .byCharWrapping
+        } else if lowered == "problem" {
+            valueLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+            valueLabel.textColor = AppWindows.errorText
+        } else {
+            valueLabel.font = .systemFont(ofSize: 13)
+        }
+        let row = NSStackView(views: [keyLabel, valueLabel])
+        row.alignment = .firstBaseline
+        row.spacing = detailGap
+        return row
     }
 
     private static func makeErrorListPanel(items: [String], background: NSColor, width: CGFloat) -> NSView {

@@ -60,6 +60,8 @@ public enum ComponentTests {
         runSingles(testRunner)
         runLists(testRunner)
         runButtonRow(testRunner)
+        runAlertDetails(testRunner)
+        runColumnsInView(testRunner)
         runGuard(testRunner)
     }
 
@@ -269,6 +271,13 @@ public enum ComponentTests {
             let note = UI.note("a", width: 300)
             try expect(note.font?.pointSize == 11 && note.textColor == .secondaryLabelColor && note.preferredMaxLayoutWidth == 300, "note")
             try expect(UI.monoLabel("a").font?.isFixedPitch == true, "monospaced")
+            let date = UI.dateLabel("05.12.2026 22:15"), size = UI.numberLabel("6 148")
+            try expect(date.font == UI.columnFont && size.font == UI.columnFont && size.alignment == .right, "column labels")
+            let widths = ["11.11.2011 11:11", "08.08.2088 08:08"].map { ($0 as NSString).size(withAttributes: [.font: UI.columnFont]).width }
+            try expect(abs(widths[0] - widths[1]) < 0.01, "every digit one width: \(widths)")
+            let dateColumn = ListView.Column.date("date")
+            try expect(dateColumn.width == ListView.dateColumnWidth() && dateColumn.minWidth == dateColumn.width
+                       && dateColumn.title == "Date" && dateColumn.resizing == .userResizingMask, "date column")
             let dot = UI.statusDot("Finished", colour: .systemOrange).attributedStringValue
             try expect(dot.string == "● Finished" && dot.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .systemOrange
                        && dot.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor == .labelColor, "status dot")
@@ -336,6 +345,150 @@ public enum ComponentTests {
             let grid = UI.formGrid([[UI.label("A:"), UI.textField()]])
             try expect(grid.rowSpacing == AppWindows.Layout.formRowSpacing && grid.columnSpacing == AppWindows.Layout.formColumnSpacing
                        && grid.column(at: 0).xPlacement == .trailing, "form grid")
+        }
+    }
+
+    // MARK: - Alert details
+
+    static func runAlertDetails(_ testRunner: (String, () throws -> Void) -> Void) {
+        testRunner("Alerts: a host key's fingerprint is always shown whole, in the same place") {
+            let fingerprints = ["rFmS3kQ0yJ7vX2bW9cNdE4tH6uL8pZ1aGoYiKsMfVjB",                       // SHA256, base64 (43)
+                                "3f9a1c0e7b4d22a5c8e1f0b6d9a7c3e23f9a1c0e7b4d22a5c8e1f0b6d9a7c3e2"]  // hex (64)
+            var places: Set<CGFloat> = []
+            for _ in 0..<5 {
+                for fingerprint in fingerprints {
+                    let alert = NSAlert()
+                    alert.messageText = "Unknown SSH host key"
+                    alert.informativeText = "SHA256: \(fingerprint)\n\nOnly trust it if the fingerprint is right."
+                    alert.addButton(withTitle: "Cancel")
+                    alert.addButton(withTitle: "Trust")
+                    let window = Modal.dialogWindow(for: alert) { _ in }
+                    defer { window.close() }
+                    let content = window.contentView!
+                    content.layoutSubtreeIfNeeded()
+                    let labels = allViews(NSTextField.self, in: content)
+                    guard let value = labels.first(where: { $0.stringValue == fingerprint }),
+                          let key = labels.first(where: { $0.stringValue == "SHA256" }),
+                          let panel = allViews(NSBox.self, in: content).first(where: { value.isDescendant(of: $0) }) else {
+                        throw Fail(description: "no fingerprint row")
+                    }
+                    // Where layout put them (alignment rects; a label's frame has 2 points of padding).
+                    let v = content.convert(value.alignmentRect(forFrame: value.frame), from: value.superview)
+                    let k = content.convert(key.alignmentRect(forFrame: key.frame), from: key.superview)
+                    let p = content.convert(panel.bounds, from: panel)
+                    try expect(abs(k.width - Modal.detailKeyWidth) < 0.5 && abs(v.minX - (k.maxX + Modal.detailGap)) < 0.5,
+                               "the value right after its key: key \(k), value \(v)")
+                    try expect(v.maxX <= p.maxX - Modal.detailInset + 0.5, "inside the panel: value \(v), panel \(p)")
+                    let shown = value.frame.size
+                    let needed = value.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: shown.width, height: .greatestFiniteMagnitude))
+                    try expect(needed.height <= shown.height + 0.5, "the whole fingerprint fits: needs \(needed), has \(shown)")
+                    places.insert(v.minX)
+                }
+            }
+            try expect(places.count == 1, "the same place every time: \(places)")
+        }
+    }
+
+    // MARK: - Every column in view
+
+    /// Lists in `window` whose columns spill past their width (a list that fits its columns, at the
+    /// window's default size): "window: list, columns 640 in 420".
+    static func spilledLists(_ name: String, _ window: NSWindow) -> [String] {
+        // As on screen: laid out at its first size, then grown to what its content needs, then wider still.
+        let content = window.contentView!
+        content.layoutSubtreeIfNeeded()
+        var lists = spilled(name, content)
+        let fit = content.fittingSize, size = window.contentRect(forFrameRect: window.frame).size
+        window.setContentSize(NSSize(width: max(size.width, fit.width), height: max(size.height, fit.height)))
+        content.layoutSubtreeIfNeeded()
+        lists += spilled(name + " (grown to fit)", content)
+        window.setContentSize(NSSize(width: window.contentRect(forFrameRect: window.frame).width + 120, height: max(size.height, fit.height)))
+        content.layoutSubtreeIfNeeded()
+        return lists + spilled(name + " (wider)", content)
+    }
+
+    static func spilled(_ name: String, _ content: NSView) -> [String] {
+        allViews(ListView.self, in: content).compactMap { list in
+            guard list.autohidesScrollers else { return nil }   // a hex dump scrolls sideways on purpose
+            let columns = list.table.tableColumns.filter { !$0.isHidden }
+            let used = columns.reduce(0) { $0 + $1.width + list.table.intercellSpacing.width }
+            let width = list.contentView.bounds.width
+            // Readable too: no column squeezed far below the width it is meant to have.
+            // (Half: a window narrower than its columns shrinks them all a little; a squeezed one was at 10 of 110.)
+            let squeezed = columns.filter { $0.width < 0.5 * (list.intended[$0.identifier] ?? 0) }
+                .map { "\($0.identifier.rawValue) \(Int($0.width)) of \(Int(list.intended[$0.identifier] ?? 0))" }
+            if used > width + 0.5 || list.table.frame.width > width + 0.5 {
+                return "\(name): columns \(used), table \(list.table.frame.width) in \(width)"
+            }
+            return squeezed.isEmpty ? nil : "\(name): squeezed \(squeezed)"
+        }
+    }
+
+    static func runColumnsInView(_ testRunner: (String, () throws -> Void) -> Void) {
+        testRunner("Lists: columns wider together than the list shrink to fit it, none below its minimum") {
+            let table = NSTableView()
+            let list = ListView(table: table, columns: [.init("a", width: 300), .init("b", width: 300, minWidth: 250), .init("c", width: 300)])
+            list.widthAnchor.constraint(equalToConstant: 400).isActive = true
+            list.heightAnchor.constraint(equalToConstant: 200).isActive = true
+            let window = laidOut(list)
+            defer { window.close() }
+            list.tile()
+            let used = table.tableColumns.reduce(0) { $0 + $1.width + table.intercellSpacing.width }
+            try expect(used <= list.contentView.bounds.width + 0.5, "fits: \(used) in \(list.contentView.bounds.width)")
+            try expect(table.tableColumns[1].width >= 250, "its minimum kept: \(table.tableColumns[1].width)")
+            // Wider again: back to the intended widths, the spare room to the columns that grow with the list.
+            list.removeConstraints(list.constraints.filter { $0.firstAttribute == .width })
+            list.widthAnchor.constraint(equalToConstant: 1200).isActive = true
+            window.setContentSize(NSSize(width: 1300, height: 300))
+            window.contentView?.layoutSubtreeIfNeeded()
+            list.tile()
+            try expect(table.tableColumns.allSatisfy { $0.width >= 300 }, "intended widths back: \(table.tableColumns.map(\.width))")
+            let filled = table.tableColumns.reduce(0) { $0 + $1.width + table.intercellSpacing.width }
+            try expect(abs(filled - list.contentView.bounds.width) < 1, "the list filled: \(filled) of \(list.contentView.bounds.width)")
+            // Where spare room goes: the first column, the last, or (none set to grow) the last.
+            for (style, grows, expected) in [(NSTableView.ColumnAutoresizingStyle.firstColumnOnlyAutoresizingStyle, true, 0),
+                                             (.lastColumnOnlyAutoresizingStyle, true, 2), (.uniformColumnAutoresizingStyle, false, 2)] {
+                let t = NSTableView()
+                let l = ListView(table: t, columns: ["a", "b", "c"].map { .init($0, width: 100, resizing: grows ? nil : .userResizingMask) })
+                t.columnAutoresizingStyle = style
+                l.fitColumns()   // takes the style over
+                l.give(90, to: t.tableColumns)
+                try expect(t.tableColumns[expected].width == 190 && t.tableColumns.filter { $0.width == 100 }.count == 2,
+                           "\(style.rawValue): \(t.tableColumns.map(\.width))")
+            }
+            try expect(list.hasHorizontalScroller && list.autohidesScrollers, "a column widened past the edge can be scrolled to")
+            let hex = ListView(table: NSTableView(), columns: [.init("hex", width: 900)], horizontalScroller: true)
+            try expect(!hex.autohidesScrollers, "a dump scrolls sideways instead")
+        }
+
+        testRunner("Lists: in every window, at its default size, every column is in view") {
+            let suite = "Columns-\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Columns-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let (view, _, mainWindow) = SelectTests.commander(dir, dir)
+            defer { mainWindow.close() }
+            var spilled: [String] = []
+            let options = OptionsWindowController(store: SettingsStore(defaults: defaults))
+            for page in ["Shortcuts", "General"] {
+                options.showPage(options.pageIndex(for: page) ?? 0)
+                spilled += spilledLists("Options → \(page)", options.window!)
+            }
+            options.close()
+            let windows: [(String, NSWindowController)] = [
+                ("Queue", TransfersWindowController(manager: TransferManager(), defaults: defaults)),
+                ("Multi-Rename", MultiRenameWindowController(commander: view, defaults: defaults)),
+                ("Synchronize", SyncWindowController(commander: view, defaults: defaults)),
+                ("Find Files", FindFilesWindowController(commander: view, defaults: defaults)),
+                ("Command Browser", CommandBrowserWindowController(commands: [], onCommandsChange: { _ in }, onExecuteCommand: { _ in })),
+            ]
+            for (name, controller) in windows {
+                spilled += spilledLists(name, controller.window!)
+                controller.close()
+            }
+            try expect(spilled.isEmpty, "columns out of view:\n" + spilled.joined(separator: "\n"))
         }
     }
 
@@ -446,6 +599,7 @@ public enum ComponentTests {
         (#"NSTextView\(\)"#, "TextArea (or a read-only view's own text view)"),
         (#"NSTableColumn\(|usesAlternatingRowBackgroundColors|\.rowHeight = "#, "ListView (its columns, row height and rows)"),
         (#"(?i)NSView\(\),.*(cancel|close|ok|save|start|apply)\w*\]"#, "ButtonRow (others — space — Cancel, Primary)"),
+        (#"UI\.label\(.*EntryFormatter\.shared\.(date|grouped|size|compact)\("#, "UI.dateLabel / UI.numberLabel (digits all one width)"),
     ]
 
     /// Read-only text views (command output, the file viewer, the diff) are not form inputs.

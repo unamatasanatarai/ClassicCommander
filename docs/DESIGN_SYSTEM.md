@@ -49,6 +49,12 @@ hand") fails the build when a window calls `NSTextField(labelWithString:)`, `NSB
 | Menus (pop-up, context) | `Modal.popUp…` (drawn by `HeldMenu`) |
 
 - A control that needs to be wider takes `width:` (exactly) or `minWidth:` (at least). Nothing takes a height.
+- A list shows every column: `ListView` sizes the columns itself (AppKit's autoresizing is off). Whenever
+  the list gets a width, each column starts from its intended width (as built, or as the user dragged
+  it); too wide together, they shrink in proportion (none below its minimum); spare room goes where the
+  table's autoresizing style says (first column, last column, or all that grow). A column the user
+  widens past the edge can be scrolled to. Only a dump that scrolls sideways (`horizontalScroller: true`)
+  opts out.
 - Lists have two row heights: `AppWindows.Layout.rowHeight` (22, the default) and `compactRowHeight` (18,
   long file lists: Synchronize, Find Files results, Multi-Rename). Another height only when the rows hold
   something taller (key pills and file icons: 26; queue cards: 68), with a comment saying so.
@@ -149,9 +155,12 @@ All text is the system font. Sizes:
 | Alert subtitle / detail values | 13, subtitle in `.secondaryLabelColor` |
 | Help notes under a control | 11, `.secondaryLabelColor`, wrapping |
 | Paths, hashes, fingerprints, shell commands | `.monospacedSystemFont(ofSize: 12, weight: .regular)` |
-| Numbers in columns | `.monospacedDigitSystemFont` |
+| Dates, sizes and counts in columns | `UI.columnFont` (`.monospacedDigitSystemFont`): `UI.dateLabel`, `UI.numberLabel`; a date column is `ListView.Column.date` |
 
 - **MUST NOT** give an editable text field a 12 pt font; `AppWindows.matchControlFont` relies on 13.
+- **MUST** show every date, size or count in a list column with `UI.dateLabel` / `UI.numberLabel`
+  (digits all one width, so the column lines up from row to row), and size a date column with
+  `ListView.Column.date` (as wide as the widest date in the user's format, never cut).
 - **MUST NOT** use bold for emphasis in body text. Semibold is reserved for titles and the `Problem:` line.
 
 ---

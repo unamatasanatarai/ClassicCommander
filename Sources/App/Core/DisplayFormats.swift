@@ -138,6 +138,11 @@ public struct DisplayFormats: Equatable, Codable {
     /// The separators used when none is chosen.
     public static let defaultDateSeparator = "."
     public static let defaultTimeSeparator = ":"
+    /// The decimal separator when none is chosen: a period ("88.4 k", "1.5 KB"), whatever the locale says,
+    /// unless the thousands separator is a period itself ("1.234.567"): then a comma, so a number reads one way.
+    public static func defaultDecimalSeparator(thousands: String?) -> String {
+        thousands == "." ? "," : "."
+    }
 
     /// How a separator reads in a menu: "." → "." , " " → "Space", "" → "None".
     public static func separatorLabel(_ s: String) -> String {

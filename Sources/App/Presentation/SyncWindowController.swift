@@ -199,16 +199,13 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
         controlsRow.alignment = .top
         controlsRow.spacing = 16
 
-        let columns: [(Column, String, CGFloat, NSTextAlignment)] = [
-            (.leftName, "Name", 180, .left), (.leftSize, "Size", 70, .right), (.leftDate, "Date", Self.dateColumnWidth(), .left),
-            (.action, "<=>", 44, .center),
-            (.rightDate, "Date", Self.dateColumnWidth(), .left), (.rightSize, "Size", 70, .right), (.rightName, "Name", 180, .left),
-        ]
-        let scroll = ListView(table: table, columns: columns.map { id, title, width, align in
-            let date = id == .leftDate || id == .rightDate
-            return ListView.Column(id.rawValue, title, width: width, minWidth: id == .action ? 44 : date ? width : nil,
-                                   maxWidth: id == .action ? 60 : nil, alignment: align, resizing: date ? .userResizingMask : nil)
-        }, rowHeight: AppWindows.Layout.compactRowHeight)
+        let scroll = ListView(table: table, columns: [
+            .init(Column.leftName.rawValue, "Name", width: 180), .init(Column.leftSize.rawValue, "Size", width: 70, alignment: .right),
+            .date(Column.leftDate.rawValue),
+            .init(Column.action.rawValue, "<=>", width: 44, minWidth: 44, maxWidth: 60, alignment: .center),
+            .date(Column.rightDate.rawValue),
+            .init(Column.rightSize.rawValue, "Size", width: 70, alignment: .right), .init(Column.rightName.rawValue, "Name", width: 180),
+        ], rowHeight: AppWindows.Layout.compactRowHeight)
         table.dataSource = self
         table.delegate = self
         table.allowsMultipleSelection = true
@@ -807,13 +804,13 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
 
     private func makeSyncCell(id: Column, row r: SyncRow) -> NSView {
         let (text, alignment) = cellContent(for: id, row: r)
-        let label = UI.label(text)
+        // Dates and sizes in the columns' font (digits all one width), so they line up from row to row.
+        let label = [.leftDate, .rightDate].contains(id) ? UI.dateLabel(text)
+            : [.leftSize, .rightSize].contains(id) ? UI.numberLabel(text) : UI.label(text)
         label.alignment = alignment
         label.lineBreakMode = id == .leftName || id == .rightName ? .byTruncatingMiddle : .byTruncatingTail
         label.textColor = Self.color(for: r)
         if id == .action { label.font = .boldSystemFont(ofSize: 15) }
-        // Dates and sizes in fixed-width digits, so they line up from row to row.
-        if [.leftDate, .rightDate, .leftSize, .rightSize].contains(id) { label.font = Self.numberFont }
         return AppWindows.centeredCell(label)
     }
 
@@ -842,17 +839,6 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
     private static func formatSyncSize(_ i: SyncFileInfo?) -> String {
         guard let i = i else { return "" }
         return i.isDirectory ? "<DIR>" : EntryFormatter.shared.grouped(i.size)
-    }
-
-    /// Dates and sizes: the system font with fixed-width digits.
-    static let numberFont = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-
-    /// As wide as the widest date in the list's font and the user's date format, plus the cell's padding,
-    /// so a date is never cut and the column has no slack.
-    static func dateColumnWidth(font: NSFont = numberFont) -> CGFloat {
-        let widest = DateComponents(calendar: Calendar(identifier: .gregorian), year: 2088, month: 12, day: 28, hour: 23, minute: 58).date ?? Date()
-        let text = EntryFormatter.shared.date(FileEntry(name: "", url: URL(fileURLWithPath: "/"), kind: .file, modified: widest))
-        return ceil((text as NSString).size(withAttributes: [.font: font]).width) + 12
     }
 
     private static func formatSyncDate(_ i: SyncFileInfo?) -> String {
@@ -1066,12 +1052,10 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
 
     /// A direction: its checkbox, then the file count and size right beside it.
     private func directionRow(_ box: NSButton, _ ops: [SyncOperation], showsSize: Bool) -> NSStackView {
-        let count = UI.label(Self.files(ops.count))
-        let size = UI.label(showsSize ? EntryFormatter.shared.compact(SyncPlan.bytes(ops)) : "—")
-        for label in [count, size] {
-            label.alignment = .right
-            label.textColor = .secondaryLabelColor
-        }
+        // Counts and sizes, one direction a row: a column of numbers, digits all one width.
+        let count = UI.numberLabel(Self.files(ops.count))
+        let size = UI.numberLabel(showsSize ? EntryFormatter.shared.compact(SyncPlan.bytes(ops)) : "—")
+        for label in [count, size] { label.textColor = .secondaryLabelColor }
         box.widthAnchor.constraint(equalToConstant: Self.labelWidth).isActive = true
         count.widthAnchor.constraint(equalToConstant: Self.countWidth).isActive = true
         size.widthAnchor.constraint(equalToConstant: Self.sizeWidth).isActive = true
@@ -1348,6 +1332,7 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
         case "op": label.attributedStringValue = actionText(for: op, color: color)
         case "size":
             label.stringValue = Self.sizeText(op)
+            label.font = UI.columnFont   // sizes line up from row to row
             label.alignment = .right
         default:
             label.stringValue = op.row.path
