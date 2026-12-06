@@ -289,6 +289,15 @@ public enum CommandLineTests {
             let bigBinary = String(repeating: "A\u{00}\u{1B}[xyz", count: 60_000)
             winCtrl.appendOutput(bigBinary, isError: false)
             try expect(winCtrl.outputString.count <= 250_000, "output window caps stored characters")
+            // The status line: grey while running, when done and when cancelled; a failure says so in the error colour.
+            let status = winCtrl.statusLabel
+            try expect(status.stringValue == "Running…" && status.textColor == .secondaryLabelColor, "running: grey")
+            winCtrl.finish(exitCode: 0)
+            try expect(status.stringValue == "Completed" && status.textColor == .secondaryLabelColor, "completed: grey")
+            winCtrl.finish(exitCode: 2)
+            try expect(status.stringValue == "Failed (exit 2)" && status.textColor == AppWindows.errorText, "failed: \(status.stringValue)")
+            winCtrl.finish(exitCode: 15, cancelled: true)
+            try expect(status.stringValue == "Cancelled" && status.textColor == .secondaryLabelColor, "cancelled: grey")
 
             // CommandLineOptionsPage has non-zero layout height
             let optsPage = CommandLineOptionsPage(options: .standard)

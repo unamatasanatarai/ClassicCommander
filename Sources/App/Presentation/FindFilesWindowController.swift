@@ -222,21 +222,14 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         side.widthAnchor.constraint(equalToConstant: 128).isActive = true
 
         // Results: one column of paths, the summary as the first line (as in Total Commander).
-        let column = NSTableColumn(identifier: .init("path"))
-        column.resizingMask = .autoresizingMask
-        table.addTableColumn(column)
-        table.headerView = nil
+        let scroll = ListView(table: table, columns: [.init("path", width: 100, resizing: .autoresizingMask)], header: false,
+                              rowHeight: AppWindows.Layout.compactRowHeight, alternating: false)
         table.dataSource = self
         table.delegate = self
         table.target = self
         table.doubleAction = #selector(goToFile)
         table.onKey = { [weak self] event in self?.handleResultsKey(event) ?? false }
-        table.rowHeight = 18
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
-        let scroll = NSScrollView()
-        scroll.documentView = table
-        scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
 
         let resultButtons = NSStackView(views: [viewButton, newSearchButton, goToButton, feedButton])
         resultButtons.distribution = .fillEqually

@@ -32,7 +32,7 @@ enum Translator {
     static func translate(_ view: NSView) {
         if view.identifier == keepAsIs { return }
         switch view {
-        case let list as OptionsPageList:
+        case let list as PageList:
             list.relabel()
             return
         case let popup as NSPopUpButton:

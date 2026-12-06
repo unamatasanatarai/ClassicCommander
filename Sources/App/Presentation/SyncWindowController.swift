@@ -204,21 +204,14 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
             (.action, "<=>", 44, .center),
             (.rightDate, "Date", Self.dateColumnWidth(), .left), (.rightSize, "Size", 70, .right), (.rightName, "Name", 180, .left),
         ]
-        for (id, title, width, align) in columns {
-            let c = NSTableColumn(identifier: .init(id.rawValue))
-            c.title = title
-            c.width = width
-            c.headerCell.alignment = align
-            if id == .action { c.minWidth = 44; c.maxWidth = 60 }
-            if id == .leftDate || id == .rightDate { c.minWidth = width; c.resizingMask = .userResizingMask }
-            c.sortDescriptorPrototype = NSSortDescriptor(key: id.rawValue, ascending: true)
-            table.addTableColumn(c)
-        }
+        let scroll = ListView(table: table, columns: columns.map { id, title, width, align in
+            let date = id == .leftDate || id == .rightDate
+            return ListView.Column(id.rawValue, title, width: width, minWidth: id == .action ? 44 : date ? width : nil,
+                                   maxWidth: id == .action ? 60 : nil, alignment: align, resizing: date ? .userResizingMask : nil)
+        }, rowHeight: AppWindows.Layout.compactRowHeight)
         table.dataSource = self
         table.delegate = self
         table.allowsMultipleSelection = true
-        table.usesAlternatingRowBackgroundColors = true
-        table.rowHeight = 18
         table.target = self
         table.action = #selector(tableClicked)
         table.doubleAction = #selector(tableDoubleClicked)
@@ -226,10 +219,6 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
         let menu = NSMenu()
         menu.delegate = self
         table.menu = menu
-        let scroll = NSScrollView()
-        scroll.documentView = table
-        scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
 
         statusLabel.lineBreakMode = .byTruncatingTail
         let bottomBar = NSStackView(views: [spinner, statusLabel, NSView(), actions])
@@ -1174,23 +1163,13 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
 
     /// One row per operation: its mark, what happens, the file and its size.
     private func buildTable() -> NSScrollView {
-        for (id, title, width) in [("st", "", 24), ("op", "Action", 180), ("file", "File", 380), ("size", "Size", 90)] {
-            let c = NSTableColumn(identifier: .init(id))
-            c.title = title
-            c.width = CGFloat(width)
-            if id == "st" { c.minWidth = 24; c.maxWidth = 24 }
-            if id == "size" { c.headerCell.alignment = .right }
-            table.addTableColumn(c)
-        }
+        let scroll = ListView(table: table, columns: [
+            .init("st", width: 24, minWidth: 24, maxWidth: 24, sortable: false), .init("op", "Action", width: 180, sortable: false),
+            .init("file", "File", width: 380, sortable: false), .init("size", "Size", width: 90, alignment: .right, sortable: false),
+        ])
         table.dataSource = self
         table.delegate = self
-        table.usesAlternatingRowBackgroundColors = true
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
-        table.rowHeight = 22
-        let scroll = NSScrollView()
-        scroll.documentView = table
-        scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
         return scroll
     }
 
@@ -1213,10 +1192,7 @@ final class SyncConfirmationController: NSWindowController, NSTableViewDataSourc
             b.action = sel
             b.widthAnchor.constraint(equalToConstant: 100).isActive = true
         }
-        let footer = NSStackView(views: [statusLabel, NSView(), cancelButton, startButton])
-        footer.alignment = .centerY
-        footer.spacing = AppWindows.Layout.controlSpacing
-        return footer
+        return ButtonRow(leading: [statusLabel], cancel: cancelButton, primary: startButton)
     }
 
     /// The three directions on the left, the options on the right of a vertical line.

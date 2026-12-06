@@ -189,8 +189,7 @@ final class FTPProfileEditorController: NSWindowController, NSTabViewDelegate {
         height.isActive = true
         tabsHeight = height
         let m = AppWindows.Layout.margin
-        let buttons = NSStackView(views: [testButton, NSView(), cancelButton, okButton])
-        buttons.spacing = AppWindows.Layout.controlSpacing
+        let buttons = ButtonRow(leading: [testButton], cancel: cancelButton, primary: okButton)
 
         let stack = NSStackView(views: [tabs, testResult, buttons])
         stack.orientation = .vertical

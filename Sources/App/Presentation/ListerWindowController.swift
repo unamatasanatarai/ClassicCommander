@@ -25,7 +25,9 @@ public final class ListerWindowController: NSWindowController, NSWindowDelegate,
     let textView: NSTextView
     private let textScroll: NSScrollView
     let hexTable = NSTableView()
-    private let hexScroll = NSScrollView()
+    /// The hex dump: one 17-point line per row (the dump's own line height), no header, scrolls both ways.
+    private lazy var hexScroll = ListView(table: hexTable, columns: [.init("hex", width: 900, sortable: false)], header: false,
+                                          rowHeight: 17, alternating: false, bordered: false, horizontalScroller: true)
     private var preview: QLPreviewView?
     private let container = NSView()
 
@@ -91,18 +93,11 @@ public final class ListerWindowController: NSWindowController, NSWindowDelegate,
         textView.textContainerInset = NSSize(width: 4, height: 4)
         textScroll.hasHorizontalScroller = true
 
-        let column = NSTableColumn(identifier: .init("hex"))
-        column.width = 900
-        hexTable.addTableColumn(column)
-        hexTable.headerView = nil
-        hexTable.rowHeight = 17
         hexTable.intercellSpacing = .zero
         hexTable.dataSource = self
         hexTable.delegate = self
         hexTable.allowsMultipleSelection = true
-        hexScroll.documentView = hexTable
-        hexScroll.hasVerticalScroller = true
-        hexScroll.hasHorizontalScroller = true
+        _ = hexScroll   // the list's columns and rows, set up with the rest
 
         statusLabel.lineBreakMode = .byTruncatingMiddle
         statusLabel.font = .systemFont(ofSize: 12)

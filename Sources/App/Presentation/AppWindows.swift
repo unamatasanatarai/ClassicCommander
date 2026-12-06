@@ -93,6 +93,25 @@ enum AppWindows {
         static var cardBorder: NSColor {
             isDark ? NSColor(white: 1, alpha: 0.14) : NSColor(srgbRed: 214 / 255, green: 214 / 255, blue: 214 / 255, alpha: 1)
         }
+
+        /// A line between rows or columns inside a card (Chmod's matrix).
+        static var rule: NSColor { isDark ? NSColor(white: 1, alpha: 0.08) : NSColor(white: 0, alpha: 0.07) }
+
+        /// A dashed, stronger line inside a card (Chmod's matrix, above the Special row).
+        static var strongRule: NSColor { isDark ? NSColor(white: 1, alpha: 0.18) : NSColor(white: 0, alpha: 0.14) }
+
+        /// A tinted band across a card, setting a row apart (Chmod's Special row).
+        static var band: NSColor {
+            isDark ? NSColor(white: 1, alpha: 0.04) : NSColor(srgbRed: 249 / 255, green: 248 / 255, blue: 245 / 255, alpha: 1)
+        }
+
+        /// A key pill's text (Shortcuts), and its quieter parts (the × that removes it).
+        static var pillText: NSColor {
+            isDark ? NSColor(srgbRed: 0.92, green: 0.92, blue: 0.94, alpha: 1) : NSColor(srgbRed: 0.12, green: 0.12, blue: 0.13, alpha: 1)
+        }
+        static var pillMute: NSColor {
+            isDark ? NSColor(srgbRed: 0.65, green: 0.65, blue: 0.68, alpha: 1) : NSColor(srgbRed: 0.40, green: 0.40, blue: 0.43, alpha: 1)
+        }
     }
 
     // MARK: Buttons
@@ -263,6 +282,10 @@ enum AppWindows {
         static let formRowSpacing: CGFloat = 8
         /// Between a form grid's label column and its control column.
         static let formColumnSpacing: CGFloat = 10
+        /// The rows of a list (`ListView`).
+        static let rowHeight: CGFloat = 22
+        /// The rows of a long list of files (Synchronize, Find Files results, Multi-Rename).
+        static let compactRowHeight: CGFloat = 18
     }
 
     /// Makes the window exactly as tall as its content needs (wrapped text measured at the

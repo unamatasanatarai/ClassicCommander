@@ -13,7 +13,7 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
     let status = UI.wrappingLabel("Double-click a saved profile to connect.")
     private(set) var editor: FTPProfileEditorController?
     /// Need a saved connection selected (Delete also takes a folder); greyed out otherwise.
-    let connectButton = UI.button("Connect")
+    let connectButton = UI.primaryButton("Connect")
     let duplicateButton = UI.button("Duplicate…")
     let editButton = UI.button("Edit…")
     let deleteButton = UI.button("Delete")
@@ -56,26 +56,15 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
     // MARK: Building
 
     private func build() -> NSView {
-        let column = NSTableColumn(identifier: .init("name"))
-        column.title = "Saved connections"
-        column.width = 220
-        column.minWidth = 150
-        outline.addTableColumn(column)
-        let detail = NSTableColumn(identifier: .init("detail"))
-        detail.title = "Connection"
-        detail.width = 240
-        outline.addTableColumn(detail)
-        outline.outlineTableColumn = column
+        let scroll = ListView(table: outline, columns: [
+            .init("name", "Saved connections", width: 220, minWidth: 150, sortable: false),
+            .init("detail", "Connection", width: 240, sortable: false),
+        ])
+        outline.outlineTableColumn = outline.tableColumns.first
         outline.dataSource = self
         outline.delegate = self
-        outline.rowHeight = 22
         outline.target = self
         outline.doubleAction = #selector(connectSelected)
-        outline.usesAlternatingRowBackgroundColors = true
-        let scroll = NSScrollView()
-        scroll.documentView = outline
-        scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
 
         let buttons: [(NSButton, Selector)] = [
             (connectButton, #selector(connectSelected)),
@@ -89,11 +78,9 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
         for (b, sel) in buttons {
             b.target = self
             b.action = sel
-            b.bezelStyle = .rounded
             b.widthAnchor.constraint(equalToConstant: 160).isActive = true
             views.append(b)
         }
-        connectButton.keyEquivalent = "\r"
         let side = NSStackView(views: views)
         side.orientation = .vertical
         side.spacing = 6
@@ -101,7 +88,7 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
         side.setClippingResistancePriority(.required, for: .vertical)
         side.setHuggingPriority(.required, for: .vertical)
         let cancel = UI.cancelButton(target: self, action: #selector(close))
-        let bottom = NSStackView(views: [status, NSView(), cancel])
+        let bottom = ButtonRow(leading: [status], cancel: cancel)
         status.textColor = .secondaryLabelColor
         status.preferredMaxLayoutWidth = 420
 

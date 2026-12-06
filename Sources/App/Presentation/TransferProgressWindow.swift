@@ -159,11 +159,8 @@ public final class TransferProgressWindowController: NSWindowController {
 
         cancelButton.target = self
         cancelButton.action = #selector(cancelPressed)
-        cancelButton.widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth).isActive = true
 
-        let buttonsRow = NSStackView(views: [pauseButton, backgroundButton, NSView(), cancelButton])
-        buttonsRow.spacing = AppWindows.Layout.controlSpacing
-        buttonsRow.alignment = NSLayoutConstraint.Attribute.centerY
+        let buttonsRow = ButtonRow(leading: [pauseButton, backgroundButton], cancel: cancelButton)
 
         let m = AppWindows.Layout.margin
         let stack = NSStackView(views: [

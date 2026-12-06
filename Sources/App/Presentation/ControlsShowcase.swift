@@ -142,7 +142,7 @@ enum ControlsShowcase {
     static func listColumn() -> NSView {
         let table = ShowcaseTable()
         let outline = ShowcaseOutline()
-        let pages = OptionsPageList(pages: ["General", "Panels", "Appearance", "Shortcuts"])
+        let pages = PageList(pages: ["General", "Panels", "Appearance", "Shortcuts"])
         pages.select(1)
         pages.widthAnchor.constraint(equalToConstant: 170).isActive = true
         pages.heightAnchor.constraint(equalToConstant: 124).isActive = true
@@ -284,7 +284,9 @@ struct ShowcaseLister: DirectoryListing {
 /// status icons and right-aligned sizes.
 final class ShowcaseTable: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     let table = NSTableView()
-    let scroll = NSScrollView()
+    private(set) lazy var scroll = ListView(table: table, columns: [
+        .init("state", width: 28), .init("file", "File", width: 210), .init("size", "Size", width: 100, alignment: .right),
+    ])
     static let rows: [(String, String, NSColor, String, String)] = [
         ("checkmark.circle.fill", "Copied", .systemGreen, "/Volumes/Backup/README.md", "8 532"),
         ("exclamationmark.triangle.fill", "Failed: no permission", AppWindows.errorText, "/Volumes/Backup/secret.key", "1 024"),
@@ -295,26 +297,13 @@ final class ShowcaseTable: NSObject, NSTableViewDataSource, NSTableViewDelegate 
 
     override init() {
         super.init()
-        for (id, title, width) in [("state", "", 28.0), ("file", "File", 210.0), ("size", "Size", 100.0)] {
-            let column = NSTableColumn(identifier: .init(id))
-            column.title = title
-            column.width = width
-            column.sortDescriptorPrototype = NSSortDescriptor(key: id, ascending: true)
-            if id == "size" { column.headerCell.alignment = .right }
-            table.addTableColumn(column)
-        }
+        _ = scroll
         table.sortDescriptors = [NSSortDescriptor(key: "file", ascending: true)]
         table.setIndicatorImage(NSImage(named: "NSAscendingSortIndicator"), in: table.tableColumns[1])
-        table.usesAlternatingRowBackgroundColors = true
-        table.rowHeight = 22
         table.dataSource = self
         table.delegate = self
         table.reloadData()
         table.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
-        table.style = .fullWidth   // "automatic" turned inset on a tab page: padded rows, wider than the view
-        scroll.documentView = table
-        scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
         scroll.widthAnchor.constraint(equalToConstant: 360).isActive = true
         scroll.heightAnchor.constraint(equalToConstant: 140).isActive = true
         objc_setAssociatedObject(scroll, &ShowcaseTable.key, self, .OBJC_ASSOCIATION_RETAIN)   // lives as long as its view
@@ -343,23 +332,18 @@ final class ShowcaseTable: NSObject, NSTableViewDataSource, NSTableViewDelegate 
 /// An outline as the FTP connection manager's: folders, one expanded, a selected connection.
 final class ShowcaseOutline: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     let outline = NSOutlineView()
-    let scroll = NSScrollView()
+    private(set) lazy var scroll = ListView(table: outline, columns: [.init("name", width: 100, sortable: false)], header: false,
+                                            alternating: false)
     let tree: [(String, [String])] = [("Websites", ["example.com", "shop.example.com"]), ("Servers", ["backup.local"])]
 
     override init() {
         super.init()
-        let column = NSTableColumn(identifier: .init("name"))
-        outline.addTableColumn(column)
-        outline.outlineTableColumn = column
-        outline.headerView = nil
-        outline.rowHeight = 22
+        outline.outlineTableColumn = scroll.table.tableColumns.first
         outline.dataSource = self
         outline.delegate = self
         outline.reloadData()
         outline.expandItem(tree[0].0)
         outline.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
-        scroll.documentView = outline
-        scroll.borderType = .bezelBorder
         scroll.widthAnchor.constraint(equalToConstant: 170).isActive = true
         scroll.heightAnchor.constraint(equalToConstant: 124).isActive = true
         objc_setAssociatedObject(scroll, &ShowcaseOutline.key, self, .OBJC_ASSOCIATION_RETAIN)

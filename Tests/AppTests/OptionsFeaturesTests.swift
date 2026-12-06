@@ -182,7 +182,7 @@ public enum OptionsFeaturesTests {
             // The function key bar names its buttons in the language.
             try expect(FunctionKeyBar().title(for: .copy).hasSuffix("Kopiuj"), "function keys")
             // The Options page list names its pages in the language, keeping the selection.
-            let list = OptionsPageList(pages: ["General", "Formats"])
+            let list = PageList(pages: ["General", "Formats"])
             list.frame = NSRect(x: 0, y: 0, width: 160, height: 100)
             list.select(1)
             func names() -> [String] {
