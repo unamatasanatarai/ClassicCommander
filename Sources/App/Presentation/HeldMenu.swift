@@ -88,6 +88,9 @@ final class HeldMenu {
     /// (unless `performing` is false: the caller reads `chosen`, as a select box does).
     func run(performing: Bool = true) {
         for level in levels { level.window.orderFront(nil) }
+        // Follow the mouse from where it really is: a menu opened from the keyboard (⌥1) is not
+        // under the mouse, and its preselected item must stay lit until the mouse moves.
+        lastMouse = NSEvent.mouseLocation
         while !done {
             stepEventLoop()
             if !isActive() { done = true }

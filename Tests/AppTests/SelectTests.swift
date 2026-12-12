@@ -503,6 +503,15 @@ enum SelectTests {
             inactive.run()
             try expect(inactive.done, "inactive app: closed")
 
+            // Opened from the keyboard away from the mouse (⌥1): the still mouse does not clear the preselected item.
+            let mouse = NSEvent.mouseLocation
+            let keyboard = HeldMenu(menu, at: NSPoint(x: mouse.x + 2000, y: mouse.y + 2000))
+            let keyboardRoot = keyboard.levels[0]
+            keyboardRoot.highlighted = 0
+            keyboard.isActive = { false }
+            keyboard.run(performing: false)
+            try expect(keyboardRoot.highlighted == 0, "preselected item still lit: \(String(describing: keyboardRoot.highlighted))")
+
             // Modal: the hook, no window, and the real menu (closed by a queued Esc).
             let saved = Modal.poppedUp
             defer { Modal.poppedUp = saved }
