@@ -103,6 +103,9 @@ struct TestMain {
         print("\n--- Command Line UI and Coverage Gaps Suite ---")
         CommandLineUITests.run(testRunner: runTest)
 
+        print("\n--- ccmd Command Line Tool Suite ---")
+        CommandLineToolTests.run(testRunner: runTest)
+
         print("\n--- Look and Filter Suite ---")
         LookAndFilterTests.run(testRunner: runTest)
 

@@ -53,6 +53,8 @@ public enum L10n {
         "Paste": "Wklej", "Select All": "Zaznacz wszystko", "Window": "Okno", "Open Window": "Otwórz okno",
         "Close Window": "Zamknij okno", "Close Tab": "Zamknij kartę", "Minimize": "Minimalizuj", "Zoom": "Powiększ",
         "Select": "Zaznacz", "Commands": "Polecenia", "Net": "Sieć", "Show": "Pokaż",
+        "Install Command Line Tool": "Zainstaluj narzędzie wiersza poleceń",
+        "Uninstall Command Line Tool": "Odinstaluj narzędzie wiersza poleceń",
         "Debug (UI Gallery)": "Debugowanie (galeria UI)", "UI Debug Palette": "Paleta debugowania UI",
         "Find Files": "Szukaj plików", "Synchronize Directories": "Synchronizuj katalogi", "Open Terminal Here": "Otwórz terminal tutaj",
         "Open in Finder": "Otwórz w Finderze", "Multi-Rename Tool": "Narzędzie wielokrotnej zmiany nazw", "Pack": "Spakuj",

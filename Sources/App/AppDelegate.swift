@@ -17,6 +17,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     var activatesApp = true
     private var quitGate = DoublePressGate(interval: 1.5)
     private(set) lazy var optionsController = OptionsWindowController(store: settings)
+    /// The `ccmd` terminal command of this copy of the app (tests point it at a scratch folder).
+    lazy var commandLineTool = CommandLineTool(appBundle: Bundle.main.bundleURL)
 
     public init(settings: SettingsStore = SettingsStore(), windowAutosaveName: String = "MainWindow") {
         self.settings = settings
@@ -54,6 +56,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         let prefsItem = NSMenuItem(title: "Preferences…", action: #selector(showOptions), keyEquivalent: ",")
         prefsItem.target = self
         appMenu.addItem(prefsItem)
+        // Its title follows the tool's state (validateMenuItem): Install… or Uninstall….
+        let cliItem = NSMenuItem(title: CommandLineToolDialogs.menuTitle(for: commandLineTool),
+                                 action: #selector(installOrRemoveCommandLineTool), keyEquivalent: "")
+        cliItem.target = self
+        appMenu.addItem(cliItem)
         appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(NSMenuItem(title: "Hide \(AppConfig.appName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
         let hideOthersItem = NSMenuItem(title: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
@@ -313,6 +320,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     ]
 
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(installOrRemoveCommandLineTool) {
+            item.title = L10n.tr(CommandLineToolDialogs.menuTitle(for: commandLineTool))
+            return true
+        }
         guard let raw = item.representedObject as? String, let action = CommandAction(rawValue: raw),
               let commander = commanderView else { return true }
         if action == .compareShowStatus {
@@ -332,6 +343,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
     @objc func showAboutPanel() {
         AboutWindowController.shared.present()
+    }
+
+    @objc func installOrRemoveCommandLineTool() {
+        CommandLineToolDialogs.run(commandLineTool)
     }
 
     @objc func showOptions() {

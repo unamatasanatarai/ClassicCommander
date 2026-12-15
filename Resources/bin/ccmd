@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# ccmd: open a directory in ClassicCommander (the current one when no path is given).
+# Installed by `make install-cli` as `ccmd` and `classic-commander`.
+
+set -euo pipefail
+
+name="${0##*/}"
+bundle_id="${CCMD_BUNDLE_ID:-com.Classic.Commander}"
+
+usage() {
+    printf 'Usage: %s [directory]\n' "$name"
+    printf 'Opens the directory (default: the current one) in ClassicCommander.\n'
+}
+
+fail() {
+    printf '%s: %s\n' "$name" "$1" >&2
+    exit "${2:-1}"
+}
+
+case "$#" in
+    0) target="." ;;
+    1)
+        case "$1" in
+            -h | --help) usage; exit 0 ;;
+            -*) usage >&2; exit 2 ;;
+        esac
+        target="$1"
+        ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+[[ -e "$target" ]] || fail "${target}: no such directory"
+[[ -d "$target" ]] || fail "${target}: not a directory"
+
+dir="$(cd -- "$target" && pwd)"
+
+# Bundles and other packages (Foo.app, Foo.rtfd) are folders on disk but single items in Finder and the app.
+if mdls -raw -name kMDItemContentTypeTree -- "$dir" 2>/dev/null | grep -q '"com.apple.package"'; then
+    fail "${target}: not a directory (it is a package)"
+fi
+
+open -b "$bundle_id" -- "$dir"

@@ -187,7 +187,15 @@ public final class UIGallery: NSObject {
             Entry(title: "Options", selector: #selector(showOptions)),
             Entry(title: "Imported terminal", selector: #selector(showTerminalChangeConfirm)),
             Entry(title: "Settings message", selector: #selector(showSettingsMessage)),
+            Entry(title: "Move to Applications", selector: #selector(showCommandLineToolMoveApp)),
             Entry(title: "About", selector: #selector(showAboutPanel), together: false),
+        ]),
+        Group(title: "Command Line Tool", entries: [
+            Entry(title: "Install ccmd", selector: #selector(showCommandLineToolInstall)),
+            Entry(title: "Remove ccmd", selector: #selector(showCommandLineToolUninstall)),
+            Entry(title: "ccmd installed", selector: #selector(showCommandLineToolDone)),
+            Entry(title: "Files in the way", selector: #selector(showCommandLineToolInTheWay)),
+            Entry(title: "Install failed", selector: #selector(showCommandLineToolFailure)),
         ]),
     ]
 
@@ -1103,6 +1111,35 @@ public final class UIGallery: NSObject {
 
     @objc public func showSettingsMessage() {
         showModelessAlert(OptionsWindowController.reportAlert("The settings file could not be read: it is not valid JSON."))
+    }
+
+    // MARK: - Command Line Tool
+
+    private static let sampleTool = CommandLineTool(appBundle: URL(fileURLWithPath: "/Applications/ClassicCommander.app"))
+
+    @objc public func showCommandLineToolInstall() {
+        showModelessAlert(CommandLineToolDialogs.installAlert(Self.sampleTool))
+    }
+
+    @objc public func showCommandLineToolUninstall() {
+        showModelessAlert(CommandLineToolDialogs.uninstallAlert(Self.sampleTool))
+    }
+
+    @objc public func showCommandLineToolDone() {
+        showModelessAlert(CommandLineToolDialogs.doneAlert(installing: true))
+    }
+
+    @objc public func showCommandLineToolInTheWay() {
+        let paths = Self.sampleTool.links
+        showModelessAlert(CommandLineToolDialogs.problemAlert(.inTheWay(paths), tool: Self.sampleTool))
+    }
+
+    @objc public func showCommandLineToolFailure() {
+        showModelessAlert(CommandLineToolDialogs.failureAlert("ln: /usr/local/bin/ccmd: Permission denied", installing: true))
+    }
+
+    @objc public func showCommandLineToolMoveApp() {
+        showModelessAlert(CommandLineToolDialogs.problemAlert(.temporaryLocation, tool: Self.sampleTool))
     }
 
     @objc public func showAboutPanel() {

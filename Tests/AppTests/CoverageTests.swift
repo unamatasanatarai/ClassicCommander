@@ -2023,7 +2023,7 @@ public enum CoverageTests {
             radio.tag = 1
             opts.quickSearchRadioChanged(radio)
 
-            // Final CRAP coverage checks: FindFilesWindowController, CommanderView, Modal
+            // Final coverage checks: FindFilesWindowController, CommanderView, Modal
             _ = FindFilesWindowController.validationError(for: SearchValidationError(message: "bad"))
             _ = FindFilesWindowController.validationError(for: NSError(domain: "test", code: 1))
             let tmpDir = URL(fileURLWithPath: "/tmp", isDirectory: true)

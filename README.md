@@ -120,6 +120,23 @@ cd ClassicCommander
 make run
 ```
 
+### Open Folders from the Terminal (`ccmd`)
+
+Install it from the app (**ClassicCommander → Install Command Line Tool…**; macOS asks for an administrator
+password when `/usr/local/bin` needs one) or from a source checkout:
+
+```bash
+make install-cli    # links ccmd and classic-commander into /usr/local/bin
+
+ccmd                # open the current directory
+ccmd ~/dev          # open any directory (relative paths work too)
+```
+
+Only directories are accepted; a file, a missing path or a package such as `Foo.app` is an error. The folder opens in the
+panel set in Options → Operation, launching the app if needed. The links point into `/Applications/ClassicCommander.app`,
+so they keep working after updates; use `make install-cli BIN_DIR=~/.local/bin APP=/path/to/ClassicCommander.app` for
+other locations and `make uninstall-cli` (or the app menu's **Uninstall Command Line Tool…**) to remove them.
+
 ### Keyboard Shortcuts Cheatsheet
 
 | Shortcut | Action |

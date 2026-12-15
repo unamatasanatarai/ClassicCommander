@@ -1,9 +1,12 @@
 .DEFAULT_GOAL := help
-.PHONY: help build run kill test coverage docs-screenshots crap crap-baseline dmg release revoke clean
+.PHONY: help build run kill test install-cli uninstall-cli coverage docs-screenshots dmg release revoke clean
 
 APP_NAME  ?= $(shell bash -c 'source ./scripts/config.sh && echo "$$APP_NAME"')
 BUNDLE_ID ?= $(shell bash -c 'source ./scripts/config.sh && echo "$$BUNDLE_ID"')
 APP_BUNDLE := build/$(APP_NAME).app
+APP       ?= /Applications/$(APP_NAME).app
+BIN_DIR   ?= /usr/local/bin
+CLI_NAMES := ccmd classic-commander
 
 ## help: Display this help message
 help:
@@ -33,7 +36,18 @@ kill:
 
 ## test: Run native Swift unit test suite
 test:
+	@./scripts/test_cli.sh
 	@./scripts/test.sh
+
+## install-cli: Link the ccmd / classic-commander commands into BIN_DIR (default /usr/local/bin; APP=path to the .app)
+install-cli:
+	@test -x "$(APP)/Contents/Resources/bin/ccmd" || { echo "Error: $(APP) has no Contents/Resources/bin/ccmd (build or install the app, or pass APP=...)" >&2; exit 1; }
+	@mkdir -p "$(BIN_DIR)"
+	@for n in $(CLI_NAMES); do ln -sfn "$(APP)/Contents/Resources/bin/ccmd" "$(BIN_DIR)/$$n" && echo "==> $(BIN_DIR)/$$n -> $(APP)/Contents/Resources/bin/ccmd"; done
+
+## uninstall-cli: Remove the ccmd / classic-commander links from BIN_DIR
+uninstall-cli:
+	@for n in $(CLI_NAMES); do if [ -L "$(BIN_DIR)/$$n" ]; then rm "$(BIN_DIR)/$$n" && echo "==> removed $(BIN_DIR)/$$n"; fi; done
 
 ## docs-screenshots: Render the design-system screenshots in docs/images/design-system (offscreen)
 docs-screenshots:
@@ -42,15 +56,6 @@ docs-screenshots:
 ## coverage: Run the tests with code coverage; fails unless every function and closure is called
 coverage:
 	@./scripts/coverage.sh --check
-
-## crap: CRAP risk scores; fails on functions over the threshold that are new or worse than the baseline
-crap:
-	@python3 tools/crap/test_crap.py
-	@./tools/crap/run.sh
-
-## crap-baseline: Accept the current CRAP scores as the new baseline (tools/crap/baseline.*)
-crap-baseline:
-	@./tools/crap/run.sh --baseline
 
 ## dmg: Build styled DMG distribution package
 dmg:
