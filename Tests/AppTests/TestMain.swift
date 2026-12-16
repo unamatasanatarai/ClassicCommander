@@ -5,6 +5,7 @@ struct TestMain {
     static func main() {
         // Initialize NSApplication for AppKit UI components
         _ = NSApplication.shared
+        InvisibleWindows.install()   // every window opens invisible and the app never takes focus
         SquareControls.install()   // as the app does: tests build the same square controls
         // No dialog may block and nothing may be launched while testing: every dialog answers
         // "Cancel", panels choose nothing; tests that need an answer set these themselves.
