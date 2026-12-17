@@ -203,6 +203,36 @@ public enum DialogMarginTests {
                 throw Fail(description: "Esc pressed the wrong button")
             }
         }
+        testRunner("Dialogs: delete confirmations open on Cancel; the buttons stay where they are") {
+            func buttons(_ alert: NSAlert) -> [NSButton] {
+                var found: [NSButton] = []
+                func walk(_ v: NSView) {
+                    if let b = v as? NSButton, !b.title.isEmpty { found.append(b) }
+                    v.subviews.forEach(walk)
+                }
+                if let root = Modal.dialogWindow(for: alert, onButton: { _ in }).contentView { walk(root) }
+                return found.sorted { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
+            }
+            let alerts = [
+                AlertPrompts.confirmAlert(title: "Delete", message: "Move 4 files to the Trash?", okTitle: "Move to Trash"),
+                AlertPrompts.confirmAlert(title: "Delete permanently", message: "Permanently delete 4 files?", okTitle: "Delete Permanently"),
+                OptionsWindowController.deleteSchemeAlert(name: "X"),
+                FTPConnectionManagerController.deleteAlert(folder: nil, profileName: "P"),
+            ]
+            for alert in alerts {
+                let row = buttons(alert)
+                guard row.map(\.title) == ["Cancel", alert.buttons[0].title],
+                      row.first?.keyEquivalent == "\r", row.last?.keyEquivalent == "" else {
+                    throw Fail(description: "\(alert.messageText): \(row.map { ($0.title, $0.keyEquivalent) })")
+                }
+            }
+            // Without a Cancel there is nothing safe to open on: the first button keeps Return.
+            let keep = NSAlert()
+            keep.addButton(withTitle: "Keep")
+            keep.addButton(withTitle: "Replace")
+            Modal.defaultToCancel(keep)
+            guard keep.buttons[0].keyEquivalent == "\r" else { throw Fail(description: "no-Cancel alert changed") }
+        }
         testRunner("Dialogs: the same margin under and beside the buttons everywhere") {
             func alert(_ title: String, _ info: String, field: Bool = false, style: NSAlert.Style = .informational) -> NSWindow {
                 let a = NSAlert()

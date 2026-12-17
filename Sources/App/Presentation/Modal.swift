@@ -260,17 +260,28 @@ enum Modal {
         allowAll || (!line.hasSuffix("?") && !line.hasPrefix("Only "))
     }
 
-    private static func makeDialogButtons(for alert: NSAlert, handler: AlertButtonHandler) -> [NSButton] {
-        let titles = alert.buttons.isEmpty ? ["OK"] : alert.buttons.map(\.title)
-        return titles.enumerated().map { makeDialogButton(at: $0.offset, title: $0.element, alert: alert, handler: handler) }
+    /// A destructive question (delete) that opens on Cancel: the buttons stay where they are (the
+    /// action rightmost), but Return presses Cancel until the user moves to the action.
+    static func defaultToCancel(_ alert: NSAlert) {
+        guard let cancel = escapeButton(in: alert.buttons), alert.buttons.count > 1 else { return }
+        for b in alert.buttons where b.keyEquivalent == "\r" { b.keyEquivalent = "" }
+        cancel.keyEquivalent = "\r"
     }
 
-    private static func makeDialogButton(at i: Int, title: String, alert: NSAlert, handler: AlertButtonHandler) -> NSButton {
+    private static func makeDialogButtons(for alert: NSAlert, handler: AlertButtonHandler) -> [NSButton] {
+        let titles = alert.buttons.isEmpty ? ["OK"] : alert.buttons.map(\.title)
+        let returnIndex = alert.buttons.firstIndex { $0.keyEquivalent == "\r" } ?? 0
+        return titles.enumerated().map {
+            makeDialogButton(at: $0.offset, title: $0.element, isReturn: $0.offset == returnIndex, handler: handler)
+        }
+    }
+
+    private static func makeDialogButton(at i: Int, title: String, isReturn: Bool, handler: AlertButtonHandler) -> NSButton {
         let b = UI.button(title, target: handler, action: #selector(AlertButtonHandler.pressed(_:)))
         b.tag = Int(NSApplication.ModalResponse.alertFirstButtonReturn.rawValue) + i
         b.bezelStyle = .rounded
         b.widthAnchor.constraint(greaterThanOrEqualToConstant: AppWindows.Layout.buttonMinWidth).isActive = true
-        if i == 0 {
+        if isReturn {
             b.keyEquivalent = "\r"
         } else if title == "Cancel" {
             b.keyEquivalent = "\u{1b}"

@@ -457,6 +457,8 @@ So: **write structured text, not custom alert views.** Use an `accessoryView` on
   - `.critical` — irreversible (delete permanently, overwrite). Primary turns red.
 - When the safe answer must be the default (trusting an unknown key), add **Cancel first** so it is
   the Return button, and the risky action second. Esc still cancels (`Modal.DialogWindow`).
+- Delete confirmations keep the usual order (action rightmost) but open on **Cancel**:
+  `Modal.defaultToCancel(alert)` makes Cancel the Return (active) button.
 - Max three buttons. More choices → a dialog with radio buttons, not an alert.
 
 ### 5.5 Choosing the right surface

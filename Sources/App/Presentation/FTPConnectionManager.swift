@@ -400,6 +400,7 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
         }
         alert.addButton(withTitle: "Delete")
         alert.addButton(withTitle: "Cancel")
+        Modal.defaultToCancel(alert)
         return alert
     }
 

@@ -858,6 +858,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         alert.informativeText = "The colours in use now stay as they are."
         alert.addButton(withTitle: "Delete")
         alert.addButton(withTitle: "Cancel")
+        Modal.defaultToCancel(alert)
         return alert
     }
 

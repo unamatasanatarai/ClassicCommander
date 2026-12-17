@@ -545,7 +545,7 @@ final class AlertPrompts: FileCommandPrompts {
         Modal.run(Self.confirmAlert(title: title, message: message, okTitle: okTitle)) == .alertFirstButtonReturn
     }
 
-    /// The yes/cancel question (delete, …): critical when it deletes permanently.
+    /// The yes/cancel question (delete, …): critical when it deletes permanently. Opens on Cancel.
     static func confirmAlert(title: String, message: String, okTitle: String) -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = title.lowercased().contains("permanently") ? .critical : .informational
@@ -553,6 +553,7 @@ final class AlertPrompts: FileCommandPrompts {
         alert.informativeText = message
         alert.addButton(withTitle: okTitle)
         alert.addButton(withTitle: "Cancel")
+        Modal.defaultToCancel(alert)
         return alert
     }
 
