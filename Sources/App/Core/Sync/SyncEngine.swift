@@ -687,7 +687,7 @@ public enum SyncExecutor {
                            sessions: @escaping SyncSessionLookup = { _ in nil },
                            isCancelled: @escaping () -> Bool = { false },
                            progress: (SyncOperation) -> Void = { _ in },
-                           trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) })
+                           trash: (URL) throws -> Void = FileCommandsCore.trashItem)
         -> SyncReport {
         var report = SyncReport()
         let ops = selectedOperations(from: plan, options: options)

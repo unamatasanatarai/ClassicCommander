@@ -1,3 +1,4 @@
+import CoreServices
 import Foundation
 
 /// Outcome of a delete or another operation done in one go.
@@ -116,10 +117,32 @@ public struct TransferStats: Equatable {
 }
 
 public enum FileCommandsCore {
-    /// F8: moves items to the Trash (recoverable), never deletes outright.
+    /// Asks Finder to delete `urls` (one Apple Event): only Finder records where a trashed item came
+    /// from, so only then does "Put Back" work in the Trash. Throws when Finder refuses or is not
+    /// allowed (Automation permission). Tests replace it, so no test ever drives the real Finder.
+    public static var finderTrash: ([URL]) throws -> Void = sendFinderDelete
+    /// The app asked to delete; tests point it at an app that does not exist, so the event fails.
+    static var finderBundleID = "com.apple.finder"
+
+    static func sendFinderDelete(_ urls: [URL]) throws {
+        let finder = NSAppleEventDescriptor(bundleIdentifier: finderBundleID)
+        let event = NSAppleEventDescriptor(eventClass: AEEventClass(kAECoreSuite), eventID: AEEventID(kAEDelete),
+                                           targetDescriptor: finder, returnID: AEReturnID(kAutoGenerateReturnID),
+                                           transactionID: AETransactionID(kAnyTransactionID))
+        let items = NSAppleEventDescriptor.list()
+        for (i, url) in urls.enumerated() { items.insert(NSAppleEventDescriptor(fileURL: url), at: i + 1) }
+        event.setParam(items, forKeyword: keyDirectObject)
+        _ = try event.sendEvent(options: [.waitForReply], timeout: 120)
+    }
+
+    /// F8: moves items to the Trash (recoverable), never deletes outright. Finder does it when it
+    /// can, so the items can be put back; anything still in place afterwards is trashed directly.
     public static func trash(_ urls: [URL]) -> OperationReport {
         var report = OperationReport()
+        let present = Set(urls.filter(itemExists))
+        if !present.isEmpty { try? finderTrash(urls.filter(present.contains)) }
         for url in urls {
+            if present.contains(url), !itemExists(url) { report.done += 1; continue }
             do {
                 try FileManager.default.trashItem(at: url, resultingItemURL: nil)
                 report.done += 1
@@ -128,6 +151,19 @@ public enum FileCommandsCore {
             }
         }
         return report
+    }
+
+    /// Moves one item to the Trash the same way (Synchronize deletes item by item).
+    public static func trashItem(_ url: URL) throws {
+        if let error = trash([url]).errors.first {
+            throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
+                          userInfo: [NSLocalizedDescriptionKey: error])
+        }
+    }
+
+    /// True while something (even a dangling symbolic link) is at `url`.
+    static func itemExists(_ url: URL) -> Bool {
+        (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
     }
 
     /// ⇧8: deletes items for good (no Trash).

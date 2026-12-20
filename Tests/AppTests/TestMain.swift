@@ -23,6 +23,9 @@ struct TestMain {
         Modal.poppedUp = { _ in }
         // Nothing may drive the real Terminal: "run in Terminal" scripts succeed without running.
         TerminalAppRunner.executeAppleScript = { _ in nil }
+        // Nothing may drive the real Finder: its "delete" event goes to an app that does not exist,
+        // so moving to the Trash always falls back to FileManager.
+        FileCommandsCore.finderBundleID = "invalid.classiccommander.no-such-finder"
         // Running curl/sftp are polled often, so progress reporting runs even for quick transfers.
         RemoteTiming.pollInterval = 0.01
         // The command line's history goes to a scratch file, not the user's Application Support.

@@ -206,6 +206,23 @@ public enum CoverageTests {
             try Data("a".utf8).write(to: a)
             defer { removeFromTrash(named: name) }
             try expect(FileCommandsCore.trash([a]).done == 1 && !FileManager.default.fileExists(atPath: a.path), "trashed")
+            // Finder trashes what it can (so it can be put back); whatever it leaves is trashed directly,
+            // and a missing item is an error, not a success.
+            let saved = FileCommandsCore.finderTrash
+            defer { FileCommandsCore.finderTrash = saved }
+            let byFinder = dir.appendingPathComponent(name + "-finder.txt"), leftOver = dir.appendingPathComponent(name + "-left.txt")
+            try Data("f".utf8).write(to: byFinder)
+            try Data("l".utf8).write(to: leftOver)
+            var asked: [URL] = []
+            FileCommandsCore.finderTrash = { urls in asked = urls; try FileManager.default.removeItem(at: byFinder) }
+            let missing = dir.appendingPathComponent(name + "-missing.txt")
+            let mixed = FileCommandsCore.trash([byFinder, leftOver, missing])
+            try expect(asked == [byFinder, leftOver], "Finder asked only for existing items: \(asked)")
+            try expect(mixed.done == 2 && mixed.errors.count == 1, "mixed: \(mixed)")
+            try expect(!FileManager.default.fileExists(atPath: leftOver.path), "left-over trashed directly")
+            FileCommandsCore.finderTrash = { _ in }
+            try expect(FileCommandsCore.trash([]).done == 0 && asked.count == 2, "nothing to trash")
+            try expect((try? FileCommandsCore.trashItem(missing)) == nil, "one missing item throws")
             // Synchronize: an asymmetric run deletes a right-only file with the default (Trash) handler.
             let left = dir.appendingPathComponent("L"), right = dir.appendingPathComponent("R")
             try FileManager.default.createDirectory(at: left, withIntermediateDirectories: true)

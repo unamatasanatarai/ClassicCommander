@@ -211,6 +211,8 @@ cat <<EOF >"${contents_dir}/Info.plist"
     <${LS_UI_ELEMENT}/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>ClassicCommander asks Finder to move deleted items to the Trash, so they can be put back, and runs commands in Terminal.</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
@@ -293,7 +295,20 @@ EOF
 # When ad-hoc signing, pin the requirement to the bundle ID for local development persistence.
 # Hardened runtime (--options runtime) is enforced to prevent DYLD library injection.
 signing_identity="${SIGNING_IDENTITY:--}"
-sign_args=(--force --deep --options runtime --sign "$signing_identity")
+# Hardened runtime blocks Apple Events unless entitled: Finder (Trash with "Put Back") and Terminal need them.
+entitlements_file="$(mktemp -t cc-entitlements)"
+trap 'rm -f "$entitlements_file"' EXIT
+cat <<EOF >"$entitlements_file"
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
+</dict>
+</plist>
+EOF
+sign_args=(--force --deep --options runtime --entitlements "$entitlements_file" --sign "$signing_identity")
 
 if [[ "$signing_identity" == "-" ]]; then
     designated_requirement="designated => identifier \"${bundle_id}\""
