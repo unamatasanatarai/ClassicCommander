@@ -217,8 +217,8 @@ enum SquareControls {
 }
 
 /// Push buttons (and every other bordered, non-round button) as a square box: always white, grey when
-/// pressed or on. There are no coloured buttons: the default button (Return) is the same white box
-/// with an accent outline (its `bezelColor` when set, as in the Options accent preview) and a normal title.
+/// pressed (a push-on/push-off toggle: white while on, grey while off). There are no coloured buttons:
+/// the default button (Return) is the same white box with an accent outline (its `bezelColor` when set, as in the Options accent preview) and a normal title.
 final class SquareButtonCell: NSButtonCell {
     /// Drawn as the active button without being one (the Options accent preview, the gallery).
     var showsAsActive = false
@@ -252,7 +252,11 @@ final class SquareButtonCell: NSButtonCell {
         // Toggle pills show a box only while pressed or on.
         if bezelStyle == .recessed && !pressedOrOn { return }
         let rect = SquareControls.bezelRect(frame, in: view)
-        let fill = pressedOrOn ? AppWindows.Palette.panel : AppWindows.Palette.card
+        // A push-on/push-off toggle (the Synchronize filters) is white while on and grey while off, so an
+        // active filter reads as lit, not as greyed out; it still goes grey while pressed.
+        let showsState = showsStateBy.contains(.changeBackgroundCellMask) && bezelStyle != .recessed
+        let grey = showsState ? (isHighlighted || state != .on) : pressedOrOn
+        let fill = grey ? AppWindows.Palette.panel : AppWindows.Palette.card
         // One crisp line: accent on the active button (the one Return presses), the plain border elsewhere.
         // Focus alone never outlines a push button, so two buttons are never outlined at once; only
         // toggles, and buttons of a window with no active button at all, show the focus.

@@ -91,7 +91,7 @@ hand") fails the build when a window calls `NSTextField(labelWithString:)`, `NSB
 | Token | Use for | Never use for |
 |---|---|---|
 | `AppWindows.Palette.surface` | Background of every window except the main one | Controls |
-| `AppWindows.Palette.panel` | Recessed areas: detail panels, pressed buttons, combo arrow box | Window background |
+| `AppWindows.Palette.panel` | Recessed areas: detail panels, pressed buttons, toggles that are off, combo arrow box | Window background |
 | `AppWindows.Palette.card` | Raised areas, control fills (buttons, pop-ups, checkboxes off) | Text |
 | `AppWindows.Palette.cardBorder` | Hairline around a card | Control borders |
 | `AppWindows.Palette.rule` / `strongRule` | Lines between rows or columns inside a card (strong: dashed) | Control borders |
