@@ -295,9 +295,12 @@ public enum SyncTests {
             dialog.compare()
             try expect(dialog.statusLabel.stringValue.hasPrefix("Files found: 8"), "status: \(dialog.statusLabel.stringValue)")
             try expect(dialog.visibleRows.count == 8 && dialog.synchronizeButton.isEnabled, "rows shown")
+            try expect(dialog.statusLabel.stringValue.hasSuffix("  ·  Shown: 8"), "all shown: \(dialog.statusLabel.stringValue)")
             dialog.showEqual.state = .off
             dialog.filterChanged()
             try expect(dialog.visibleRows.count == 6, "= hidden: \(dialog.visibleRows.count)")
+            try expect(dialog.statusLabel.stringValue.hasPrefix("Files found: 8") && dialog.statusLabel.stringValue.hasSuffix("Shown: 6"),
+                       "shown count follows the filters: \(dialog.statusLabel.stringValue)")
             let i = dialog.visibleRows.firstIndex { $0.path == "newer.txt" }!
             dialog.setAction(.copyToLeft, forVisible: [i])
             try expect(dialog.comparison.rows.first { $0.path == "newer.txt" }?.action == .copyToLeft, "direction changed")

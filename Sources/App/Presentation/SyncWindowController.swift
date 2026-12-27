@@ -54,6 +54,8 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
     private var diffWindows: [DiffWindowController] = []
     /// The result of the last synchronisation, shown in front of the re-comparison summary.
     private var lastSyncSummary: String?
+    /// The last comparison's summary; the status line adds how many of its files the Show: filters let through.
+    private var compareStatus: String?
 
     private enum Key {
         static let options = "sync.options"
@@ -343,12 +345,14 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
     private func applyCompareSuccess(_ c: SyncComparison, config cfg: SyncConfiguration) {
         config = cfg
         comparison = c
+        compareStatus = formatCompareStatus(c)
         applyFilter()
-        statusLabel.stringValue = formatCompareStatus(c)
+        showCompareStatus()
         statusLabel.toolTip = c.errors.isEmpty ? nil : c.errors.prefix(30).joined(separator: "\n")
     }
 
     private func applyCompareFailure(_ error: Error) {
+        compareStatus = nil
         statusLabel.stringValue = Self.compareFailureMessage(error)
         if !runSynchronously { NSSound.beep() }
     }
@@ -396,6 +400,13 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
 
     @objc func filterChanged() {
         applyFilter()
+        showCompareStatus()
+    }
+
+    /// "Files found: 1 (…)  ·  Shown: 0": the totals count every compared file, the list only the filtered ones.
+    private func showCompareStatus() {
+        guard let status = compareStatus else { return }
+        statusLabel.stringValue = status + "  ·  Shown: \(visibleRows.filter { !$0.isDirectory }.count)"
     }
 
     private func applyFilter() {
