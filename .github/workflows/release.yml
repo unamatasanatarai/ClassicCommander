@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to build (e.g. v1.3.0); the DMG becomes a workflow artifact, no release is changed"
+        description: "Tag or branch to build (e.g. v1.3.0 or master); the DMG becomes a workflow artifact, no release is changed"
         required: true
 
 permissions:
@@ -32,10 +32,12 @@ jobs:
           fetch-depth: 0   # the build number is the commit count
 
       - name: Check the tag matches VERSION
+        if: github.event_name == 'release'
         run: |
           [[ "$(tr -d '[:space:]' < VERSION)" == "${TAG#v}" ]] || { echo "::error::VERSION $(cat VERSION) does not match tag ${TAG}"; exit 1; }
 
       - name: Test
+        timeout-minutes: 20
         run: |
           ./scripts/test_cli.sh
           ./scripts/test.sh
@@ -58,7 +60,8 @@ jobs:
           built="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")"
           build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")"
           echo "Version $built, build $build"
-          [[ "$built" == "${TAG#v}" ]] || { echo "::error::App reports $built, expected ${TAG#v}"; exit 1; }
+          want="$(tr -d '[:space:]' < VERSION)"
+          [[ "$built" == "$want" ]] || { echo "::error::App reports $built, expected $want"; exit 1; }
           [[ "$build" == "$(git rev-list --count HEAD)" ]] || { echo "::error::Build number $build is not the commit count"; exit 1; }
           for bin in "$app/Contents/MacOS/ClassicCommander" "$app/Contents/Resources/bin/ccmd"; do
             [[ -f "$bin" ]] || continue

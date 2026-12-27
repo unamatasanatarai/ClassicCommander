@@ -3,6 +3,8 @@ import Cocoa
 @main
 struct TestMain {
     static func main() {
+        // One line at a time even into a pipe (CI), so a log shows the last test that ran.
+        setvbuf(stdout, nil, _IOLBF, 0)
         // Initialize NSApplication for AppKit UI components
         _ = NSApplication.shared
         InvisibleWindows.install()   // every window opens invisible and the app never takes focus
