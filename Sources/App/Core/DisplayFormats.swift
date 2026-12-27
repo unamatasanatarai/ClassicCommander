@@ -55,7 +55,7 @@ public struct DisplayFormats: Equatable, Codable {
     public var thousandsSeparator: String?
     public var decimalSeparator: String?
 
-    public static let standardParts: [DatePart] = [.dd, .mm, .yy]
+    public static let standardParts: [DatePart] = [.dd, .mm, .yyyy]
 
     public init(dateParts: [DatePart] = Self.standardParts, twelveHourClock: Bool = false,
                 dateSeparator: String? = nil, timeSeparator: String? = nil,
@@ -96,6 +96,8 @@ public struct DisplayFormats: Equatable, Codable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         if let parts = try? c.decodeIfPresent([DatePart].self, forKey: .dateParts), Self.isValid(parts) {
             dateParts = parts
+        } else if !c.contains(.showCentury) && !c.contains(.dateOrder) {
+            dateParts = Self.standardParts   // missing or broken, and no settings from before the three places
         } else {
             let year: DatePart = ((try? c.decodeIfPresent(Bool.self, forKey: .showCentury)) ?? nil) == true ? .yyyy : .yy
             switch (try? c.decodeIfPresent(String.self, forKey: .dateOrder)) ?? nil {

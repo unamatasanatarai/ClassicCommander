@@ -382,6 +382,7 @@ public enum FTPTests {
             view.perform(.parentFolder)
             try expect(RemoteSession.path(of: right.model.directory) == "/www" && right.model.currentEntry?.name == "assets", "back up")
 
+            ftp.transfersWindow.removeCompletedBox.state = .off   // keep the finished job to check it
             // 5 on a remote folder downloads it into the left (local) panel.
             right.model.focus(name: "assets", visibleRows: 20)
             view.perform(.copy)
@@ -506,9 +507,9 @@ public enum FTPTests {
             let limits = TransferLimits(total: 3, uploads: 0, downloads: 1)
             try expect(limits.effectiveUploads == 3 && limits.effectiveDownloads == 1, "0 means the total")
             try expect(TransferLimits(total: 2, uploads: 5).effectiveUploads == 2 && TransferLimits(total: 0).total == 1, "clamped")
-            try expect(OperationOptions.standard.transferLimits == TransferLimits(total: 3, uploads: 0, downloads: 0), "defaults")
+            try expect(OperationOptions.standard.transferLimits == TransferLimits(total: 6, uploads: 3, downloads: 0), "defaults")
             let old = try JSONDecoder().decode(OperationOptions.self, from: Data(#"{"spaceCalculatesFolderSize":false,"spaceMovesCursorDown":true}"#.utf8))
-            try expect(old.maxTransfers == 3 && !old.spaceCalculatesFolderSize, "old settings load with default limits")
+            try expect(old.maxTransfers == 6 && !old.spaceCalculatesFolderSize, "old settings load with default limits")
 
             let server = try TestServer()
             defer { server.stop() }

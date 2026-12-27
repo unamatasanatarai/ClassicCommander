@@ -120,7 +120,7 @@ public final class TransfersWindowController: NSWindowController, NSTableViewDat
     private func buildButtonRow() {
         removeCompletedBox.target = self
         removeCompletedBox.action = #selector(removeCompletedToggled)
-        removeCompletedBox.state = defaults.bool(forKey: "queue.removeCompleted") ? .on : .off
+        removeCompletedBox.state = (defaults.object(forKey: "queue.removeCompleted") as? Bool ?? true) ? .on : .off
 
         allDoneBadge.font = .systemFont(ofSize: 13)
         allDoneBadge.lineBreakMode = .byTruncatingTail

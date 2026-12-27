@@ -1406,8 +1406,8 @@ These decisions define the implementation and should not be changed without an e
 | Decision                       | Specification                                 |
 | ------------------------------ | --------------------------------------------- |
 | Command input                  | Native, single-line field                     |
-| Default shell                  | `/bin/zsh`                                    |
-| Alternative shell              | `/bin/bash`                                   |
+| Default shell                  | `/bin/bash`                                   |
+| Alternative shell              | `/bin/zsh`                                    |
 | Normal execution               | Native `Process`                              |
 | Shell syntax                   | Configured shell with `-c`                    |
 | Interactive programs           | Apple Terminal.app                            |

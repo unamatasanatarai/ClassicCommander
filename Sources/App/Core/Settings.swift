@@ -45,7 +45,7 @@ public struct DisplayOptions: Equatable, Codable {
     public var language: AppLanguage = .english
 
     public init(showFolderBrackets: Bool = true, showFunctionKeyBar: Bool = true, showStatusBarIcon: Bool = true,
-                showHiddenFiles: Bool = false, sizeFormat: SizeFormat = .readable) {
+                showHiddenFiles: Bool = true, sizeFormat: SizeFormat = .bytes) {
         self.sizeFormat = sizeFormat
         self.showHiddenFiles = showHiddenFiles
         self.showFolderBrackets = showFolderBrackets
@@ -67,10 +67,10 @@ public struct DisplayOptions: Equatable, Codable {
         showFolderBrackets = try Self.decodeBool(c, .showFolderBrackets, default: true)
         showFunctionKeyBar = try Self.decodeBool(c, .showFunctionKeyBar, default: true)
         showStatusBarIcon = try Self.decodeBool(c, .showStatusBarIcon, default: true)
-        showHiddenFiles = try Self.decodeBool(c, .showHiddenFiles, default: false)
+        showHiddenFiles = try Self.decodeBool(c, .showHiddenFiles, default: true)
         showDockIcon = try Self.decodeBool(c, .showDockIcon, default: true)
         if !showDockIcon && !showStatusBarIcon { showDockIcon = true }
-        sizeFormat = (try? c.decodeIfPresent(SizeFormat.self, forKey: .sizeFormat)) ?? .readable
+        sizeFormat = (try? c.decodeIfPresent(SizeFormat.self, forKey: .sizeFormat)) ?? .bytes
         tabBar = (try? c.decodeIfPresent(TabBarMode.self, forKey: .tabBar)) ?? .whenSeveral
         formats = (try? c.decodeIfPresent(DisplayFormats.self, forKey: .formats)) ?? .standard
         language = (try? c.decodeIfPresent(AppLanguage.self, forKey: .language)) ?? .english
@@ -118,22 +118,22 @@ public struct OperationOptions: Equatable, Codable {
     public var contextMenuBarDelay: Int = 100
 
     /// Finder's "Open With → ClassicCommander" opens here.
-    public var finderOpensIn: FinderPanel = .left
+    public var finderOpensIn: FinderPanel = .right
     /// + / − (select / unselect by mask) also mark folders, not only files.
     public var maskSelectsFolders = true
     /// ⇧6 Rename preselects the extension too (otherwise only the name before it).
     public var renameSelectsExtension = false
     /// Panels re-read their folder when files in it change (folders on this Mac).
-    public var autoRefresh: AutoRefresh = .structure
+    public var autoRefresh: AutoRefresh = .everything
     /// Which questions are asked before deleting, overwriting and drag and drop.
     public var confirmations: ConfirmationOptions = .standard
 
     public static let contextMenuHoldRange: ClosedRange<Double> = 0.2...10
 
     public init(spaceCalculatesFolderSize: Bool = true, spaceMovesCursorDown: Bool = true,
-                maxTransfers: Int = 3, maxUploads: Int = 0, maxDownloads: Int = 0, maxLocals: Int = 1,
+                maxTransfers: Int = 6, maxUploads: Int = 3, maxDownloads: Int = 0, maxLocals: Int = 1,
                 terminalApp: String = TerminalLauncher.defaultApp, terminalArguments: String = "",
-                selectionHidesOthers: Bool = false, contextMenuHold: Double = 1) {
+                selectionHidesOthers: Bool = true, contextMenuHold: Double = 0.7) {
         self.selectionHidesOthers = selectionHidesOthers
         self.contextMenuHold = contextMenuHold
         self.terminalApp = terminalApp
@@ -157,21 +157,21 @@ public struct OperationOptions: Equatable, Codable {
         }
         spaceCalculatesFolderSize = opt(.spaceCalculatesFolderSize, true)
         spaceMovesCursorDown = opt(.spaceMovesCursorDown, true)
-        maxTransfers = min(32, max(1, opt(.maxTransfers, 3)))
-        maxUploads = min(32, max(0, opt(.maxUploads, 0)))
+        maxTransfers = min(32, max(1, opt(.maxTransfers, 6)))
+        maxUploads = min(32, max(0, opt(.maxUploads, 3)))
         maxDownloads = min(32, max(0, opt(.maxDownloads, 0)))
         maxLocals = min(32, max(1, opt(.maxLocals, 1)))
         terminalApp = opt(.terminalApp, TerminalLauncher.defaultApp)
         terminalArguments = opt(.terminalArguments, "")
         editorApp = opt(.editorApp, "")
-        selectionHidesOthers = opt(.selectionHidesOthers, false)
-        let hold = opt(.contextMenuHold, 1.0)
+        selectionHidesOthers = opt(.selectionHidesOthers, true)
+        let hold = opt(.contextMenuHold, 0.7)
         contextMenuHold = min(Self.contextMenuHoldRange.upperBound, max(Self.contextMenuHoldRange.lowerBound, hold))
         contextMenuBarDelay = max(0, opt(.contextMenuBarDelay, 100))
-        finderOpensIn = opt(.finderOpensIn, .left)
+        finderOpensIn = opt(.finderOpensIn, .right)
         maskSelectsFolders = opt(.maskSelectsFolders, true)
         renameSelectsExtension = opt(.renameSelectsExtension, false)
-        autoRefresh = opt(.autoRefresh, .structure)
+        autoRefresh = opt(.autoRefresh, .everything)
         confirmations = opt(.confirmations, .standard)
     }
 
@@ -197,14 +197,14 @@ public struct QuickSearchOptions: Equatable, Codable {
     /// When true, quick search filters the list (hiding non-matching entries) instead of only jumping the cursor.
     public var filterByDefault: Bool
 
-    public init(activation: Activation = .controlOption, filterByDefault: Bool = true) {
+    public init(activation: Activation = .option, filterByDefault: Bool = true) {
         self.activation = activation
         self.filterByDefault = filterByDefault
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        activation = (try? c.decodeIfPresent(Activation.self, forKey: .activation)).flatMap { $0 } ?? .controlOption
+        activation = (try? c.decodeIfPresent(Activation.self, forKey: .activation)).flatMap { $0 } ?? .option
         filterByDefault = (try? c.decodeIfPresent(Bool.self, forKey: .filterByDefault)) ?? true
     }
 

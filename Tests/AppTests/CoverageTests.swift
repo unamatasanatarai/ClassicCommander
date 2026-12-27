@@ -592,6 +592,8 @@ public enum CoverageTests {
             let defaults = UserDefaults(suiteName: suite)!
             defer { defaults.removePersistentDomain(forName: suite) }
             let window = TransfersWindowController(manager: manager, defaults: defaults)
+            try expect(window.removeCompletedBox.state == .on, "remove completed is on by default")
+            window.removeCompletedBox.state = .off   // keep finished jobs listed until the test turns it on
             let session = RemoteSession(client: FTPClient(profile: server.profile(), password: "s3cret pass"))
             let local = try tempDir("TW")
             defer { try? FileManager.default.removeItem(at: local) }

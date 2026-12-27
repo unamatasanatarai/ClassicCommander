@@ -251,7 +251,7 @@ public final class SyncWindowController: NSWindowController, NSWindowDelegate, N
         let items: [(NSButton, String, Bool)] = [
             (asymmetricBox, "asymmetric", false),
             (subdirsBox, "subdirs", true),
-            (byContentBox, "byContent", false),
+            (byContentBox, "byContent", true),
             (ignoreDateBox, "ignoreDate", false),
             (emptyDirsBox, "emptyDirs", false),
         ]

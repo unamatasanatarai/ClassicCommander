@@ -648,7 +648,7 @@ enum SelectTests {
             app.application(NSApp, open: [dir.appendingPathComponent("sub")])
             try expect(app.commanderView?.rightView.model.directory.lastPathComponent == "sub", "opened in the right panel")
             app.commanderView?.window?.close()
-            try expect(try JSONDecoder().decode(OperationOptions.self, from: Data("{}".utf8)).finderOpensIn == .left, "left by default")
+            try expect(try JSONDecoder().decode(OperationOptions.self, from: Data("{}".utf8)).finderOpensIn == .right, "right by default")
             try expect(FinderPanel.right.label == "Right panel", "label")
         }
 
@@ -769,6 +769,7 @@ enum SelectTests {
 
             var s = view.settings
             s.operation.autoRefresh = .everything
+            s.display.showHiddenFiles = false   // the stale-read checks below read with hidden files off
             view.settings = s
             try Data("bigger".utf8).write(to: sizeFile)
             CoverageTests.wait(10) { panel.model.entries.first { $0.name == "grow.txt" }?.size == 6 }
@@ -1029,7 +1030,7 @@ enum SelectTests {
             try expect(imported.quickLocations == s.quickLocations && imported.operation == s.operation, "export / import")
             let json = Data(#"{"contextMenuHold": 99}"#.utf8)
             try expect(try JSONDecoder().decode(OperationOptions.self, from: json).contextMenuHold == 10, "hold clamped")
-            try expect(try JSONDecoder().decode(OperationOptions.self, from: Data("{}".utf8)).contextMenuHold == 1, "default 1 s")
+            try expect(try JSONDecoder().decode(OperationOptions.self, from: Data("{}".utf8)).contextMenuHold == 0.7, "default 0.7 s")
             // The old 3 s default becomes 1 s once; a value set by hand stays.
             let oldSuite = "SelectTests-old-\(UUID().uuidString)"
             let old = UserDefaults(suiteName: oldSuite)!

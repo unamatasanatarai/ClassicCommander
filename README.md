@@ -33,7 +33,7 @@ ClassicCommander restores the proven orthodox file manager model:
 ## Key Capabilities
 
 ### Symmetrical Dual-Pane Workspace
-Maintains dedicated Source and Target contexts separated by an adjustable, auto-centering split divider. Features independent folder tabs (`⌃T`, `⌃W`, `⌃Tab`), volume quick-selectors, breadcrumb navigation, and disk capacity meters per panel.
+Maintains dedicated Source and Target contexts separated by an adjustable, auto-centering split divider. Features independent folder tabs (`⌘T`, `⌘W`, `⌃Tab`), volume quick-selectors, breadcrumb navigation, and disk capacity meters per panel.
 
 ### Canonical Norton Commander Navigation
 Executes standard function keys and navigation conventions: `Tab` to switch panels, `F3` View, `F4` Edit, `F5` Copy, `F6` Move/Rename, `F7` New Folder, `F8` Delete to Trash (`⇧F8` Permanent Delete), and `Space` for inline directory size calculation.
@@ -101,7 +101,7 @@ Connects directly to remote servers with TLS certificate validation, SSH key pai
 * **Local File Systems**: Full APFS and HFS+ support, including APFS Copy-on-Write cloning, directory change watching via `FSEvents`, and extended attribute preservation.
 * **Remote Protocols**: Built-in FTP, FTPS (explicit TLS), and SFTP (SSH File Transfer Protocol).
 * **macOS Services**: Integration with macOS Quick Look preview rendering, system Trash (`F8`), and macOS Keychain for credential storage.
-* **Terminal Launching**: Launch user-configured terminal emulators (Terminal, iTerm2) directly at the active panel's path (`⌃⇧T`).
+* **Terminal Launching**: Launch user-configured terminal emulators (Terminal, iTerm2) directly at the active panel's path (`⌘J`).
 
 ---
 
@@ -147,15 +147,18 @@ other locations and `make uninstall-cli` (or the app menu's **Uninstall Command 
 | `F5` | Copy selected files to target panel |
 | `F6` | Move or rename selected files to target panel |
 | `F7` | Create new directory |
-| `F8` / `Del` | Move selected files to Trash |
-| `⇧F8` | Delete files permanently |
+| `F8` / `⌫` | Move selected files to Trash |
+| `⇧⌫` | Delete files permanently |
 | `Space` / `Insert` | Toggle file mark / calculate directory size |
 | `+` / `-` | Select / Deselect by wildcard mask (e.g. `*.swift; *.h`) |
 | `*` | Invert current panel selection |
 | `⌃M` | Open Multi-Rename Tool |
 | `⌥F7` | Open Find Files search dialog |
 | `⌃D` | Open directory hotlist bookmarks |
-| `⌃T` / `⌃W` | Open new tab / Close active tab |
+| `⌘T` / `⌘W` | Open new tab / Close active tab |
+| `h` `j` `k` `l` | Parent folder / down / up / enter (alongside the arrows) |
+| `g` / `⇧G` · `u` / `d` | First / last item · page up / down |
+| `/` or `⌃S` | Quick filter (`⌥`+letter starts quick search) |
 
 ---
 

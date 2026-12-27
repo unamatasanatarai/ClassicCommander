@@ -169,6 +169,7 @@ public enum CommanderTests {
             let view = CommanderView(model: CommanderModel(left: PanelModel(directory: dir), right: PanelModel(directory: dir)))
             view.frame = NSRect(x: 0, y: 0, width: 1000, height: 600)
             view.layout()
+            view.settings.display.showHiddenFiles = false   // the default shows them; this test starts hidden
             var saved: [Settings] = []
             view.onSettingsChange = { saved.append($0) }
             let panel = view.leftView.model
@@ -210,7 +211,7 @@ public enum CommanderTests {
             try expect(view.functionBar.isHidden && saved.last?.display.showFunctionKeyBar == false, "button bar toggled")
         }
 
-        testRunner("Open terminal here: configurable app, {dir} as one argument, ⌃⇧T, saved with the settings") {
+        testRunner("Open terminal here: configurable app, {dir} as one argument, ⌘J, saved with the settings") {
             let folder = URL(fileURLWithPath: "/tmp/a b/$HOME \"x\"")
             guard case let .openFolder(app, f) = TerminalLauncher.launch(appPath: "", template: "  ", folder: folder) else {
                 throw TestFailure(description: "empty template opens the folder")
@@ -226,8 +227,8 @@ public enum CommanderTests {
             }
             try expect(g == ["--working-directory=" + folder.path], "folder kept in one argument (no shell): \(g)")
             try expect(TerminalLauncher.preset(forBundleID: "org.alacritty")?.arguments.contains("{dir}") == true, "Alacritty preset")
-            try expect(KeyBindings.standard.action(for: KeyCombo(17, [.control, .shift])) == .openTerminal, "⌃⇧T")
-            try expect(KeyBindings.standard.action(for: KeyCombo(31, [.control, .shift])) == .openInFinder, "⌃⇧O")
+            try expect(KeyBindings.standard.action(for: KeyCombo(KeyCode.j, .command)) == .openTerminal, "⌘J")
+            try expect(KeyBindings.standard.action(for: KeyCombo(31, .command)) == .openInFinder, "⌘O")
             try expect(KeyBindings.standard.action(for: KeyCombo(KeyCode.slash, .command)) == .goRoot, "⌘/ goes to the root")
             let old = try JSONDecoder().decode(OperationOptions.self, from: Data(#"{"maxTransfers":2}"#.utf8))
             try expect(old.terminalApp == TerminalLauncher.defaultApp && old.terminalArguments.isEmpty && old.maxTransfers == 2, "old settings")
@@ -338,7 +339,9 @@ public enum CommanderTests {
         }
 
         testRunner("Formatter matches Total Commander: names, <DIR>, sizes, dates, attrs, status line") {
-            let de = EntryFormatter(locale: Locale(identifier: "de_DE"), timeZone: TimeZone(identifier: "UTC")!)
+            // Total Commander's two-digit year (the default is YYYY).
+            let de = EntryFormatter(locale: Locale(identifier: "de_DE"), timeZone: TimeZone(identifier: "UTC")!,
+                                    formats: DisplayFormats(dateParts: [.dd, .mm, .yy]))
             let date = ISO8601DateFormatter().date(from: "2008-04-17T19:48:00Z")!
             let file = FileEntry(name: "archive.tar.gz", url: URL(fileURLWithPath: "/x"), kind: .file,
                                  size: 15_965, modified: date, permissions: 0o644)
@@ -590,7 +593,7 @@ public enum CommanderTests {
             page.record(KeyCombo(KeyCode.space))
             try expect(page.recordingAction == nil, "recording ends")
             try expect(store.keys.action(for: KeyCombo(KeyCode.space)) == .goHome, "Space now goes home (saved live)")
-            try expect(options.working.keys.keys(for: .toggleSelection).isEmpty, "and left Select")
+            try expect(options.working.keys.keys(for: .toggleSelection) == [KeyCombo(34)], "and left Select (i stays)")
             try expect(page.note.stringValue.contains("moved here"), "note explains: \(page.note.stringValue)")
 
             page.addPressed()
@@ -598,7 +601,7 @@ public enum CommanderTests {
             try expect(options.working.keys.action(for: KeyCombo(KeyCode.q, .command)) == nil, "⌘Q refused")
             page.addPressed()
             page.record(KeyCombo(KeyCode.escape))
-            try expect(options.working.keys.keys(for: .goHome) == [KeyCombo(KeyCode.space)], "Esc cancels")
+            try expect(options.working.keys.keys(for: .goHome) == [KeyCombo(50, .shift), KeyCombo(KeyCode.space)], "Esc cancels")
 
             // Right-click context menu on ShortcutsTableView (row with multiple shortcuts + out-of-bounds)
             table.layoutSubtreeIfNeeded()
@@ -650,14 +653,20 @@ public enum CommanderTests {
             try expect(keys.action(for: KeyCombo(KeyCode.one, .option)) == .leftLocationMenu, "⌥1 left menu")
             try expect(keys.action(for: KeyCombo(KeyCode.two, .option)) == .rightLocationMenu, "⌥2 right menu")
             try expect(keys.action(for: KeyCombo(KeyCode.space)) == .toggleSelection, "Space selects")
-            try expect(keys.action(for: KeyCombo(KeyCode.tab, .shift)) == .switchPanel, "⇧⇥ switches too")
-            try expect(keys.action(for: KeyCombo(KeyCode.down, .command)) == .open, "⌘↓ opens")
+            try expect(keys.action(for: KeyCombo(KeyCode.tab)) == .switchPanel && keys.action(for: KeyCombo(KeyCode.tab, .shift)) == nil,
+                       "⇥ switches, ⇧⇥ is free")
+            try expect(keys.action(for: KeyCombo(KeyCode.returnKey)) == .open && keys.action(for: KeyCombo(KeyCode.down, .command)) == nil,
+                       "Return opens, ⌘↓ is free")
+            try expect(keys.action(for: KeyCombo(2)) == .pageDown && keys.action(for: KeyCombo(32)) == .pageUp, "d / u page")
+            try expect(keys.action(for: KeyCombo(5)) == .firstItem && keys.action(for: KeyCombo(5, .shift)) == .lastItem, "g / ⇧G ends")
+            try expect(keys.action(for: KeyCombo(KeyCode.delete)) == .delete && keys.action(for: KeyCombo(KeyCode.delete, .shift)) == .deletePermanently,
+                       "⌫ deletes, ⇧⌫ permanently")
             try expect(keys.action(for: KeyCombo(KeyCode.two)) == .refresh, "2 refreshes")
             try expect(keys.action(for: KeyCombo(21)) == .editFile && keys.action(for: KeyCombo(21, .shift)) == .editNewFile, "4 edit")
-            try expect(keys.add(KeyCombo(KeyCode.home), to: .goHome) == .firstItem, "reports previous owner")
-            try expect(keys.keys(for: .firstItem).isEmpty && keys.action(for: KeyCombo(KeyCode.home)) == .goHome, "moved")
-            keys.remove(KeyCombo(KeyCode.home), from: .goHome)
-            try expect(keys.action(for: KeyCombo(KeyCode.home)) == nil, "removed")
+            try expect(keys.add(KeyCombo(5), to: .goHome) == .firstItem, "reports previous owner")
+            try expect(keys.keys(for: .firstItem) == [KeyCombo(5, .command)] && keys.action(for: KeyCombo(5)) == .goHome, "moved")
+            keys.remove(KeyCombo(5), from: .goHome)
+            try expect(keys.action(for: KeyCombo(5)) == nil, "removed")
             let partial = #"{"goHome":[{"keyCode":4,"modifiers":9}],"someFutureAction":[]}"#
             let decoded = try JSONDecoder().decode(KeyBindings.self, from: Data(partial.utf8))
             try expect(decoded.keys(for: .goHome) == [KeyCombo(4, [.command, .control])], "saved action kept")
@@ -1116,8 +1125,8 @@ public enum CommanderTests {
             panel.endRightSelection()
             try expect(names() == ["alpha"], "starting on .. : \(names())")
 
-            try expect(KeyBindings.standard.action(for: KeyCombo(KeyCode.eight, [.control, .shift])) == .invertSelection, "⌃⇧8 inverts")
-            try expect(KeyBindings.standard.action(for: KeyCombo(KeyCode.eight, .shift)) == .deletePermanently, "⇧8 deletes permanently")
+            try expect(KeyBindings.standard.action(for: KeyCombo(KeyCode.eight, .shift)) == .invertSelection, "⇧8 (*) inverts")
+            try expect(KeyBindings.standard.action(for: KeyCombo(KeyCode.delete, .shift)) == .deletePermanently, "⇧⌫ deletes permanently")
             try expect(KeyBindings.standard.action(for: KeyCombo(KeyCode.six, .shift)) == .renameInPlace, "⇧6 renames in place")
             try expect(KeyBindings.standard.action(for: KeyCombo(KeyCode.eight)) == .delete, "plain 8 still deletes")
             view.perform(.invertSelection)
@@ -1167,6 +1176,8 @@ public enum CommanderTests {
             try expect(keys.action(for: KeyCombo(KeyCode.minus)) == .deselectByMask, "- deselects")
             let model = CommanderModel(left: PanelModel(directory: root), right: PanelModel(directory: root))
             let view = CommanderView(model: model)
+            view.settings.display.showHiddenFiles = false   // the tree's dotfile is not part of this test
+            view.settings.operation.selectionHidesOthers = false   // every file stays listed while selecting
             let prompts = StubPrompts()
             view.fileCommands.prompts = prompts
             prompts.answer = "*.txt"
@@ -1323,9 +1334,12 @@ public enum CommanderTests {
                 NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
                                  context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!
             }
+            try expect(Settings.standard.quickSearch.activation == .option, "⌥+letter by default")
+            view.settings.quickSearch.activation = .controlOption
+            view.settings.display.showHiddenFiles = false   // the counts below leave the tree's dotfile out
             try expect(view.quickSearchStart(key(3, "f", [.control, .option])) == "f", "⌃⌥F starts quick search")
             try expect(view.quickSearchStart(key(3, "f", [])) == nil, "plain f does not (default)")
-            var s = Settings.standard
+            var s = view.settings
             s.quickSearch.activation = .lettersOnly
             view.settings = s
             try expect(view.quickSearchStart(key(3, "f", [])) == "f", "letter alone when chosen")

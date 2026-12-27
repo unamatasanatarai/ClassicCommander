@@ -26,7 +26,7 @@ public enum OptionsFeaturesTests {
             let entry = FileEntry(name: "a", url: URL(fileURLWithPath: "/a"), kind: .file, size: 1,
                                   modified: Date(timeIntervalSince1970: 1_738_611_480), permissions: 0o644)   // 3.02.2025 19:38 UTC
             let standard = EntryFormatter(locale: Locale(identifier: "de_DE"), timeZone: utc)
-            try expect(standard.date(entry) == "03.02.25 19:38" && standard.date(entry, includeTime: false) == "03.02.25", "Total Commander's format by default")
+            try expect(standard.date(entry) == "03.02.2025 19:38" && standard.date(entry, includeTime: false) == "03.02.2025", "DD.MM.YYYY by default")
             var f = DisplayFormats(dateParts: [.yyyy, .mm, .dd], twelveHourClock: true, dateSeparator: "-", timeSeparator: ".")
             try expect(EntryFormatter(locale: .current, timeZone: utc, formats: f).date(entry) == "2025-02-03 07.38 PM", "all of it")
             f = DisplayFormats(dateParts: [.m, .d, .yy], dateSeparator: "/")
@@ -104,7 +104,7 @@ public enum OptionsFeaturesTests {
                        && page.thousands.popup.itemTitles == [". <default>", ",", "Space", "'", "None"]
                        && page.decimals.popup.itemTitles == [", <default>", "."],
                        "marked defaults: \(page.thousands.popup.itemTitles) \(page.decimals.popup.itemTitles)")
-            try expect(page.partPopups.map(\.indexOfSelectedItem) == [4, 2, 1], "DD MM YY")
+            try expect(page.partPopups.map(\.indexOfSelectedItem) == [4, 2, 0], "DD MM YYYY")
             page.partPopups[0].selectItem(at: 0)            // YYYY in the first place
             page.changed(page.partPopups[0])
             try expect(got?.dateParts == [.yyyy, .mm, .dd] && page.partPopups.map(\.indexOfSelectedItem) == [0, 2, 4], "swapped, shown")

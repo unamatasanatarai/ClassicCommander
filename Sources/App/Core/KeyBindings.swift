@@ -258,23 +258,24 @@ public struct KeyBindings: Equatable, Codable {
         // Vim keys work alongside the arrows: h ← parent, j ↓, k ↑, l → enter.
         .cursorUp: [KeyCombo(KeyCode.up), KeyCombo(KeyCode.k)],
         .cursorDown: [KeyCombo(KeyCode.down), KeyCombo(KeyCode.j)],
-        .pageUp: [KeyCombo(KeyCode.pageUp)],
-        .pageDown: [KeyCombo(KeyCode.pageDown)],
-        .firstItem: [KeyCombo(KeyCode.home)],
-        .lastItem: [KeyCombo(KeyCode.end)],
-        .open: [KeyCombo(KeyCode.returnKey), KeyCombo(KeyCode.keypadEnter), KeyCombo(KeyCode.down, .command)],
+        // Vim paging too: u / d page up / down, g / ⇧G (or ⌘G / ⇧⌘G) first / last item.
+        .pageUp: [KeyCombo(32)],
+        .pageDown: [KeyCombo(2)],
+        .firstItem: [KeyCombo(5), KeyCombo(5, .command)],
+        .lastItem: [KeyCombo(5, .shift), KeyCombo(5, [.shift, .command])],
+        .open: [KeyCombo(KeyCode.returnKey)],
         .enterFolder: [KeyCombo(KeyCode.right), KeyCombo(KeyCode.l)],
-        .parentFolder: [KeyCombo(KeyCode.delete), KeyCombo(KeyCode.left), KeyCombo(KeyCode.h), KeyCombo(KeyCode.up, .command)],
-        .switchPanel: [KeyCombo(KeyCode.tab), KeyCombo(KeyCode.tab, .shift)],
-        .toggleSelection: [KeyCombo(KeyCode.space)],
-        // ⇧8 is Delete permanently (Total Commander's Shift+F8); invert stays on Num * and ⌃⇧8.
-        .invertSelection: [KeyCombo(KeyCode.keypadMultiply), KeyCombo(KeyCode.eight, [.control, .shift])],
+        .parentFolder: [KeyCombo(KeyCode.left), KeyCombo(KeyCode.h)],
+        .switchPanel: [KeyCombo(KeyCode.tab)],
+        .toggleSelection: [KeyCombo(KeyCode.space), KeyCombo(34)],   // Space or i
+        // ⇧8 is "*" (invert, as Num *); Delete permanently is ⇧⌫.
+        .invertSelection: [KeyCombo(KeyCode.eight, .shift), KeyCombo(KeyCode.keypadMultiply)],
         // No number pad on Mac keyboards: "+" is ⇧= (plain "=" too, same key), "-" is the "-" key.
         .selectByMask: [KeyCombo(KeyCode.equal, .shift), KeyCombo(KeyCode.equal), KeyCombo(KeyCode.keypadPlus)],
         .deselectByMask: [KeyCombo(KeyCode.minus), KeyCombo(KeyCode.keypadMinus)],
         .leftLocationMenu: [KeyCombo(KeyCode.one, .option)],
         .rightLocationMenu: [KeyCombo(KeyCode.two, .option)],
-        .goHome: [],
+        .goHome: [KeyCombo(50, .shift)],   // ~ (⇧`)
         .goDownloads: [],
         .goRoot: [KeyCombo(KeyCode.slash, .command)],   // ⌘/: "/" is the root
         .view: [KeyCombo(KeyCode.three), KeyCombo(KeyCode.f3)],
@@ -283,19 +284,20 @@ public struct KeyBindings: Equatable, Codable {
         .copy: [KeyCombo(KeyCode.five), KeyCombo(KeyCode.f5)],
         .move: [KeyCombo(KeyCode.six), KeyCombo(KeyCode.f6)],
         .newFolder: [KeyCombo(KeyCode.seven), KeyCombo(KeyCode.f7)],
-        .delete: [KeyCombo(KeyCode.eight), KeyCombo(KeyCode.f8)],
+        .delete: [KeyCombo(KeyCode.eight), KeyCombo(KeyCode.f8), KeyCombo(KeyCode.delete)],   // 8, F8, ⌫
         .findFiles: [KeyCombo(KeyCode.seven, .option), KeyCombo(KeyCode.f7, .option)],
-        .quickFilter: [KeyCombo(KeyCode.s, .control)],
+        .quickFilter: [KeyCombo(KeyCode.s, .control), KeyCombo(KeyCode.slash)],   // ⌃S or /
         .reopenQuickSearch: [KeyCombo(KeyCode.s, [.control, .shift])],
-        .synchronizeDirs: [],   // Commands menu; assign a key in Options → Shortcuts if wanted
-        // Total Commander: Ctrl+F FTP connect, Ctrl+N new connection, Ctrl+Shift+F disconnect, Ctrl+R reread.
+        .synchronizeDirs: [KeyCombo(KeyCode.seven, [.option, .shift])],   // ⌥⇧7 (⌥7 is Find files)
+        // Total Commander: Ctrl+F FTP connect, Ctrl+Shift+F disconnect, Ctrl+R reread. ⌃N is the command
+        // line's next history entry, so a new connection is the dialog's button (or a key set in Shortcuts).
         .ftpConnect: [KeyCombo(3, .control)],
-        .ftpNewConnection: [KeyCombo(45, .control)],
+        .ftpNewConnection: [],
         .ftpDisconnect: [KeyCombo(3, [.control, .shift])],
         .ftpTransfers: [],
         .swapPanels: [KeyCombo(32, .control)],
-        .openTerminal: [KeyCombo(17, [.control, .shift])],
-        .openInFinder: [KeyCombo(31, [.control, .shift])],   // ⌃⇧O
+        .openTerminal: [KeyCombo(KeyCode.j, .command)],   // ⌘J
+        .openInFinder: [KeyCombo(31, .command)],   // ⌘O
         // Total Commander's Ctrl+Num+ / Ctrl+Num- (no number pad: ⌃= is ⌃+, and ⌃-).
         .selectAll: [KeyCombo(KeyCode.equal, .control), KeyCombo(KeyCode.equal, [.control, .shift]), KeyCombo(KeyCode.keypadPlus, .control)],
         .deselectAll: [KeyCombo(KeyCode.minus, .control), KeyCombo(KeyCode.keypadMinus, .control)],
@@ -316,44 +318,45 @@ public struct KeyBindings: Equatable, Codable {
         .packFiles: [KeyCombo(35, [.option, .command])],   // ⌥⌘P
         .unpackFiles: [KeyCombo(32, [.option, .command])], // ⌥⌘U
         .renameInPlace: [KeyCombo(KeyCode.six, .shift), KeyCombo(KeyCode.f6, .shift)],
-        .deletePermanently: [KeyCombo(KeyCode.eight, .shift), KeyCombo(KeyCode.f8, .shift)],
-        // Total Commander: Ctrl+T new tab, Ctrl+W / ⌘W close, Ctrl+Tab / Ctrl+Shift+Tab switch.
-        .newTab: [KeyCombo(17, .control)],
-        .closeTab: [KeyCombo(13, .control), KeyCombo(KeyCode.w, .command)],
+        .deletePermanently: [KeyCombo(KeyCode.delete, .shift)],   // ⇧⌫
+        // ⌘T new tab, ⌘W close, Ctrl+Tab / Ctrl+Shift+Tab switch.
+        .newTab: [KeyCombo(17, .command)],
+        .closeTab: [KeyCombo(KeyCode.w, .command)],
         .nextTab: [KeyCombo(KeyCode.tab, .control)],
         .previousTab: [KeyCombo(KeyCode.tab, [.control, .shift])],
         // Total Commander's Ctrl+F3…F7 (sort) and Ctrl+F10…F12 (show) without F keys:
-        // ⌃3…⌃7 sort, ⌃8 / ⌃9 / ⌃0 show all / programs / custom.
+        // ⌃3 name, ⌃4 extension, ⌃5 size, ⌃6 date, ⌃7 unsorted; the show filters have no key.
         .sortByName: [KeyCombo(20, .control)],
         .sortByExtension: [KeyCombo(21, .control)],
-        .sortByDate: [KeyCombo(23, .control)],
-        .sortBySize: [KeyCombo(22, .control)],
+        .sortByDate: [KeyCombo(KeyCode.six, .control)],
+        .sortBySize: [KeyCombo(KeyCode.five, .control)],
         .sortUnsorted: [KeyCombo(26, .control)],
         .reverseOrder: [],
-        .showAllFiles: [KeyCombo(28, .control)],
-        .showPrograms: [KeyCombo(25, .control)],
-        .showCustomFilter: [KeyCombo(29, .control)],
-        .toggleHiddenFiles: [KeyCombo(47, [.command, .shift])],    // Finder's ⌘⇧.
+        .showAllFiles: [],
+        .showPrograms: [],
+        .showCustomFilter: [],
+        .toggleHiddenFiles: [],
         .toggleFunctionKeyBar: [],
         .toggleFolderBrackets: [],
-        .refresh: [KeyCombo(KeyCode.two), KeyCombo(15, .control)],
+        .refresh: [KeyCombo(15, .control), KeyCombo(KeyCode.two)],
         // Command line (Total Commander: Ctrl+Enter, Ctrl+Shift+Enter, Ctrl+P, Alt+F8 / Ctrl+Down).
         .focusCommandLine: [KeyCombo(KeyCode.j, .control)],
         .showCommandHistory: [KeyCombo(KeyCode.f8, .option), KeyCombo(KeyCode.down, .control)],
-        .insertFileName: [KeyCombo(KeyCode.returnKey, .control), KeyCombo(KeyCode.keypadEnter, .control)],
-        .insertFullFilePath: [KeyCombo(KeyCode.returnKey, [.control, .shift]), KeyCombo(KeyCode.keypadEnter, [.control, .shift])],
-        .insertActivePanelPath: [KeyCombo(35, .control)],
+        .insertFileName: [KeyCombo(KeyCode.returnKey, .control)],
+        .insertFullFilePath: [KeyCombo(KeyCode.returnKey, [.control, .shift])],
+        .insertActivePanelPath: [],
         .insertInactivePanelPath: [KeyCombo(17, [.control, .option])],
         .insertSelectedFiles: [],
-        .clearCommandLine: [],
+        .clearCommandLine: [KeyCombo(KeyCode.c, .control)],
         .toggleCommandLine: [],
         .openCommandBrowser: [],
         // Only while typing in the command line.
         .executeCommand: [KeyCombo(KeyCode.returnKey), KeyCombo(KeyCode.keypadEnter)],
-        .executeInTerminal: [KeyCombo(KeyCode.returnKey, .shift), KeyCombo(KeyCode.keypadEnter, .shift)],
+        .executeInTerminal: [KeyCombo(KeyCode.returnKey, .shift)],
         .autocompleteCommand: [KeyCombo(KeyCode.tab)],
-        .commandHistoryPrevious: [KeyCombo(KeyCode.up)],
-        .commandHistoryNext: [KeyCombo(KeyCode.down)],
+        // ⌃P / ⌃N, as in a shell.
+        .commandHistoryPrevious: [KeyCombo(35, .control)],
+        .commandHistoryNext: [KeyCombo(45, .control)],
         .leaveCommandLine: [KeyCombo(KeyCode.escape)],
     ])
 

@@ -86,8 +86,8 @@ public struct UserDefinedCommand: Equatable, Codable {
 /// Options for the integrated command line (Options -> Command Line).
 public struct CommandLineOptions: Equatable, Codable {
     public var showCommandLine: Bool = true
-    public var shell: CommandLineShell = .zsh
-    public var shellPath: String = "/bin/zsh"
+    public var shell: CommandLineShell = .bash
+    public var shellPath: String = "/bin/bash"
     public var workingDirectoryMode: CommandLineWorkingDirectoryMode = .activePanel
     public var customWorkingDirectory: String = ""
     public var historyEnabled: Bool = true
@@ -105,8 +105,8 @@ public struct CommandLineOptions: Equatable, Codable {
 
     public init(
         showCommandLine: Bool = true,
-        shell: CommandLineShell = .zsh,
-        shellPath: String = "/bin/zsh",
+        shell: CommandLineShell = .bash,
+        shellPath: String = "/bin/bash",
         workingDirectoryMode: CommandLineWorkingDirectoryMode = .activePanel,
         customWorkingDirectory: String = "",
         historyEnabled: Bool = true,
@@ -143,7 +143,7 @@ public struct CommandLineOptions: Equatable, Codable {
             (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback
         }
         showCommandLine = opt(.showCommandLine, true)
-        shell = opt(.shell, .zsh)
+        shell = opt(.shell, .bash)
         let decodedPath = opt(.shellPath, shell.defaultPath)
         shellPath = decodedPath.isEmpty ? shell.defaultPath : decodedPath
         workingDirectoryMode = opt(.workingDirectoryMode, .activePanel)

@@ -318,8 +318,8 @@ public enum CommandLineTests {
             try expect(bar.commandText.isEmpty, "input cleared after running")
             editor.keyDown(with: key(0, [], "a"))   // an unbound key is typed as usual
             bar.setText("")
-            try expect(bar.handle(KeyCombo(KeyCode.up)) && bar.commandText == "cd sub", "↑ recalls the previous command")
-            try expect(bar.handle(KeyCombo(KeyCode.down)) && bar.commandText.isEmpty, "↓ goes back to the empty line")
+            try expect(bar.handle(KeyCombo(35, .control)) && bar.commandText == "cd sub", "⌃P recalls the previous command")
+            try expect(bar.handle(KeyCombo(45, .control)) && bar.commandText.isEmpty, "⌃N goes back to the empty line")
             bar.setText("cd s")
             try expect(bar.handle(KeyCombo(KeyCode.escape)) && bar.commandText.isEmpty, "Esc clears the input")
             try expect(bar.handle(KeyCombo(KeyCode.escape)), "Esc on an empty line returns to the panel")
@@ -328,7 +328,7 @@ public enum CommandLineTests {
             var keys = KeyBindings.standard
             keys.remove(KeyCombo(KeyCode.returnKey), from: .executeCommand)
             keys.add(KeyCombo(15, .control), to: .executeCommand)   // ⌃R: refresh in the panels, run in the input
-            keys.remove(KeyCombo(35, .control), from: .insertActivePanelPath)
+            keys.remove(KeyCombo(35, .control), from: .commandHistoryPrevious)
             var s = commander.settings
             s.keys = keys
             commander.settings = s
@@ -359,17 +359,17 @@ public enum CommandLineTests {
                 }
             }
             try expect(std.action(for: KeyCombo(KeyCode.up)) == .cursorUp, "↑ moves the panel cursor")
-            try expect(std.action(for: KeyCombo(KeyCode.up), in: .commandLine) == .commandHistoryPrevious, "↑ is history in the input")
-            try expect(std.action(for: KeyCombo(35, .control), in: .commandLine) == .insertActivePanelPath, "⌃P works in both")
-            try expect(std.action(for: KeyCombo(35, .control)) == .insertActivePanelPath, "⌃P works in both (panel)")
-            try expect(std.action(for: KeyCombo(45, .control), in: .commandLine) == nil, "⌃N (FTP) is not a command line key")
+            try expect(std.action(for: KeyCombo(35, .control), in: .commandLine) == .commandHistoryPrevious, "⌃P is history in the input")
+            try expect(std.action(for: KeyCombo(45, .control), in: .commandLine) == .commandHistoryNext, "⌃N is history in the input")
+            try expect(std.action(for: KeyCombo(45, .control)) == nil, "⌃N does nothing in the panels")
+            try expect(std.action(for: KeyCombo(KeyCode.c, .control), in: .commandLine) == .clearCommandLine, "⌃C clears the input")
             try expect(CommandAction.focusCommandLine.scope == .everywhere && CommandAction.copy.scope == .panel, "scopes")
 
             var keys = std
-            try expect(keys.add(KeyCombo(KeyCode.up), to: .commandHistoryNext) == .commandHistoryPrevious, "moved within the input")
-            try expect(keys.action(for: KeyCombo(KeyCode.up)) == .cursorUp, "the panel keeps ↑")
+            try expect(keys.add(KeyCombo(35, .control), to: .commandHistoryNext) == .commandHistoryPrevious, "moved within the input")
+            try expect(keys.keys(for: .commandHistoryPrevious).isEmpty, "⌃P left history previous")
             try expect(keys.add(KeyCombo(KeyCode.down), to: .insertSelectedFiles) == .cursorDown, "a both-places key takes from both")
-            try expect(keys.keys(for: .commandHistoryNext) == [KeyCombo(KeyCode.up)], "↓ left history next too")
+            try expect(keys.keys(for: .commandHistoryNext) == [KeyCombo(45, .control), KeyCombo(35, .control)], "history next keeps ⌃N and ⌃P")
 
             // Saved before the command line existed: a panel action already on ⌃J keeps it.
             let old = try JSONEncoder().encode(["cursorDown": [KeyCombo(KeyCode.j, .control)]])
@@ -388,7 +388,7 @@ public enum CommandLineTests {
             try expect(cell != nil, "Where cell")
             page.select(.commandHistoryNext)
             page.addPressed()
-            page.record(KeyCombo(KeyCode.pageUp))
+            page.record(KeyCombo(KeyCode.up))   // ↑ is a panel key (cursor up)
             try expect(page.note.stringValue.contains("in the panels it stays"), "note: \(page.note.stringValue)")
             page.addPressed()
             page.record(KeyCombo(KeyCode.f3, .control))
