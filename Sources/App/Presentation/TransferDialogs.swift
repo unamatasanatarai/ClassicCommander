@@ -245,17 +245,23 @@ final class ConflictDialogController: NSWindowController {
         return source > target
     }
 
-    /// One file as a card: a coloured bar and icon, the name with what it is ("existing · will be
-    /// replaced", "new"), its folder; size and date on the right. The newer side is green.
-    private func card(_ location: TransferLocation, tag: String, size: Int64?, date: Date?, newer: Bool) -> NSView {
+    /// Which side is larger (nil when a size is missing or both are the same).
+    static func largerSide(source: Int64?, target: Int64?) -> Bool? {
+        guard let source = source, let target = target, source != target else { return nil }
+        return source > target
+    }
+
+    /// One file as a card: a coloured bar and icon, the name and its folder; size and date on the
+    /// right. The newer side is green (bar, icon, date); so is the larger side's size, when they differ.
+    private func card(_ location: TransferLocation, size: Int64?, date: Date?, newer: Bool, larger: Bool) -> NSView {
         let tint: NSColor = newer ? .systemGreen : .tertiaryLabelColor
         let secondary: NSColor = newer ? .systemGreen : .secondaryLabelColor
 
         let bar = NSView()
         bar.wantsLayer = true
         bar.layer?.backgroundColor = tint.cgColor
-        let row = NSStackView(views: [Self.cardIcon(tint), cardText(location, tag: tag, newer: newer, color: secondary), NSView(),
-                                      cardFacts(size: size, date: date, color: secondary)])
+        let row = NSStackView(views: [Self.cardIcon(tint), cardText(location), NSView(),
+                                      cardFacts(size: size, date: date, color: secondary, larger: larger)])
         row.alignment = .centerY
         row.spacing = 12
         return Self.cardBox(location, bar: bar, row: row)
@@ -271,41 +277,33 @@ final class ConflictDialogController: NSWindowController {
         return icon
     }
 
-    /// The name with what it is, its folder below.
-    private func cardText(_ location: TransferLocation, tag: String, newer: Bool, color secondary: NSColor) -> NSStackView {
+    /// The name, its folder below.
+    private func cardText(_ location: TransferLocation) -> NSStackView {
         let name = UI.label(location.name)
         name.font = .systemFont(ofSize: 15, weight: .semibold)
         name.lineBreakMode = .byTruncatingMiddle
-        let what = UI.label(tag + (newer ? " · newer" : ""))
-        what.font = .systemFont(ofSize: 12)
-        what.textColor = secondary
-        what.lineBreakMode = .byTruncatingTail
-        let nameRow = NSStackView(views: [name, what])
-        nameRow.spacing = 8
-        nameRow.alignment = .firstBaseline
 
         let folder = UI.label(Self.folder(of: location))
         folder.font = .systemFont(ofSize: 12)
         folder.textColor = .secondaryLabelColor
         folder.lineBreakMode = .byTruncatingMiddle
 
-        let text = NSStackView(views: [nameRow, folder])
+        let text = NSStackView(views: [name, folder])
         text.orientation = .vertical
         text.alignment = .leading
         text.spacing = 2
-        for label in [name, what, folder] {
+        for label in [name, folder] {
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
-        name.setContentCompressionResistancePriority(.defaultLow + 1, for: .horizontal)   // the tag gives way first
         return text
     }
 
     /// Size and date, right-aligned.
-    private func cardFacts(size: Int64?, date: Date?, color secondary: NSColor) -> NSStackView {
+    private func cardFacts(size: Int64?, date: Date?, color secondary: NSColor, larger: Bool) -> NSStackView {
         // The two cards' sizes and dates stack one above the other: digits all one width, so they compare.
         let sizeLabel = UI.numberLabel(size.map { EntryFormatter.shared.size($0, as: sizeFormat) } ?? "size unknown")
         sizeLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-        sizeLabel.textColor = .secondaryLabelColor
+        sizeLabel.textColor = larger ? .systemGreen : .secondaryLabelColor
         let dateLabel = UI.label(date.map { Self.dateText($0) } ?? "date unknown")
         dateLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         dateLabel.textColor = secondary
@@ -346,9 +344,11 @@ final class ConflictDialogController: NSWindowController {
 
     private func build() -> NSView {
         let newer = Self.newerSide(source: conflict.sourceDate, target: conflict.targetDate)
-        let existing = card(conflict.target, tag: "existing · will be replaced",
-                            size: conflict.targetSize, date: conflict.targetDate, newer: newer == false)
-        let incoming = card(conflict.source, tag: "new", size: conflict.sourceSize, date: conflict.sourceDate, newer: newer == true)
+        let larger = Self.largerSide(source: conflict.sourceSize, target: conflict.targetSize)
+        let existing = card(conflict.target, size: conflict.targetSize, date: conflict.targetDate,
+                            newer: newer == false, larger: larger == false)
+        let incoming = card(conflict.source, size: conflict.sourceSize, date: conflict.sourceDate,
+                            newer: newer == true, larger: larger == true)
         let arrow = NSImageView()
         if let down = NSImage(systemSymbolName: "arrow.down", accessibilityDescription: "replaced by") {
             arrow.image = down.withSymbolConfiguration(.init(pointSize: 12, weight: .medium)) ?? down

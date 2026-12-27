@@ -73,9 +73,10 @@ enum TransferTests {
             let dialog = ConflictDialogController(conflict: conflict, sizeFormat: .readable)
             try expect(dialog.window?.title == AppWindows.title("Target file exists"), "title")
             let labels = CommanderTests.allViews(NSTextField.self, in: dialog.window!.contentView!).map(\.stringValue)
-            // Two cards, the existing file first: name, what it is, folder, size, date.
+            // Two cards, the existing file first: name, folder, size, date; no words saying which is which.
             let d = EntryFormatter.shared.decimalSeparator   // the app's decimal separator (a period by default)
-            try expect(Set(["existing · will be replaced", "new", "/to", "/from", "1\(d)0 KB", "date unknown", "1\(d)9 MB"]).isSubset(of: labels)
+            try expect(Set(["/to", "/from", "1\(d)0 KB", "date unknown", "1\(d)9 MB"]).isSubset(of: labels)
+                       && !labels.contains { $0.contains("existing") || $0.contains("replaced") || $0 == "new" }
                        && labels.filter { $0 == "photo.jpg" }.count == 2 && labels.contains { $0.contains("2015") }, "both sides: \(labels)")
             // The existing file's card above the new one's.
             let content = dialog.window!.contentView!
@@ -86,21 +87,31 @@ enum TransferTests {
                 return content.convert(f.frame, from: f.superview).midY
             }
             try expect(y("/to") > y("/from"), "existing first")
-            try expect(!labels.contains { $0.contains("newer") }, "a date unknown: neither is newer")
-            // Both dates known: the newer side says so; this year's dates leave the year out.
+            func colour(_ text: String, in fields: [NSTextField]) -> NSColor? { fields.first { $0.stringValue == text }?.textColor }
+            try expect(colour("date unknown", in: fields) == .secondaryLabelColor
+                       && !fields.contains { $0.stringValue.contains("2015") && $0.textColor == .systemGreen }, "a date unknown: neither is newer")
+            try expect(colour("1\(d)9 MB", in: fields) == .systemGreen && colour("1\(d)0 KB", in: fields) == .secondaryLabelColor,
+                       "sizes differ: the larger is green")
+            // Both dates known: the newer side's date is green; this year's dates leave the year out.
             let older = Date(timeIntervalSinceNow: -3600)
             let both = TransferConflict(source: .local(URL(fileURLWithPath: "/a/b/x.txt")), target: .local(URL(fileURLWithPath: NSHomeDirectory() + "/x.txt")),
                                         sourceSize: 1, sourceDate: Date(), targetSize: 1, targetDate: older)
-            let bothLabels = CommanderTests.allViews(NSTextField.self, in: ConflictDialogController(conflict: both, sizeFormat: .bytes).window!.contentView!)
-                .map(\.stringValue)
+            let bothFields = CommanderTests.allViews(NSTextField.self, in: ConflictDialogController(conflict: both, sizeFormat: .bytes).window!.contentView!)
+            let bothLabels = bothFields.map(\.stringValue)
             try expect(bothLabels.contains("~") && bothLabels.contains("/a/b"), "home folder shortened: \(bothLabels)")
-            try expect(bothLabels.filter { $0.hasSuffix(" · newer") } == ["new · newer"], "the new file is newer: \(bothLabels)")
+            let newDate = ConflictDialogController.dateText(both.sourceDate!), oldDate = ConflictDialogController.dateText(older)
+            try expect(colour(newDate, in: bothFields) == .systemGreen && colour(oldDate, in: bothFields) == .secondaryLabelColor,
+                       "the new file is newer: \(bothLabels)")
+            try expect(!bothFields.contains { $0.stringValue.hasSuffix("bytes") && $0.textColor == .systemGreen }, "same size: neither is green")
             let unknown = TransferConflict(source: .local(URL(fileURLWithPath: "/a/x")), target: .local(URL(fileURLWithPath: "/b/x")),
                                            sourceSize: 1, sourceDate: older, targetSize: nil, targetDate: Date())
-            let unknownLabels = CommanderTests.allViews(NSTextField.self, in: ConflictDialogController(conflict: unknown, sizeFormat: .bytes).window!.contentView!)
-                .map(\.stringValue)
-            try expect(unknownLabels.contains("size unknown") && unknownLabels.contains("existing · will be replaced · newer"),
-                       "the existing file is newer, a size unknown: \(unknownLabels)")
+            let unknownFields = CommanderTests.allViews(NSTextField.self, in: ConflictDialogController(conflict: unknown, sizeFormat: .bytes).window!.contentView!)
+            try expect(colour("size unknown", in: unknownFields) == .secondaryLabelColor
+                       && colour(ConflictDialogController.dateText(unknown.targetDate!), in: unknownFields) == .systemGreen,
+                       "the existing file is newer, a size unknown: \(unknownFields.map(\.stringValue))")
+            try expect(ConflictDialogController.largerSide(source: 2, target: 1) == true && ConflictDialogController.largerSide(source: 1, target: 2) == false
+                       && ConflictDialogController.largerSide(source: 1, target: nil) == nil && ConflictDialogController.largerSide(source: 1, target: 1) == nil,
+                       "larger side")
             try expect(ConflictDialogController.newerSide(source: older, target: Date()) == false
                        && ConflictDialogController.newerSide(source: older, target: older) == nil, "newer side")
             let thisYear = ConflictDialogController.dateText(Date())
