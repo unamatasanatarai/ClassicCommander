@@ -322,6 +322,13 @@ public enum LookAndFilterTests {
             try expect(ActiveButton.isActive(ok), "reset: back to the main action")
             plainCell.showsAsActive = true
             try expect(plainCell.activeOutline(in: plain) == AppWindows.accent, "shown as active (previews)")
+            // The Options accent preview: its outline is the accent being chosen, and its title stays the
+            // label colour (AppKit would draw a title over a bezel colour white, invisible on the white box).
+            try expect(!plainCell.titleIsAppKitWhite(in: plain), "no bezel colour: AppKit's own title")
+            plain.bezelColor = .systemPink
+            try expect(plainCell.activeOutline(in: plain) == .systemPink && plainCell.titleIsAppKitWhite(in: plain),
+                       "a bezel colour: its outline, and the title drawn in the label colour")
+            plain.bezelColor = nil
             plainCell.showsAsActive = false
             // A click on a dialog's button makes it active.
             _ = plainCell.startTracking(at: .zero, in: plain)

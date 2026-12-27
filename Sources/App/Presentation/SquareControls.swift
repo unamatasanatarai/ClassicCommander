@@ -244,7 +244,7 @@ final class SquareButtonCell: NSButtonCell {
     /// other button, which keeps the plain border.
     func activeOutline(in view: NSView) -> NSColor? {
         guard let button = view as? NSButton, !isToggle, showsAsActive || ActiveButton.isActive(button) else { return nil }
-        return isEnabled ? AppWindows.accent : NSColor.secondaryLabelColor
+        return isEnabled ? button.bezelColor ?? AppWindows.accent : NSColor.secondaryLabelColor
     }
 
     /// Whether the focus gets the accent line: toggles always, a push button only where no button is active.
@@ -331,10 +331,12 @@ final class SquareButtonCell: NSButtonCell {
         return super.drawTitle(plain, withFrame: frame, in: view)
     }
 
-    /// AppKit draws the Return button's title, and an "on" push-on/push-off button's, white (for its
-    /// blue bezel): on our light box it is the usual label colour. A colour the button set itself stays.
+    /// AppKit draws the Return button's title, an "on" push-on/push-off button's, and (in the key window)
+    /// a button's with a `bezelColor`, white (for its coloured bezel): on our light box it is the usual
+    /// label colour. A colour the button set itself stays.
     func titleIsAppKitWhite(in view: NSView) -> Bool {
-        (view as? NSButton)?.keyEquivalent == "\r" || (state == .on && !hasOwnTitleColour)
+        let button = view as? NSButton
+        return button?.keyEquivalent == "\r" || ((state == .on || button?.bezelColor != nil) && !hasOwnTitleColour)
     }
 
     /// The usual label colour, dimmed while the button can't be used.
