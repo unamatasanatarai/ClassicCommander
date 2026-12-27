@@ -26,11 +26,7 @@ if [[ -f "$version_file" ]]; then
 fi
 export VERSION="${VERSION:-0.0.0}"
 
-# The BUILD_NUMBER file is the single source of truth for the build number.
-build_num_file="${project_root}/BUILD_NUMBER"
-BUILD_NUMBER=""
-if [[ -f "$build_num_file" ]]; then
-    BUILD_NUMBER="$(<"$build_num_file")"
-    BUILD_NUMBER="${BUILD_NUMBER//[[:space:]]/}"
-fi
+# The build number is the number of commits in HEAD's history: the same on every machine
+# (CI needs the full history: fetch-depth 0) and never committed. 0 outside a Git checkout.
+BUILD_NUMBER="$(git -C "$project_root" rev-list --count HEAD 2>/dev/null || true)"
 export BUILD_NUMBER="${BUILD_NUMBER:-0}"

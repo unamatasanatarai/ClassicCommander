@@ -26,15 +26,6 @@ if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     exit 1
 fi
 
-# Every build increments BUILD_NUMBER; the file is the single source of truth.
-if [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
-    build_number=$((10#$BUILD_NUMBER + 1))
-else
-    build_number=1
-fi
-printf '%s\n' "$build_number" >"$build_num_file"
-export BUILD_NUMBER="$build_number"
-
 build_dir="build"
 app_name="${APP_NAME}"
 bundle_id="${BUNDLE_ID}"
@@ -52,7 +43,7 @@ fi
 if [[ -f "VERSION" ]]; then
     cp "VERSION" "${resources_dir}/VERSION"
 fi
-printf '%s\n' "$build_number" >"${resources_dir}/BUILD_NUMBER"
+printf '%s\n' "$BUILD_NUMBER" >"${resources_dir}/BUILD_NUMBER"
 
 sources=()
 while IFS= read -r file; do

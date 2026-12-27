@@ -1,0 +1,80 @@
+# Builds and attaches the DMG to a release that ggrel published (notes, tag and VERSION bump come
+# from ggrel on the developer's Mac). Run it by hand on a tag to build the DMG as a workflow
+# artifact without touching any release.
+name: Release DMG
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build (e.g. v1.3.0); the DMG becomes a workflow artifact, no release is changed"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-dmg-${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0   # the build number is the commit count
+
+      - name: Check the tag matches VERSION
+        run: |
+          [[ "$(tr -d '[:space:]' < VERSION)" == "${TAG#v}" ]] || { echo "::error::VERSION $(cat VERSION) does not match tag ${TAG}"; exit 1; }
+
+      - name: Test
+        run: |
+          ./scripts/test_cli.sh
+          ./scripts/test.sh
+
+      - name: Build universal DMG
+        run: |
+          mkdir -p build
+          status=0
+          ./scripts/build_dmg.sh 2>build/dmg-stderr.txt || status=$?
+          cat build/dmg-stderr.txt >&2
+          [[ $status -eq 0 ]] || exit $status
+          if grep -q "Finder window layout not applied" build/dmg-stderr.txt; then
+            echo "::warning::The DMG window layout (Finder) was not applied; the DMG works but is unstyled."
+          fi
+
+      - name: Verify the app
+        run: |
+          app="build/ClassicCommander.app"
+          plist="$app/Contents/Info.plist"
+          built="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")"
+          build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")"
+          echo "Version $built, build $build"
+          [[ "$built" == "${TAG#v}" ]] || { echo "::error::App reports $built, expected ${TAG#v}"; exit 1; }
+          [[ "$build" == "$(git rev-list --count HEAD)" ]] || { echo "::error::Build number $build is not the commit count"; exit 1; }
+          for bin in "$app/Contents/MacOS/ClassicCommander" "$app/Contents/Resources/bin/ccmd"; do
+            [[ -f "$bin" ]] || continue
+            archs="$(lipo -archs "$bin")"
+            echo "$bin: $archs"
+            [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]] || { echo "::error::$bin is not universal ($archs)"; exit 1; }
+          done
+
+      - name: Attach the DMG to the release
+        if: github.event_name == 'release'
+        run: gh release upload "$TAG" "build/ClassicCommander-${TAG#v}.dmg" --clobber
+
+      - name: Keep the DMG as a workflow artifact (manual run)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClassicCommander-${{ env.TAG }}-dmg
+          path: build/ClassicCommander-*.dmg
+          retention-days: 7

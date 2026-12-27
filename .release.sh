@@ -2,19 +2,13 @@
 
 # grel release hook
 # https://github.com/unamatasanatarai/gemini-dev-tools/blob/master/ggrel
+#
+# ggrel only writes the release notes, bumps VERSION, tags, pushes and creates the GitHub release.
+# Tests, the universal DMG build and the upload run in GitHub Actions when the release is published:
+# .github/workflows/release.yml. The build number is the commit count (scripts/config.sh), so
+# nothing is committed after the version bump.
 
-if [[ -f "./scripts/config.sh" ]]; then
-    # shellcheck source=./scripts/config.sh
-    source "./scripts/config.sh"
-fi
-
-APP_NAME="${APP_NAME:-ClassicCommander}"
-TEST_CMD="./scripts/test.sh"
-BUILD_CMD="set -euo pipefail
-./scripts/build_dmg.sh
-built=\"\$(/usr/libexec/PlistBuddy -c \"Print :CFBundleShortVersionString\" \"build/${APP_NAME}.app/Contents/Info.plist\")\"
-[[ \"\$built\" == \"\${version}\" ]] || { printf 'Error: Built app reports version %s, expected %s\n' \"\$built\" \"\${version}\" >&2; exit 1; }
-if ! git diff --quiet -- BUILD_NUMBER; then
-    git add -- BUILD_NUMBER && git commit --amend --no-edit
-fi"
-RELEASE_ASSETS=("build/${APP_NAME}-\${version}.dmg")
+APP_NAME="ClassicCommander"
+TEST_CMD=''
+BUILD_CMD=''
+RELEASE_ASSETS=()
