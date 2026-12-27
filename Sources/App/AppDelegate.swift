@@ -141,15 +141,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         mainMenu.addItem(netMenuItem)
         netMenuItem.submenu = buildNetMenu()
 
-        // Debug (UI Gallery) menu: one item, the palette (every window, popup and dialog is there).
-        let galleryMenuItem = NSMenuItem()
-        mainMenu.addItem(galleryMenuItem)
-        let galleryMenu = NSMenu(title: "Debug (UI Gallery)")
-        let paletteItem = NSMenuItem(title: "UI Debug Palette…", action: #selector(UIGallery.showGalleryPalette), keyEquivalent: "u")
-        paletteItem.keyEquivalentModifierMask = [.command, .option, .shift]
-        paletteItem.target = UIGallery.shared
-        galleryMenu.addItem(paletteItem)
-        galleryMenuItem.submenu = galleryMenu
+        // The UI Debug Palette has no menu: it opens from Options → Appearance (top right).
 
         // Window Menu
         let windowMenuItem = NSMenuItem()

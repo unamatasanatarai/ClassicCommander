@@ -55,7 +55,7 @@ public enum L10n {
         "Select": "Zaznacz", "Commands": "Polecenia", "Net": "Sieć", "Show": "Pokaż",
         "Install Command Line Tool": "Zainstaluj narzędzie wiersza poleceń",
         "Uninstall Command Line Tool": "Odinstaluj narzędzie wiersza poleceń",
-        "Debug (UI Gallery)": "Debugowanie (galeria UI)", "UI Debug Palette": "Paleta debugowania UI",
+        "UI Debug Palette": "Paleta debugowania UI", "UI Debug Palette…": "Paleta debugowania UI…",
         "Find Files": "Szukaj plików", "Synchronize Directories": "Synchronizuj katalogi", "Open Terminal Here": "Otwórz terminal tutaj",
         "Open in Finder": "Otwórz w Finderze", "Multi-Rename Tool": "Narzędzie wielokrotnej zmiany nazw", "Pack": "Spakuj",
         "Change Attributes": "Zmień atrybuty", "FTP Connect": "Połącz z FTP", "FTP New Connection": "Nowe połączenie FTP",

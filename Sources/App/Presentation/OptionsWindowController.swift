@@ -38,6 +38,9 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
     }()
     /// "Schemes ▾": save as, rename, delete, import, export.
     private(set) lazy var schemesButton = UI.button("Schemes…", target: self, action: #selector(schemesPressed(_:)))
+    /// Debugging: every window, popup and dialog of the app, from the Appearance page's top right corner.
+    private(set) lazy var paletteButton = UI.button("UI Debug Palette…", target: UIGallery.shared,
+                                                    action: #selector(UIGallery.showGalleryPalette))
     private let previewActive: PanelView
     private let previewInactive: PanelView
     private let previewPair: PreviewPair
@@ -607,7 +610,10 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         controlsPreview.spacing = 10
         controlsPreview.alignment = .centerY
 
-        let stack = NSStackView(views: [title, presetRow, grid, previewLabel, preview, controlsPreview])
+        let titleRow = NSStackView(views: [title, NSView(), paletteButton])
+        titleRow.alignment = .centerY
+
+        let stack = NSStackView(views: [titleRow, presetRow, grid, previewLabel, preview, controlsPreview])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 6
@@ -615,6 +621,7 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         stack.setCustomSpacing(4, after: previewLabel)
         preview.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         controlsPreview.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        titleRow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         return stack
     }
 

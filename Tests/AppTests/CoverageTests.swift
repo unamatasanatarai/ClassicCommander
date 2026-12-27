@@ -1748,15 +1748,22 @@ public enum CoverageTests {
             defer { NSApp.mainMenu = savedMenu }
             app.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
             guard let menu = NSApp.mainMenu else { throw Fail(description: "menu not created") }
-            let galleryItem = menu.items.first { $0.submenu?.title.contains("UI Gallery") == true }
-            try expect(galleryItem != nil, "UI Gallery menu found in main menu")
-            guard let galleryMenu = galleryItem?.submenu else { throw Fail(description: "gallery menu nil") }
-
-            try expect(galleryMenu.items.map(\.title) == ["UI Debug Palette…"], "the menu only opens the palette")
+            // No Debug menu: the palette opens from Options → Appearance, top right.
+            try expect(!menu.items.contains { $0.submenu?.title.contains("Debug") == true }, "no Debug menu")
+            let options = OptionsWindowController(store: SettingsStore(defaults: UserDefaults(suiteName: "cc-palette-\(UUID().uuidString)")!))
+            options.showPage(options.pageIndex(for: "Appearance") ?? 0)
+            options.window!.contentView!.layoutSubtreeIfNeeded()
+            let paletteButton = options.paletteButton, page = paletteButton.superview!.superview!
+            // Its box (alignment rect): a rounded button's frame reaches a few points past what it draws.
+            let buttonFrame = page.convert(paletteButton.alignmentRect(forFrame: paletteButton.frame), from: paletteButton.superview)
+            let fromTop = page.isFlipped ? buttonFrame.minY : page.bounds.height - buttonFrame.maxY
+            try expect(paletteButton.title == "UI Debug Palette…" && abs(buttonFrame.maxX - page.bounds.maxX) < 2 && abs(fromTop) < 2,
+                       "the palette button sits in the page's top right corner: \(buttonFrame) in \(page.bounds)")
 
             let gallery = UIGallery.shared
-            gallery.showGalleryPalette()
+            paletteButton.performClick(nil)
             gallery.showGalleryPalette()   // again: the same palette comes forward
+            options.close()
             guard let palette = gallery.paletteWindow else { throw Fail(description: "no palette") }
             var buttons: [NSButton] = []
             func collect(_ v: NSView) { if let b = v as? NSButton { buttons.append(b) }; v.subviews.forEach(collect) }
