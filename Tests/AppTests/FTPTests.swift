@@ -632,6 +632,8 @@ public enum FTPTests {
             let manager = view.ftp.managerWindow
             manager.present()
             try expect(manager.outline.numberOfRows == 3, "folder + 2 profiles: \(manager.outline.numberOfRows)")
+            try expect(manager.selectedProfile?.id == good.id && manager.connectButton.isEnabled,
+                       "the first connection in the list (inside the folder) is selected on opening")
             manager.reload(select: bad.id)
             manager.connectSelected()
             try expect(manager.window?.isVisible == true && manager.selectedProfile?.id == bad.id, "still open, profile kept")

@@ -45,6 +45,7 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
 
     public func present(newConnection: Bool = false) {
         reload()
+        if selectedProfile == nil { selectFirstProfile() }
         if let window = window { AppWindows.place(window) }
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
@@ -126,6 +127,14 @@ public final class FTPConnectionManagerController: NSWindowController, NSOutline
             let row = outline.row(forItem: node)
             if row >= 0 { outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
         }
+        updateButtons()
+    }
+
+    /// Selects the first saved connection as listed (folders are expanded, so it may sit in one), so
+    /// Return connects straight away. No connections: nothing is selected.
+    private func selectFirstProfile() {
+        guard let row = (0..<outline.numberOfRows).first(where: { (outline.item(atRow: $0) as? Node)?.profileID != nil }) else { return }
+        outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         updateButtons()
     }
 
