@@ -361,15 +361,17 @@ public enum CommandLineTests {
             try expect(std.action(for: KeyCombo(KeyCode.up)) == .cursorUp, "↑ moves the panel cursor")
             try expect(std.action(for: KeyCombo(35, .control), in: .commandLine) == .commandHistoryPrevious, "⌃P is history in the input")
             try expect(std.action(for: KeyCombo(45, .control), in: .commandLine) == .commandHistoryNext, "⌃N is history in the input")
+            try expect(std.action(for: KeyCombo(KeyCode.up), in: .commandLine) == .commandHistoryPrevious
+                       && std.action(for: KeyCombo(KeyCode.down), in: .commandLine) == .commandHistoryNext, "↑ / ↓ too")
             try expect(std.action(for: KeyCombo(45, .control)) == nil, "⌃N does nothing in the panels")
             try expect(std.action(for: KeyCombo(KeyCode.c, .control), in: .commandLine) == .clearCommandLine, "⌃C clears the input")
             try expect(CommandAction.focusCommandLine.scope == .everywhere && CommandAction.copy.scope == .panel, "scopes")
 
             var keys = std
             try expect(keys.add(KeyCombo(35, .control), to: .commandHistoryNext) == .commandHistoryPrevious, "moved within the input")
-            try expect(keys.keys(for: .commandHistoryPrevious).isEmpty, "⌃P left history previous")
+            try expect(keys.keys(for: .commandHistoryPrevious) == [KeyCombo(KeyCode.up)], "⌃P left history previous")
             try expect(keys.add(KeyCombo(KeyCode.down), to: .insertSelectedFiles) == .cursorDown, "a both-places key takes from both")
-            try expect(keys.keys(for: .commandHistoryNext) == [KeyCombo(45, .control), KeyCombo(35, .control)], "history next keeps ⌃N and ⌃P")
+            try expect(keys.keys(for: .commandHistoryNext) == [KeyCombo(45, .control), KeyCombo(35, .control)], "↓ left history next too")
 
             // Saved before the command line existed: a panel action already on ⌃J keeps it.
             let old = try JSONEncoder().encode(["cursorDown": [KeyCombo(KeyCode.j, .control)]])
@@ -388,7 +390,7 @@ public enum CommandLineTests {
             try expect(cell != nil, "Where cell")
             page.select(.commandHistoryNext)
             page.addPressed()
-            page.record(KeyCombo(KeyCode.up))   // ↑ is a panel key (cursor up)
+            page.record(KeyCombo(2))   // d is a panel-only key (page down)
             try expect(page.note.stringValue.contains("in the panels it stays"), "note: \(page.note.stringValue)")
             page.addPressed()
             page.record(KeyCombo(KeyCode.f3, .control))

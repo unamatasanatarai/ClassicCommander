@@ -354,9 +354,9 @@ public struct KeyBindings: Equatable, Codable {
         .executeCommand: [KeyCombo(KeyCode.returnKey), KeyCombo(KeyCode.keypadEnter)],
         .executeInTerminal: [KeyCombo(KeyCode.returnKey, .shift)],
         .autocompleteCommand: [KeyCombo(KeyCode.tab)],
-        // ⌃P / ⌃N, as in a shell.
-        .commandHistoryPrevious: [KeyCombo(35, .control)],
-        .commandHistoryNext: [KeyCombo(45, .control)],
+        // ⌃P / ⌃N, as in a shell, or ↑ / ↓.
+        .commandHistoryPrevious: [KeyCombo(35, .control), KeyCombo(KeyCode.up)],
+        .commandHistoryNext: [KeyCombo(45, .control), KeyCombo(KeyCode.down)],
         .leaveCommandLine: [KeyCombo(KeyCode.escape)],
     ])
 
