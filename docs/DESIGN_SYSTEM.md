@@ -119,7 +119,7 @@ Rules:
   Use the table above. Every token adapts to light and dark appearance on its own.
 - **MUST NOT** use `.systemRed` for errors. Use `AppWindows.errorText` for text and `AppWindows.danger`
   for fills and error icons. *Exception:* colour that encodes data rather than an error state: diff
-  added/removed tints, Synchronize action and state colours, the newer side and the larger size of a conflict card,
+  added/removed tints, Synchronize action and state colours, the newer date and the larger size on a conflict card,
   per-item ✓ / ✗ / ↷ glyphs and done/skipped colours in lists, ANSI colours in command output.
 - **MUST NOT** colour a neutral or successful result green. A status line reads `.secondaryLabelColor`
   (or `.labelColor`) when all is well, `AppWindows.errorText` when it is not.

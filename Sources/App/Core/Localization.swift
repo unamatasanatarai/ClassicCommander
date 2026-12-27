@@ -39,7 +39,7 @@ public enum L10n {
         // Buttons and common words
         "OK": "OK", "Cancel": "Anuluj", "Apply": "Zastosuj", "Close": "Zamknij", "Save": "Zapisz",
         "Delete": "Usuń", "Copy": "Kopiuj", "Move": "Przenieś", "Rename": "Zmień nazwę", "Skip": "Pomiń",
-        "Overwrite": "Nadpisz", "Replace": "Zastąp", "Connect": "Połącz", "Disconnect": "Rozłącz",
+        "Overwrite": "Nadpisz", "With": "Plikiem", "Replace": "Zastąp", "Connect": "Połącz", "Disconnect": "Rozłącz",
         "Export": "Eksportuj", "Import": "Importuj", "Edit": "Edytuj", "View": "Podgląd", "Open": "Otwórz",
         "New": "Nowy", "Search": "Szukaj", "Help": "Pomoc", "Queue (^2)": "Kolejka (^2)", "Unpack": "Rozpakuj",
         "Move to Trash": "Przenieś do Kosza", "Delete Permanently": "Usuń trwale", "Trust": "Zaufaj",

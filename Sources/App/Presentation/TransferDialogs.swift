@@ -251,28 +251,29 @@ final class ConflictDialogController: NSWindowController {
         return source > target
     }
 
-    /// One file as a card: a coloured bar and icon, the name and its folder; size and date on the
-    /// right. The newer side is green (bar, icon, date); so is the larger side's size, when they differ.
-    private func card(_ location: TransferLocation, size: Int64?, date: Date?, newer: Bool, larger: Bool) -> NSView {
-        let tint: NSColor = newer ? .systemGreen : .tertiaryLabelColor
-        let secondary: NSColor = newer ? .systemGreen : .secondaryLabelColor
-
-        let bar = NSView()
-        bar.wantsLayer = true
-        bar.layer?.backgroundColor = tint.cgColor
-        let row = NSStackView(views: [Self.cardIcon(tint), cardText(location), NSView(),
-                                      cardFacts(size: size, date: date, color: secondary, larger: larger)])
+    /// One file as a card under its caption ("Overwrite" or "With"): icon, name and folder; size and
+    /// date on the right. Which file is which is told by the caption alone, so every card looks the
+    /// same; colour only marks a fact that differs: the newer date and the larger size are green.
+    private func card(_ caption: String, _ location: TransferLocation, size: Int64?, date: Date?, newer: Bool, larger: Bool) -> NSView {
+        let row = NSStackView(views: [Self.cardIcon(), cardText(location), NSView(),
+                                      cardFacts(size: size, date: date, newer: newer, larger: larger)])
         row.alignment = .centerY
         row.spacing = 12
-        return Self.cardBox(location, bar: bar, row: row)
+        let box = Self.cardBox(location, row: row)
+        let titled = NSStackView(views: [UI.secondaryLabel(caption), box])
+        titled.orientation = .vertical
+        titled.alignment = .leading
+        titled.spacing = 4
+        box.widthAnchor.constraint(equalTo: titled.widthAnchor).isActive = true
+        return titled
     }
 
-    private static func cardIcon(_ tint: NSColor) -> NSImageView {
+    private static func cardIcon() -> NSImageView {
         let icon = NSImageView()
         if let doc = NSImage(systemSymbolName: "doc", accessibilityDescription: nil) {
             icon.image = doc.withSymbolConfiguration(.init(pointSize: 20, weight: .light)) ?? doc
         }
-        icon.contentTintColor = tint
+        icon.contentTintColor = .tertiaryLabelColor
         icon.widthAnchor.constraint(equalToConstant: 22).isActive = true
         return icon
     }
@@ -299,14 +300,14 @@ final class ConflictDialogController: NSWindowController {
     }
 
     /// Size and date, right-aligned.
-    private func cardFacts(size: Int64?, date: Date?, color secondary: NSColor, larger: Bool) -> NSStackView {
+    private func cardFacts(size: Int64?, date: Date?, newer: Bool, larger: Bool) -> NSStackView {
         // The two cards' sizes and dates stack one above the other: digits all one width, so they compare.
         let sizeLabel = UI.numberLabel(size.map { EntryFormatter.shared.size($0, as: sizeFormat) } ?? "size unknown")
         sizeLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         sizeLabel.textColor = larger ? .systemGreen : .secondaryLabelColor
         let dateLabel = UI.label(date.map { Self.dateText($0) } ?? "date unknown")
         dateLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        dateLabel.textColor = secondary
+        dateLabel.textColor = newer ? .systemGreen : .secondaryLabelColor
         let facts = NSStackView(views: [sizeLabel, dateLabel])
         facts.orientation = .vertical
         facts.alignment = .trailing
@@ -315,7 +316,7 @@ final class ConflictDialogController: NSWindowController {
         return facts
     }
 
-    private static func cardBox(_ location: TransferLocation, bar: NSView, row: NSView) -> NSBox {
+    private static func cardBox(_ location: TransferLocation, row: NSView) -> NSBox {
         let box = NSBox()
         box.boxType = .custom
         box.titlePosition = .noTitle
@@ -325,16 +326,10 @@ final class ConflictDialogController: NSWindowController {
         box.contentViewMargins = .zero
         box.toolTip = location.displayPath
         let content = box.contentView!
-        for v in [bar, row] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            content.addSubview(v)
-        }
+        row.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(row)
         NSLayoutConstraint.activate([
-            bar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            bar.widthAnchor.constraint(equalToConstant: 4),
-            bar.topAnchor.constraint(equalTo: content.topAnchor, constant: 10),
-            bar.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -10),
-            row.leadingAnchor.constraint(equalTo: bar.trailingAnchor, constant: 14),
+            row.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 18),
             row.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
             row.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
             row.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
@@ -345,9 +340,9 @@ final class ConflictDialogController: NSWindowController {
     private func build() -> NSView {
         let newer = Self.newerSide(source: conflict.sourceDate, target: conflict.targetDate)
         let larger = Self.largerSide(source: conflict.sourceSize, target: conflict.targetSize)
-        let existing = card(conflict.target, size: conflict.targetSize, date: conflict.targetDate,
+        let existing = card("Overwrite", conflict.target, size: conflict.targetSize, date: conflict.targetDate,
                             newer: newer == false, larger: larger == false)
-        let incoming = card(conflict.source, size: conflict.sourceSize, date: conflict.sourceDate,
+        let incoming = card("With", conflict.source, size: conflict.sourceSize, date: conflict.sourceDate,
                             newer: newer == true, larger: larger == true)
         let arrow = NSImageView()
         if let down = NSImage(systemSymbolName: "arrow.down", accessibilityDescription: "replaced by") {
@@ -358,7 +353,7 @@ final class ConflictDialogController: NSWindowController {
         // A symbol is a fractional number of points tall; whole points keep the window's height exact,
         // so the margin under the buttons doesn't pick up a stray half point.
         arrowRow.heightAnchor.constraint(equalToConstant: ceil(arrowRow.fittingSize.height)).isActive = true
-        // The existing file, ↓, the one replacing it.
+        // "Overwrite" the existing file, ↓, "With" the one replacing it.
         let files = NSStackView(views: [existing, arrowRow, incoming])
         files.orientation = .vertical
         files.alignment = .centerX

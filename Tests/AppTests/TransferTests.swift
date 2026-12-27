@@ -87,6 +87,8 @@ enum TransferTests {
                 return content.convert(f.frame, from: f.superview).midY
             }
             try expect(y("/to") > y("/from"), "existing first")
+            // Captions say which file is which: "Overwrite" over the existing file, "With" over the new one.
+            try expect(y("Overwrite") > y("/to") && y("/to") > y("With") && y("With") > y("/from"), "captions above their cards")
             func colour(_ text: String, in fields: [NSTextField]) -> NSColor? { fields.first { $0.stringValue == text }?.textColor }
             try expect(colour("date unknown", in: fields) == .secondaryLabelColor
                        && !fields.contains { $0.stringValue.contains("2015") && $0.textColor == .systemGreen }, "a date unknown: neither is newer")
@@ -112,6 +114,22 @@ enum TransferTests {
             try expect(ConflictDialogController.largerSide(source: 2, target: 1) == true && ConflictDialogController.largerSide(source: 1, target: 2) == false
                        && ConflictDialogController.largerSide(source: 1, target: nil) == nil && ConflictDialogController.largerSide(source: 1, target: 1) == nil,
                        "larger side")
+            // Identical files: nothing green, and the cards sit exactly where they do for files that differ.
+            let same = TransferConflict(source: .local(URL(fileURLWithPath: "/a/x")), target: .local(URL(fileURLWithPath: "/b/x")),
+                                        sourceSize: 5, sourceDate: older, targetSize: 5, targetDate: older)
+            func cardFrames(_ conflict: TransferConflict) -> [NSRect] {
+                let content = ConflictDialogController(conflict: conflict, sizeFormat: .bytes).window!.contentView!
+                content.layoutSubtreeIfNeeded()
+                return CommanderTests.allViews(NSBox.self, in: content).filter { $0.boxType == .custom }
+                    .map { content.convert($0.frame, from: $0.superview) }
+            }
+            let sameContent = ConflictDialogController(conflict: same, sizeFormat: .bytes).window!.contentView!
+            let sameFields = CommanderTests.allViews(NSTextField.self, in: sameContent)
+            let sameImages = CommanderTests.allViews(NSImageView.self, in: sameContent)
+            try expect(!sameFields.contains { $0.textColor == .systemGreen } && !sameImages.contains { $0.contentTintColor == .systemGreen }
+                       && Set(["Overwrite", "With"]).isSubset(of: sameFields.map(\.stringValue)), "identical: captions, no colour")
+            let sameFrames = cardFrames(same)
+            try expect(sameFrames.count == 2 && sameFrames == cardFrames(unknown) && sameFrames == cardFrames(both), "cards placed alike: \(sameFrames)")
             try expect(ConflictDialogController.newerSide(source: older, target: Date()) == false
                        && ConflictDialogController.newerSide(source: older, target: older) == nil, "newer side")
             let thisYear = ConflictDialogController.dateText(Date())
