@@ -36,13 +36,17 @@ jobs:
         run: |
           [[ "$(tr -d '[:space:]' < VERSION)" == "${TAG#v}" ]] || { echo "::error::VERSION $(cat VERSION) does not match tag ${TAG}"; exit 1; }
 
+      # Only the command-line tests run here. The Swift suite (scripts/test.sh) needs what a
+      # hosted runner does not give: AppKit popups that return without a mouse (the combo box
+      # list enters a tracking loop and never comes back) and an sshd that accepts the runner
+      # user (every SFTP test ends in connectionLost). It runs on the Mac before a release:
+      # make test / make coverage.
       - name: Test
-        timeout-minutes: 20
-        run: |
-          ./scripts/test_cli.sh
-          ./scripts/test.sh
+        timeout-minutes: 10
+        run: ./scripts/test_cli.sh
 
       - name: Build universal DMG
+        timeout-minutes: 20
         run: |
           mkdir -p build
           status=0
