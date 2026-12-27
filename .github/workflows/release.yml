@@ -67,12 +67,11 @@ jobs:
           want="$(tr -d '[:space:]' < VERSION)"
           [[ "$built" == "$want" ]] || { echo "::error::App reports $built, expected $want"; exit 1; }
           [[ "$build" == "$(git rev-list --count HEAD)" ]] || { echo "::error::Build number $build is not the commit count"; exit 1; }
-          for bin in "$app/Contents/MacOS/ClassicCommander" "$app/Contents/Resources/bin/ccmd"; do
-            [[ -f "$bin" ]] || continue
-            archs="$(lipo -archs "$bin")"
-            echo "$bin: $archs"
-            [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]] || { echo "::error::$bin is not universal ($archs)"; exit 1; }
-          done
+          # The only Mach-O binary; Resources/bin/ccmd is a bash script, which lipo cannot read.
+          bin="$app/Contents/MacOS/ClassicCommander"
+          archs="$(lipo -archs "$bin")"
+          echo "$bin: $archs"
+          [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]] || { echo "::error::$bin is not universal ($archs)"; exit 1; }
 
       - name: Attach the DMG to the release
         if: github.event_name == 'release'
