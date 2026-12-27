@@ -81,13 +81,12 @@ enum ControlsShowcase {
         grid.rowAlignment = .firstBaseline
         for (index, row) in rows.enumerated() {
             guard let label = row.first, let control = row.last else { continue }
-            if control is NSScrollView || control is NSTabView || control is NSBox && (control as? NSBox)?.boxType != .separator {
+            if isTall(control) {
                 // A tall control: its label level with its first line of text.
                 grid.row(at: index).rowAlignment = .none
                 grid.row(at: index).yPlacement = .top
-                let firstLine: CGFloat = control is NSScrollView ? SquareControls.fieldBaseline(for: nil) : control is NSTabView ? 17 : 13
                 grid.cell(for: label)?.yPlacement = .none
-                label.firstBaselineAnchor.constraint(equalTo: control.topAnchor, constant: firstLine).isActive = true
+                label.firstBaselineAnchor.constraint(equalTo: control.topAnchor, constant: firstLine(of: control)).isActive = true
             } else if Self.centredRows.contains((label as? NSTextField)?.stringValue ?? "") {
                 // No text to line up with (a colour, a progress bar, a key, a line): centred on the label.
                 grid.row(at: index).rowAlignment = .none
@@ -95,6 +94,16 @@ enum ControlsShowcase {
             }
         }
         return grid
+    }
+
+    /// Lists, tab views and boxes (not lines): their label goes level with their first line of text.
+    static func isTall(_ control: NSView) -> Bool {
+        control is NSScrollView || control is NSTabView || control is NSBox && (control as? NSBox)?.boxType != .separator
+    }
+
+    /// How far below a tall control's top its first line of text sits.
+    static func firstLine(of control: NSView) -> CGFloat {
+        control is NSScrollView ? SquareControls.fieldBaseline(for: nil) : control is NSTabView ? 17 : 13
     }
 
     /// Rows with no text to line up with (a colour, bars, a key, a line, icons): centred on their label.

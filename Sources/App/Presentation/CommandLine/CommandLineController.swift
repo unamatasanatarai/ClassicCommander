@@ -122,33 +122,37 @@ public final class CommandLineController {
         bar.directoryPath = commander.model.active.isRemote ? "(remote)" : commander.model.active.directory.path
     }
 
+    /// What each command-line action does here; actions not in the table are not the command line's.
+    private static let actionHandlers: [CommandAction: (CommandLineController) -> Void] = [
+        .focusCommandLine: { $0.focusCommandLine() },
+        .showCommandHistory: { $0.toggleHistory() },
+        .insertFileName: { $0.insertFileName() },
+        .insertFullFilePath: { $0.insertFullFilePath() },
+        .insertActivePanelPath: { $0.insertActivePanelPath() },
+        .insertInactivePanelPath: { $0.insertInactivePanelPath() },
+        .insertSelectedFiles: { $0.insertSelectedFiles() },
+        .clearCommandLine: { $0.clearCommandLine() },
+        .toggleCommandLine: { $0.toggleCommandLineShown() },
+        .openCommandBrowser: { $0.openCommandBrowser() },
+        .executeCommand: { $0.execute($0.bar.commandText) },
+        .executeInTerminal: { $0.execute($0.bar.commandText, forceTerminal: true) },
+        .autocompleteCommand: { $0.handleAutocomplete(text: $0.bar.commandText, cursorUTF16: $0.bar.cursorUTF16Offset) },
+        .commandHistoryPrevious: { $0.historyPrevious() },
+        .commandHistoryNext: { $0.historyNext() },
+        .leaveCommandLine: { $0.leaveCommandLine() },
+    ]
+
     public func handle(_ action: CommandAction) -> Bool {
-        switch action {
-        case .focusCommandLine: focusCommandLine()
-        case .showCommandHistory: toggleHistory()
-        case .insertFileName: insertFileName()
-        case .insertFullFilePath: insertFullFilePath()
-        case .insertActivePanelPath: insertActivePanelPath()
-        case .insertInactivePanelPath: insertInactivePanelPath()
-        case .insertSelectedFiles: insertSelectedFiles()
-        case .clearCommandLine: clearCommandLine()
-        case .toggleCommandLine:
-            guard let commander = commander else { return true }
-            var s = commander.settings
-            s.commandLine.showCommandLine.toggle()
-            commander.change(s)
-        case .openCommandBrowser:
-            openCommandBrowser()
-        case .executeCommand: execute(bar.commandText)
-        case .executeInTerminal: execute(bar.commandText, forceTerminal: true)
-        case .autocompleteCommand: handleAutocomplete(text: bar.commandText, cursorUTF16: bar.cursorUTF16Offset)
-        case .commandHistoryPrevious: historyPrevious()
-        case .commandHistoryNext: historyNext()
-        case .leaveCommandLine: leaveCommandLine()
-        default:
-            return false
-        }
+        guard let run = Self.actionHandlers[action] else { return false }
+        run(self)
         return true
+    }
+
+    private func toggleCommandLineShown() {
+        guard let commander = commander else { return }
+        var s = commander.settings
+        s.commandLine.showCommandLine.toggle()
+        commander.change(s)
     }
 
     public func focusCommandLine() {
@@ -271,10 +275,7 @@ public final class CommandLineController {
         guard !trimmed.isEmpty else { return }
 
         let options = commander.settings.commandLine
-        if options.historyEnabled {
-            history.limit = options.historyLimit
-            history.record(trimmed)
-        }
+        recordInHistory(trimmed, options: options)
         clearCommandLine()
 
         let ctx = CommandContext(model: commander.model)
@@ -282,33 +283,53 @@ public final class CommandLineController {
         let mode = ExecutionModeResolver.resolve(trimmed, activeDirectory: workingDir, options: options, shiftPressed: forceTerminal)
 
         switch mode {
-        case .empty:
-            break
         case let .changeDirectory(arg):
             executeChangeDirectory(arg: arg, in: commander)
         case let .internalCommand(name, _):
             executeInternalCommand(name, in: commander)
         case let .userCommand(name, extraArgs):
             executeUserCommand(name: name, extraArgs: extraArgs, context: ctx, options: options, forceTerminal: forceTerminal, commander: commander)
+        default:
+            runExternal(mode, workingDirectory: workingDir, options: options, commander: commander)
+        }
+    }
+
+    private func recordInHistory(_ command: String, options: CommandLineOptions) {
+        guard options.historyEnabled else { return }
+        history.limit = options.historyLimit
+        history.record(command)
+    }
+
+    /// The modes the system runs: an app bundle, a native process with the output window, or Terminal.app
+    /// (`.empty` runs nothing).
+    private func runExternal(_ mode: ExecutionModeResolver.ResolvedMode, workingDirectory: URL, options: CommandLineOptions,
+                             commander: CommanderView) {
+        switch mode {
         case let .appBundle(appURL, appArgs):
             Modal.launch(.run(app: appURL, arguments: appArgs)) { [weak self] err in
                 self?.showError("Failed to launch \(appURL.lastPathComponent): \(err.localizedDescription)")
             }
         case let .nativeProcess(command):
-            runNativeProcess(command: command, workingDirectory: workingDir, options: options, tempFiles: [])
+            runNativeProcess(command: command, workingDirectory: workingDirectory, options: options, tempFiles: [])
         case let .terminalApp(command):
-            let ops = commander.settings.operation
-            let req = TerminalAppRunner.Request(
-                command: command,
-                workingDirectory: workingDir,
-                useNewWindow: options.terminalUseNewWindow,
-                shellPath: options.resolvedShellPath,
-                terminalAppPath: ops.terminalApp,
-                terminalArgumentsTemplate: ops.terminalArguments
-            )
-            TerminalAppRunner.run(req) { [weak self] result in
-                if case let .failure(err) = result { self?.showError(err.message) }
-            }
+            runInTerminal(command, workingDirectory: workingDirectory, options: options, commander: commander)
+        default:
+            break   // `.empty`; the in-app modes never get here: `execute` runs them itself
+        }
+    }
+
+    private func runInTerminal(_ command: String, workingDirectory: URL, options: CommandLineOptions, commander: CommanderView) {
+        let ops = commander.settings.operation
+        let req = TerminalAppRunner.Request(
+            command: command,
+            workingDirectory: workingDirectory,
+            useNewWindow: options.terminalUseNewWindow,
+            shellPath: options.resolvedShellPath,
+            terminalAppPath: ops.terminalApp,
+            terminalArgumentsTemplate: ops.terminalArguments
+        )
+        TerminalAppRunner.run(req) { [weak self] result in
+            if case let .failure(err) = result { self?.showError(err.message) }
         }
     }
 
@@ -364,42 +385,43 @@ public final class CommandLineController {
         case let .error(message):
             showError(message)
         case let .executeUserCommand(userCmd, _, arguments, workingDirectory, mode, tempFiles):
-            let appURL = URL(fileURLWithPath: (userCmd.command as NSString).expandingTildeInPath)
-            var isDir: ObjCBool = false
-            if !forceTerminal && userCmd.command.lowercased().hasSuffix(".app")
-                && FileManager.default.fileExists(atPath: appURL.path, isDirectory: &isDir), isDir.boolValue {
-                Modal.launch(.run(app: appURL, arguments: arguments)) { [weak self] err in
-                    for url in tempFiles { try? FileManager.default.removeItem(at: url) }
-                    self?.showError(err.localizedDescription)
-                }
-                return
-            }
-
-            let fullShell = ([ShellEscaping.quote(userCmd.command)] + arguments.map(ShellEscaping.quote)).joined(separator: " ")
-            let effectiveMode: CommandLineExecutionMode = forceTerminal ? .terminal : mode
             var modOptions = options
-            modOptions.executionMode = effectiveMode
-
-            switch ExecutionModeResolver.resolve(fullShell, activeDirectory: workingDirectory, options: modOptions, shiftPressed: forceTerminal) {
-            case let .terminalApp(cmd):
-                let ops = commander.settings.operation
-                let req = TerminalAppRunner.Request(
-                    command: cmd,
-                    workingDirectory: workingDirectory,
-                    useNewWindow: options.terminalUseNewWindow,
-                    shellPath: options.resolvedShellPath,
-                    terminalAppPath: ops.terminalApp,
-                    terminalArgumentsTemplate: ops.terminalArguments
-                )
-                TerminalAppRunner.run(req) { [weak self] result in
-                    if case let .failure(err) = result { self?.showError(err.message) }
-                }
-            default:
-                runNativeProcess(command: fullShell, workingDirectory: workingDirectory, options: options, tempFiles: tempFiles)
-            }
+            modOptions.executionMode = forceTerminal ? .terminal : mode
+            runUserProgram(userCmd.command, arguments: arguments, workingDirectory: workingDirectory, options: modOptions,
+                           forceTerminal: forceTerminal, tempFiles: tempFiles, commander: commander)
         default:
             break
         }
+    }
+
+    /// Runs a user command's program: an `.app` bundle is launched directly (unless forced into the terminal),
+    /// anything else goes through the shell in the command's execution mode (`options.executionMode`).
+    private func runUserProgram(_ program: String, arguments: [String], workingDirectory: URL, options: CommandLineOptions,
+                                forceTerminal: Bool, tempFiles: [URL], commander: CommanderView) {
+        if !forceTerminal, let appURL = Self.appBundle(named: program) {
+            Modal.launch(.run(app: appURL, arguments: arguments)) { [weak self] err in
+                for url in tempFiles { try? FileManager.default.removeItem(at: url) }
+                self?.showError(err.localizedDescription)
+            }
+            return
+        }
+
+        let fullShell = ([ShellEscaping.quote(program)] + arguments.map(ShellEscaping.quote)).joined(separator: " ")
+        let mode = ExecutionModeResolver.resolve(fullShell, activeDirectory: workingDirectory, options: options, shiftPressed: forceTerminal)
+        if case let .terminalApp(cmd) = mode {
+            runInTerminal(cmd, workingDirectory: workingDirectory, options: options, commander: commander)
+        } else {
+            runNativeProcess(command: fullShell, workingDirectory: workingDirectory, options: options, tempFiles: tempFiles)
+        }
+    }
+
+    /// The `.app` bundle folder a user command's program names, if it is one.
+    private static func appBundle(named program: String) -> URL? {
+        let appURL = URL(fileURLWithPath: (program as NSString).expandingTildeInPath)
+        var isDir: ObjCBool = false
+        guard program.lowercased().hasSuffix(".app"), FileManager.default.fileExists(atPath: appURL.path, isDirectory: &isDir),
+              isDir.boolValue else { return nil }
+        return appURL
     }
 
     private func runNativeProcess(

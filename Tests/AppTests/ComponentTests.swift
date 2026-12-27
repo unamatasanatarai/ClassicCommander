@@ -62,6 +62,7 @@ public enum ComponentTests {
         runButtonRow(testRunner)
         runAlertDetails(testRunner)
         runColumnsInView(testRunner)
+        runSquareDrawing(testRunner)
         runGuard(testRunner)
     }
 
@@ -567,6 +568,180 @@ public enum ComponentTests {
             for row in 0..<tree.outline.numberOfRows {
                 try expect(tree.outline.view(atColumn: 0, row: row, makeIfNecessary: true) != nil, "outline row \(row)")
             }
+        }
+    }
+
+    // MARK: - Square drawing
+
+    /// A view drawn top-down, as controls are (most square parts are drawn both ways up).
+    final class FlippedView: NSView {
+        override var isFlipped: Bool { true }
+    }
+
+    /// Runs `draw` with an offscreen bitmap as the current graphics context.
+    static func offscreen(_ draw: () -> Void) {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 120, pixelsHigh: 60, bitsPerSample: 8, samplesPerPixel: 4,
+                                   hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        draw()
+    }
+
+    static func runSquareDrawing(_ testRunner: (String, () throws -> Void) -> Void) {
+        testRunner("Square drawing: steppers draw either half held, both ways up; the held half follows the mouse") {
+            let frame = NSRect(x: 0, y: 0, width: 19, height: 27)
+            let cell = SquareStepperCell()
+            offscreen {
+                for view in [NSView(frame: frame), FlippedView(frame: frame)] {
+                    for shown in [true, false, nil] as [Bool?] {
+                        cell.shownPressed = shown
+                        cell.draw(withFrame: frame, in: view)
+                    }
+                }
+            }
+            cell.shownPressed = nil
+            try expect(cell.pressedHalf(in: NSView(), middle: 10) == nil, "not tracking: no half held")
+            cell.isHighlighted = true
+            try expect(cell.pressedHalf(in: NSView(), middle: 10) == nil, "no window: no half held")
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let flipped = FlippedView(frame: frame)
+            window.contentView!.addSubview(flipped)
+            try expect(cell.pressedHalf(in: window.contentView!, middle: 50) != nil, "tracking: the half under the mouse")
+            try expect(cell.pressedHalf(in: flipped, middle: 10) != nil, "tracking, top-down: the half under the mouse")
+        }
+
+        testRunner("Square drawing: select boxes and pull-downs draw both ways up; a menu-less or bare cell picks nothing") {
+            let frame = NSRect(x: 0, y: 0, width: 100, height: 26)
+            let cell = SquarePopUpButtonCell(textCell: "", pullsDown: false)
+            cell.addItems(withTitles: ["One", "Two"])
+            offscreen {
+                for view in [NSView(frame: frame), FlippedView(frame: frame)] {
+                    for pullsDown in [false, true] {
+                        cell.pullsDown = pullsDown
+                        cell.drawBezel(withFrame: frame, in: view)
+                    }
+                }
+                cell.isBordered = false
+                cell.drawBezel(withFrame: frame, in: NSView(frame: frame))   // AppKit's own
+            }
+            cell.pullsDown = false
+            let saved = Modal.pickedFromSelect
+            defer { Modal.pickedFromSelect = saved }
+            Modal.pickedFromSelect = { $0.items[1] }
+            cell.showOwnMenu(in: frame, of: NSView(frame: frame))   // not a control: no action to send
+            try expect(cell.selectedItem?.title == "Two", "picked: \(cell.selectedItem?.title ?? "-")")
+            let bare = SquarePopUpButtonCell(textCell: "", pullsDown: false)
+            bare.menu = nil
+            bare.showOwnMenu(in: frame, of: NSView(frame: frame))
+            try expect(bare.selectedItem == nil, "no menu: nothing picked")
+        }
+
+        testRunner("Square drawing: segments with labels and icons, enabled or not, both ways up") {
+            let frame = NSRect(x: 0, y: 0, width: 120, height: 24)
+            let cell = SquareSegmentedCell()
+            cell.segmentStyle = .smallSquare
+            cell.segmentCount = 3
+            cell.setLabel("Text", forSegment: 0)
+            let template = NSImage(size: NSSize(width: 10, height: 10))
+            template.isTemplate = true
+            cell.setImage(template, forSegment: 1)
+            cell.setImage(NSImage(size: NSSize(width: 10, height: 10)), forSegment: 2)
+            cell.setEnabled(false, forSegment: 2)
+            cell.trackingMode = .selectAny
+            cell.setSelected(true, forSegment: 0)
+            cell.setSelected(true, forSegment: 2)   // selected but disabled: grey, not the accent
+            offscreen {
+                for view in [NSView(frame: frame), FlippedView(frame: frame)] { cell.draw(withFrame: frame, in: view) }
+                cell.font = nil   // the system font
+                cell.drawSegmentLabel("Text", in: frame, colour: .labelColor, flipped: false)
+            }
+            try expect(SquareSegmentedCell.segmentColour(selected: true, enabled: false) == .white, "selected: white")
+            try expect(SquareSegmentedCell.segmentColour(selected: false, enabled: true) == .labelColor, "enabled: label colour")
+            try expect(SquareSegmentedCell.segmentColour(selected: false, enabled: false) == .tertiaryLabelColor, "disabled: dimmed")
+        }
+
+        testRunner("Square drawing: round buttons keep AppKit's bezel; toggles' titles and icon buttons' icons both ways up") {
+            let frame = NSRect(x: 0, y: 0, width: 100, height: 24)
+            let round = SquareButtonCell(textCell: "")
+            round.bezelStyle = .circular
+            let toggle = SquareButtonCell(textCell: "Toggle")
+            toggle.setButtonType(.switch)
+            let icon = SquareButtonCell(textCell: "Icon")
+            icon.bezelStyle = .rounded
+            icon.isBordered = true
+            let template = NSImage(size: NSSize(width: 10, height: 10))
+            template.isTemplate = true
+            icon.image = template
+            icon.imagePosition = .imageLeft
+            try expect(toggle.isToggle && icon.drawsSquareBox && !round.drawsSquareBox, "a toggle, a square icon button, a round one")
+            offscreen {
+                round.drawBezel(withFrame: frame, in: NSView(frame: frame))
+                for view in [NSView(frame: frame), FlippedView(frame: frame)] {
+                    _ = toggle.drawTitle(toggle.attributedTitle, withFrame: frame, in: view)
+                }
+                icon.drawImage(template, withFrame: NSRect(x: 4, y: 4, width: 10, height: 10), in: NSView(frame: frame))   // beside its title
+            }
+        }
+
+        testRunner("Square drawing: boxes off half points land on whole points") {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            // (Controls themselves are moved onto whole points (`WholePoints`): a plain view can sit on half ones.)
+            let half = NSView()
+            window.contentView!.addSubview(half)
+            for height: CGFloat in [SquareControls.boxHeight, 30] {
+                half.frame = NSRect(x: 10.5, y: 10.5, width: 80, height: height)
+                let box = half.convert(SquareControls.bezelRect(half.bounds, in: half), to: nil)
+                try expect(!SquareControls.isHalf(box.minX) && !SquareControls.isHalf(box.minY), "on whole points: \(box)")
+                try expect(box.height == (height == SquareControls.boxHeight ? height : height + 1), "as tall, or half a point more each way: \(box)")
+            }
+            let plain = NSView(frame: NSRect(x: 0, y: 0.5, width: 80, height: 30))
+            window.contentView!.addSubview(plain)
+            let box = SquareControls.uniformBox(plain.bounds, height: SquareControls.boxHeight, in: plain)
+            try expect(box.height == SquareControls.boxHeight && !SquareControls.isHalf(plain.convert(box, to: nil).minY), "upright view: \(box)")
+        }
+
+        testRunner("Square drawing: menu shortcuts drawn lit, plain and disabled") {
+            let copy = NSMenuItem(title: "Copy", action: nil, keyEquivalent: "c")
+            let paste = NSMenuItem(title: "Paste", action: nil, keyEquivalent: "v")
+            let cut = NSMenuItem(title: "Cut", action: nil, keyEquivalent: "x")
+            cut.isEnabled = false
+            let view = HeldMenuView(items: [copy, paste, cut], minWidth: 200)
+            view.highlighted = 0
+            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try expect(copy.keyEquivalentLabel == "⌘C", "shortcut shown: \(copy.keyEquivalentLabel)")
+        }
+
+        testRunner("Square drawing: the real pop-up menu opens with its item lit, and nothing without a window") {
+            let saved = Modal.poppedUp
+            defer { Modal.poppedUp = saved }
+            Modal.poppedUp = nil
+            let menu = NSMenu()
+            let first = NSMenuItem(title: "First", action: nil, keyEquivalent: "")
+            first.isEnabled = true
+            menu.autoenablesItems = false
+            menu.addItem(first)
+            Modal.popUp(menu, at: .zero, in: NSView())   // no window: nothing shown
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let esc = { NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                         characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)! }
+            for item in [first, nil] {
+                NSApp.postEvent(esc(), atStart: true)   // closes the menu
+                Modal.popUp(menu, at: NSPoint(x: 10, y: 10), in: window.contentView!, selecting: item)
+            }
+            try expect(menu.items.count == 1, "the menu is left as it was")
+        }
+
+        testRunner("Square drawing: form grid rows with no views or a label that is not text") {
+            let grid = ControlsShowcase.formGrid([[], [NSView(), NSView()]])
+            try expect(grid.numberOfRows == 2, "both rows: \(grid.numberOfRows)")
         }
     }
 

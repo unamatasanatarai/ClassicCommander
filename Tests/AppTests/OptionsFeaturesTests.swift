@@ -437,6 +437,22 @@ public enum OptionsFeaturesTests {
             try expect(options?.overwriteFiles == false && options?.moveToTrash == true, "overwrite off")
         }
 
+        testRunner("Options: hints name a command's keys, and say nothing of keys the user unbound") {
+            let suite = "OptFeat-\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let store = SettingsStore(defaults: defaults)
+            let options = OptionsWindowController(store: store)
+            defer { options.window?.close() }
+            let bound = options.autoRefreshRadios.first?.title ?? ""
+            try expect(bound.hasPrefix("Off (press "), "the refresh keys named: \(bound)")
+            var unbound = store.settings
+            unbound.keys = KeyBindings([:])
+            store.save(unbound)
+            let none = options.autoRefreshRadios.first?.title ?? ""
+            try expect(none == "Off (manual refresh only)", "no keys, no shortcut named: \(none)")
+        }
+
         testRunner("Options: the new pages, the language choice, saved and exported") {
             defer { L10n.language = .english }
             let suite = "OptFeat-\(UUID().uuidString)"

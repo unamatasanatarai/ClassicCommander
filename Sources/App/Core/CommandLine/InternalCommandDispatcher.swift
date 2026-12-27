@@ -108,7 +108,7 @@ public enum InternalCommandDispatcher {
         let unquoted = ShellEscaping.tokenize(trimmed).first ?? trimmed
 
         let targetURL: URL
-        if unquoted.isEmpty || unquoted == "~" {
+        if ["", "~"].contains(unquoted) {   // bare `cd` goes home, like `cd ~`
             targetURL = FileManager.default.homeDirectoryForCurrentUser
         } else if unquoted == "-" {
             guard let prev = previousDirectory else {

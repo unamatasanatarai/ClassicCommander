@@ -196,19 +196,21 @@ public final class CommandLineBarView: NSView, NSTextFieldDelegate {
         if let editor = inputField.currentEditor() {
             let range = editor.selectedRange
             let current = inputField.stringValue as NSString
-            let prefix = current.substring(to: range.location)
-            let needsLeadingSpace = !prefix.isEmpty && !prefix.hasSuffix(" ") && !prefix.hasSuffix("\t")
-            let insertion = (needsLeadingSpace ? " " : "") + text
-            let updated = current.replacingCharacters(in: range, with: insertion)
-            inputField.stringValue = updated
+            let insertion = Self.separated(text, after: current.substring(to: range.location))
+            inputField.stringValue = current.replacingCharacters(in: range, with: insertion)
             let newPos = range.location + (insertion as NSString).length
             editor.selectedRange = NSRange(location: newPos, length: 0)
         } else {
             let current = inputField.stringValue
-            let needsLeadingSpace = !current.isEmpty && !current.hasSuffix(" ") && !current.hasSuffix("\t")
-            inputField.stringValue = current + (needsLeadingSpace ? " " : "") + text
+            inputField.stringValue = current + Self.separated(text, after: current)
         }
         onTextEdited?()
+    }
+
+    /// `text` with a space in front when it would otherwise run into the word before it.
+    private static func separated(_ text: String, after prefix: String) -> String {
+        let needsLeadingSpace = !prefix.isEmpty && !prefix.hasSuffix(" ") && !prefix.hasSuffix("\t")
+        return (needsLeadingSpace ? " " : "") + text
     }
 
     public var anchorViewForPopovers: NSView { inputField }

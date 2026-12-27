@@ -435,7 +435,8 @@ public enum ZipArchive {
             idx = next
         }
         guard fields.count == 7, idx < line.endIndex else { return nil }
-        let pathStart = line[idx].isWhitespace ? line.index(after: idx) : idx
+        // idx is where the seventh field ended, so it is the whitespace before the name: skip it.
+        let pathStart = line.index(after: idx)
         return pathStart < line.endIndex ? (fields, pathStart) : nil
     }
 

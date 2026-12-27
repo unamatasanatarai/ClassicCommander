@@ -31,28 +31,35 @@ enum Translator {
     /// Every label, button title, menu choice, segment and placeholder under `view`.
     static func translate(_ view: NSView) {
         if view.identifier == keepAsIs { return }
+        if let list = view as? PageList { list.relabel(); return }
+        // Their rows are data (file names, commands), never interface text.
+        if view is NSTableView || view is NSTextView { return }
+        translateOwnTexts(view)
+        for sub in view.subviews { translate(sub) }
+    }
+
+    /// The control's own texts (not its subviews').
+    private static func translateOwnTexts(_ view: NSView) {
         switch view {
-        case let list as PageList:
-            list.relabel()
-            return
         case let popup as NSPopUpButton:
             if let menu = popup.menu { translate(menu) }
             popup.synchronizeTitleAndSelectedItem()
         case let segments as NSSegmentedControl:
             translateSegments(segments)
         case let button as NSButton:
-            if !button.title.isEmpty, (button.cell as? SquareButtonCell)?.hasOwnTitleColour != true {
-                let new = translated(button.title, for: button)
-                if new != button.title { button.title = new }
-            }
+            translateButton(button)
         case let field as NSTextField:
             translateField(field)
-        case is NSTableView, is NSTextView:
-            return   // their rows are data (file names, commands), never interface text
         default:
             break
         }
-        for sub in view.subviews { translate(sub) }
+    }
+
+    /// A button's title, unless it names its own colour (the green → / red ≠ toggles: symbols, not words).
+    private static func translateButton(_ button: NSButton) {
+        guard !button.title.isEmpty, (button.cell as? SquareButtonCell)?.hasOwnTitleColour != true else { return }
+        let new = translated(button.title, for: button)
+        if new != button.title { button.title = new }
     }
 
     private static func translateSegments(_ segments: NSSegmentedControl) {

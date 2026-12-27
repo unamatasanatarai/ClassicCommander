@@ -61,6 +61,10 @@ public enum ZipArchiveTests {
 
             try expect(entries[2].path == "symlink_name", "Symlink entry should parse")
             try expect(entries[3].path == "unknown.bin" && entries[3].size == 42, "? entry with invalid date")
+            let noPath = ["-rw-r--r--  2.0 unx      5",                                  // fewer than seven fields
+                          "-rw-r--r--  2.0 unx      5 bx stor 20240501.123045",          // seven fields, no name
+                          "-rw-r--r--  2.0 unx      5 bx stor 20240501.123045 "]         // only the space before a name
+            try expect(ZipArchive.parseZipInfo(noPath.joined(separator: "\n")).isEmpty, "lines without a name skipped")
         }
 
         testRunner("ZipArchive: pack, entries(in:), extractToTemp, unpack") {

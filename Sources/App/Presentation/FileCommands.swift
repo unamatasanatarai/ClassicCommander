@@ -314,9 +314,7 @@ public final class FileCommands {
         var planned: [(TransferPlanner.Source, TransferLocation)] = []
         for (entry, pair) in zip(items, pairs) {
             if let problem = TransferTarget.problem(pair.0, pair.1, move: move) { problems.append(problem); continue }
-            // A symbolic link is copied or moved as the link (it has no data), never as what it points to.
-            planned.append((TransferPlanner.Source(location: .local(pair.0), isFolder: entry.kind == .directory && !entry.isSymlink,
-                                                   size: entry.isSymlink ? 0 : entry.size ?? 0, modified: entry.modified), .local(pair.1)))
+            planned.append((Self.localSource(entry, at: pair.0), .local(pair.1)))
         }
         if !problems.isEmpty {
             var report = OperationReport()
@@ -325,6 +323,12 @@ public final class FileCommands {
         }
         let title = "\(verb) \(Self.describe(items)) → \(create?.path ?? pairs.first?.1.deletingLastPathComponent().path ?? "")"
         return (planned, create, title)
+    }
+
+    /// A symbolic link is copied or moved as the link (it has no data), never as what it points to.
+    private static func localSource(_ entry: FileEntry, at url: URL) -> TransferPlanner.Source {
+        TransferPlanner.Source(location: .local(url), isFolder: entry.kind == .directory && !entry.isSymlink,
+                               size: entry.isSymlink ? 0 : entry.size ?? 0, modified: entry.modified)
     }
 
     private func transferFromZip(

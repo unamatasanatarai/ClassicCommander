@@ -73,16 +73,17 @@ enum ActiveButton {
     static func handleReturn(_ event: NSEvent, in window: NSWindow) -> Bool {
         guard event.keyCode == KeyCode.returnKey || event.keyCode == KeyCode.keypadEnter else { return false }
         let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
-        let responder = window.firstResponder
-        if responder is NSTableView { return false }
-        if let text = responder as? NSTextView, !text.isFieldEditor {
-            // A text area: Return types a new line, ⌘Return presses the button.
-            guard mods == [.command] else { return false }
-        } else if !mods.isEmpty {
-            return false
-        }
+        if keyIsLeft(to: window.firstResponder, modifiers: mods) { return false }
         guard let button = active(in: window) else { return false }
         if button.isEnabled { button.performClick(nil) }
         return true
+    }
+
+    /// Return with these modifiers belongs to the focused control: a list's, a text area's (a new
+    /// line; ⌘Return still presses the button), or any modified Return elsewhere.
+    private static func keyIsLeft(to responder: NSResponder?, modifiers mods: NSEvent.ModifierFlags) -> Bool {
+        if responder is NSTableView { return true }
+        if let text = responder as? NSTextView, !text.isFieldEditor { return mods != [.command] }
+        return !mods.isEmpty
     }
 }

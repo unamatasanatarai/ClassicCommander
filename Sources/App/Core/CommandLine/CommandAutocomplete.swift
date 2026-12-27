@@ -75,55 +75,28 @@ public enum CommandAutocomplete {
         let commandName: String?
     }
 
+    /// The word the caret is in (from its start up to the caret, quotes and escapes as typed) and the first word
+    /// of the line, which picks commands vs paths and `cd`'s folders-only completion.
     private static func extractToken(from prefix: String) -> TokenInfo {
-        var inSingle = false
-        var inDouble = false
-        var escaped = false
-        var tokenStartIndex = prefix.startIndex
-        var tokenCount = 0
-        var inToken = false
-        var firstCommand: String?
-
-        var idx = prefix.startIndex
-        while idx < prefix.endIndex {
-            let ch = prefix[idx]
-            if escaped {
-                escaped = false
-            } else if ch == "\\" && !inSingle {
-                escaped = true
-                if !inToken { inToken = true; tokenStartIndex = idx }
-            } else if ch == "'" && !inDouble {
-                inSingle.toggle()
-                if !inToken { inToken = true; tokenStartIndex = idx }
-            } else if ch == "\"" && !inSingle {
-                inDouble.toggle()
-                if !inToken { inToken = true; tokenStartIndex = idx }
-            } else if ch.isWhitespace && !inSingle && !inDouble {
-                if inToken {
-                    let tok = String(prefix[tokenStartIndex..<idx])
-                    if tokenCount == 0 { firstCommand = unquote(tok) }
-                    tokenCount += 1
-                    inToken = false
-                }
-                tokenStartIndex = prefix.index(after: idx)
-            } else {
-                if !inToken {
-                    inToken = true
-                    tokenStartIndex = idx
-                }
+        let chars = Array(prefix)
+        var words: [String] = []   // the finished words before the caret's
+        var start: Int?            // where the word being typed starts; nil between words
+        for (offset, c) in ShellEscaping.scanQuoting(prefix).enumerated() {
+            if !(c.bare && c.ch.isWhitespace) {
+                start = start ?? offset
+                continue
             }
-            idx = prefix.index(after: idx)
+            if let wordStart = start { words.append(String(chars[wordStart..<offset])) }
+            start = nil
         }
-
-        let rawToken = inToken ? String(prefix[tokenStartIndex...]) : ""
-        let startUTF16 = (String(prefix[..<tokenStartIndex]) as NSString).length
-        let isFirst = (tokenCount == 0)
+        let tokenStart = start ?? chars.count
+        let rawToken = String(chars[tokenStart...])
         return TokenInfo(
-            tokenStartUTF16: startUTF16,
+            tokenStartUTF16: String(chars[..<tokenStart]).utf16.count,
             rawToken: rawToken,
             unescapedToken: unquote(rawToken),
-            isFirstToken: isFirst,
-            commandName: isFirst ? nil : firstCommand
+            isFirstToken: words.isEmpty,
+            commandName: words.first.map(unquote)
         )
     }
 
@@ -155,33 +128,32 @@ public enum CommandAutocomplete {
         var results: [Candidate] = []
 
         // 1. Internal `cm_` and user `em_` commands.
-        for name in InternalCommandDispatcher.allInternalCommands.map(\.name) where name.lowercased().hasPrefix(lowerQuery) {
-            if seen.insert(name).inserted {
-                results.append(Candidate(display: name, insertion: name, isDirectory: false))
-            }
-        }
-        for cmd in userCommands {
-            let name = cmd.canonicalName
-            if name.lowercased().hasPrefix(lowerQuery), seen.insert(name).inserted {
-                results.append(Candidate(display: name, insertion: name, isDirectory: false))
-            }
+        let commandNames = InternalCommandDispatcher.allInternalCommands.map(\.name) + userCommands.map(\.canonicalName)
+        for name in commandNames where name.lowercased().hasPrefix(lowerQuery) && seen.insert(name).inserted {
+            results.append(Candidate(display: name, insertion: name, isDirectory: false))
         }
 
         // 2. Executables on PATH (only when query is non-empty to avoid huge scans on bare Tab).
         if !query.isEmpty {
-            let pathEnv = environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
-            for dir in pathEnv.split(separator: ":").map(String.init) {
-                guard let items = try? FileManager.default.contentsOfDirectory(atPath: dir) else { continue }
-                for item in items where item.hasPrefix(query) {
-                    let full = (dir as NSString).appendingPathComponent(item)
-                    if FileManager.default.isExecutableFile(atPath: full), seen.insert(item).inserted {
-                        results.append(Candidate(display: item, insertion: item, isDirectory: false))
-                    }
-                }
+            for item in executablesOnPath(matching: query, environment: environment) where seen.insert(item).inserted {
+                results.append(Candidate(display: item, insertion: item, isDirectory: false))
             }
         }
 
         return results.sorted { $0.display.localizedStandardCompare($1.display) == .orderedAscending }
+    }
+
+    /// Names of the executables in the `PATH` folders that start with `query`, in `PATH` order.
+    private static func executablesOnPath(matching query: String, environment: [String: String]) -> [String] {
+        let pathEnv = environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+        var found: [String] = []
+        for dir in pathEnv.split(separator: ":").map(String.init) {
+            guard let items = try? FileManager.default.contentsOfDirectory(atPath: dir) else { continue }
+            found += items.filter {
+                $0.hasPrefix(query) && FileManager.default.isExecutableFile(atPath: (dir as NSString).appendingPathComponent($0))
+            }
+        }
+        return found
     }
 
     private static func completePaths(
@@ -189,37 +161,7 @@ public enum CommandAutocomplete {
         activeDirectory: URL,
         directoriesOnly: Bool
     ) -> [Candidate] {
-        let unescaped = unquote(prefix)
-        let hasTildePrefix = unescaped.hasPrefix("~")
-        let expanded = (unescaped as NSString).expandingTildeInPath
-
-        let searchDir: URL
-        let namePrefix: String
-        let displayDirPrefix: String
-
-        if unescaped.isEmpty {
-            searchDir = activeDirectory
-            namePrefix = ""
-            displayDirPrefix = ""
-        } else if unescaped.hasSuffix("/") {
-            searchDir = ShellEscaping.resolvePath(unescaped, relativeTo: activeDirectory)
-            namePrefix = ""
-            displayDirPrefix = unescaped
-        } else {
-            let ns = unescaped as NSString
-            let dirPart = ns.deletingLastPathComponent
-            namePrefix = ns.lastPathComponent
-            if dirPart.isEmpty {
-                searchDir = activeDirectory
-                displayDirPrefix = ""
-            } else {
-                searchDir = ShellEscaping.resolvePath(dirPart, relativeTo: activeDirectory)
-                displayDirPrefix = dirPart.hasSuffix("/") ? dirPart : dirPart + "/"
-            }
-        }
-        _ = expanded
-        _ = hasTildePrefix
-
+        let (searchDir, namePrefix, displayDirPrefix) = searchLocation(unquote(prefix), activeDirectory: activeDirectory)
         guard let contents = try? FileManager.default.contentsOfDirectory(
             at: searchDir,
             includingPropertiesForKeys: [.isDirectoryKey],
@@ -227,21 +169,37 @@ public enum CommandAutocomplete {
         ) else {
             return []
         }
-
-        let showHidden = namePrefix.hasPrefix(".")
-        var candidates: [Candidate] = []
-        for url in contents {
-            let name = url.lastPathComponent
-            if !showHidden && name.hasPrefix(".") { continue }
-            if !namePrefix.isEmpty && !name.hasPrefix(namePrefix) { continue }
-            let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-            if directoriesOnly && !isDir { continue }
-            let display = name + (isDir ? "/" : "")
-            let insertion = displayDirPrefix + name + (isDir ? "/" : "")
-            candidates.append(Candidate(display: display, insertion: insertion, isDirectory: isDir))
+        let candidates = contents.compactMap {
+            pathCandidate($0, namePrefix: namePrefix, displayDirPrefix: displayDirPrefix, directoriesOnly: directoriesOnly)
         }
-
         return candidates.sorted { $0.display.localizedStandardCompare($1.display) == .orderedAscending }
+    }
+
+    /// Where to list and what to match for a typed path: the folder to read, the start of the name typed after
+    /// its last `/`, and the folder part as typed (kept in front of each completion).
+    private static func searchLocation(_ typed: String, activeDirectory: URL) -> (dir: URL, namePrefix: String, displayPrefix: String) {
+        if typed.isEmpty { return (activeDirectory, "", "") }
+        if typed.hasSuffix("/") { return (ShellEscaping.resolvePath(typed, relativeTo: activeDirectory), "", typed) }
+        let ns = typed as NSString
+        let dirPart = ns.deletingLastPathComponent
+        if dirPart.isEmpty { return (activeDirectory, ns.lastPathComponent, "") }
+        return (ShellEscaping.resolvePath(dirPart, relativeTo: activeDirectory), ns.lastPathComponent,
+                dirPart.hasSuffix("/") ? dirPart : dirPart + "/")
+    }
+
+    /// One folder entry as a completion, or nil when it doesn't match what was typed.
+    private static func pathCandidate(_ url: URL, namePrefix: String, displayDirPrefix: String, directoriesOnly: Bool) -> Candidate? {
+        let name = url.lastPathComponent
+        guard nameMatches(name, typed: namePrefix) else { return nil }
+        let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+        guard isDir || !directoriesOnly else { return nil }
+        let slash = isDir ? "/" : ""
+        return Candidate(display: name + slash, insertion: displayDirPrefix + name + slash, isDirectory: isDir)
+    }
+
+    /// Starts with what was typed; hidden (dot) names only once a dot is typed.
+    private static func nameMatches(_ name: String, typed namePrefix: String) -> Bool {
+        (namePrefix.hasPrefix(".") || !name.hasPrefix(".")) && (namePrefix.isEmpty || name.hasPrefix(namePrefix))
     }
 
     private static func formatInsertion(_ value: String, originalPrefix: String, isDirectory: Bool) -> String {

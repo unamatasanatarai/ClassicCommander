@@ -38,28 +38,13 @@ public enum ExecutionModeResolver {
         shiftPressed: Bool = false
     ) -> ResolvedMode {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return .empty }
-
+        // Blank input has no tokens; anything else has at least one (`''` is an empty word).
         let tokens = ShellEscaping.tokenize(trimmed)
         guard let first = tokens.first else { return .empty }
-        let lowerFirst = first.lowercased()
 
-        // 1. Internal `cd` (only standalone `cd` without shell operators like `&&`, `;`, `|`)
-        if lowerFirst == "cd" && options.synchronizeCdWithActivePanel && !containsShellOperators(trimmed) {
-            let arg = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
-            return .changeDirectory(argument: arg)
-        }
-
-        // 2. Internal `cm_` commands
-        if lowerFirst.hasPrefix("cm_") {
-            let arg = String(trimmed.dropFirst(first.count)).trimmingCharacters(in: .whitespaces)
-            return .internalCommand(name: first, arguments: arg)
-        }
-
-        // 3. User-defined `em_` commands
-        if lowerFirst.hasPrefix("em_") {
-            let arg = String(trimmed.dropFirst(first.count)).trimmingCharacters(in: .whitespaces)
-            return .userCommand(name: first, arguments: arg)
+        // 1–3. `cd`, `cm_` and `em_` are handled inside the app.
+        if let builtIn = builtInMode(trimmed, first: first, options: options) {
+            return builtIn
         }
 
         // 4. Direct .app bundle launch (e.g. `/Applications/Calculator.app`)
@@ -72,31 +57,51 @@ public enum ExecutionModeResolver {
             return .terminalApp(command: trimmed)
         }
 
-        // 6. User-defined execution rules
-        let basename = URL(fileURLWithPath: first).lastPathComponent.lowercased()
-        if let rule = options.executionRules.first(where: {
-            let ruleCmd = $0.command.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return ruleCmd == lowerFirst || ruleCmd == basename
-        }) {
-            switch rule.mode {
-            case .normal: return .nativeProcess(command: trimmed)
-            case .terminal: return .terminalApp(command: trimmed)
-            case .automatic: break
-            }
-        }
+        // 6–7. A user execution rule, else the global execution mode.
+        return configuredMode(trimmed, tokens: tokens, options: options)
+    }
 
-        // 7. Global execution mode preference
-        switch options.executionMode {
+    /// Native process or Terminal.app, as a user execution rule or the global execution mode says; Automatic
+    /// sends interactive programs to the terminal.
+    private static func configuredMode(_ trimmed: String, tokens: [String], options: CommandLineOptions) -> ResolvedMode {
+        switch ruleMode(for: tokens[0], options: options) ?? options.executionMode {
         case .normal:
             return .nativeProcess(command: trimmed)
         case .terminal:
             return .terminalApp(command: trimmed)
         case .automatic:
-            if requiresInteractiveTerminal(tokens: tokens, rawCommand: trimmed) {
-                return .terminalApp(command: trimmed)
-            }
-            return .nativeProcess(command: trimmed)
+            let interactive = requiresInteractiveTerminal(tokens: tokens, rawCommand: trimmed)
+            return interactive ? .terminalApp(command: trimmed) : .nativeProcess(command: trimmed)
         }
+    }
+
+    /// Internal `cd` (only standalone `cd` without shell operators like `&&`, `;`, `|`), internal `cm_` commands and
+    /// user-defined `em_` commands; nil for anything the system runs.
+    private static func builtInMode(_ trimmed: String, first: String, options: CommandLineOptions) -> ResolvedMode? {
+        let lowerFirst = first.lowercased()
+        if lowerFirst == "cd" && options.synchronizeCdWithActivePanel && !containsShellOperators(trimmed) {
+            return .changeDirectory(argument: String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces))
+        }
+        let arguments = String(trimmed.dropFirst(first.count)).trimmingCharacters(in: .whitespaces)
+        if lowerFirst.hasPrefix("cm_") {
+            return .internalCommand(name: first, arguments: arguments)
+        }
+        if lowerFirst.hasPrefix("em_") {
+            return .userCommand(name: first, arguments: arguments)
+        }
+        return nil
+    }
+
+    /// The mode a user execution rule sets for this command (matched by name or by path's last part); nil when
+    /// no rule matches or the rule says Automatic, so the global mode decides.
+    private static func ruleMode(for first: String, options: CommandLineOptions) -> CommandLineExecutionMode? {
+        let lowerFirst = first.lowercased()
+        let basename = URL(fileURLWithPath: first).lastPathComponent.lowercased()
+        let rule = options.executionRules.first {
+            let ruleCmd = $0.command.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return ruleCmd == lowerFirst || ruleCmd == basename
+        }
+        return rule?.mode == .automatic ? nil : rule?.mode
     }
 
     /// Checks whether `first` points to an existing macOS `.app` bundle directory.
@@ -121,36 +126,20 @@ public enum ExecutionModeResolver {
         if knownInteractiveCommands.contains(cmd) {
             return true
         }
-        if let flags = interpreterFlagsWithNonInteractiveExecution[cmd] {
-            let args = Array(tokens.dropFirst())
-            if args.contains("-i") || args.contains("--interactive") {
-                return true
-            }
-            if args.isEmpty {
-                return true
-            }
-            // If any flag is a non-interactive flag or there is a non-option script argument, run normally.
-            let hasNonInteractiveArg = args.contains { arg in
-                flags.contains(arg) || !arg.hasPrefix("-")
-            }
-            return !hasNonInteractiveArg
+        guard let flags = interpreterFlagsWithNonInteractiveExecution[cmd] else { return false }
+        return interpreterIsInteractive(arguments: Array(tokens.dropFirst()), nonInteractiveFlags: flags)
+    }
+
+    /// An interpreter is interactive when asked (`-i`), when started bare, or when given only option flags that
+    /// neither run code nor print and exit (a non-interactive flag or a script argument runs normally).
+    private static func interpreterIsInteractive(arguments args: [String], nonInteractiveFlags flags: Set<String>) -> Bool {
+        if args.contains("-i") || args.contains("--interactive") || args.isEmpty {
+            return true
         }
-        return false
+        return !args.contains { flags.contains($0) || !$0.hasPrefix("-") }
     }
 
     private static func containsShellOperators(_ command: String) -> Bool {
-        var inSingle = false
-        var inDouble = false
-        var escaped = false
-        for ch in command {
-            if escaped { escaped = false; continue }
-            if ch == "\\" && !inSingle { escaped = true; continue }
-            if ch == "'" && !inDouble { inSingle.toggle(); continue }
-            if ch == "\"" && !inSingle { inDouble.toggle(); continue }
-            if !inSingle && !inDouble && (ch == "|" || ch == ";" || ch == "&" || ch == ">" || ch == "<") {
-                return true
-            }
-        }
-        return false
+        ShellEscaping.scanQuoting(command).contains { $0.bare && "|;&><".contains($0.ch) }
     }
 }

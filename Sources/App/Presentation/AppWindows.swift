@@ -337,16 +337,21 @@ enum AppWindows {
     /// Segmented controls and search (or other rounded) fields take AppKit's square styles; buttons,
     /// pop-ups and combo boxes draw square themselves (`SquareControls`).
     static func squareCorners(of view: NSView) {
-        if let field = view as? NSTextField { matchControlFont(field) }
+        if let field = view as? NSTextField { squareField(field) }
         if let grid = view as? NSGridView { alignOnBaselines(grid) }
         if let stack = view as? NSStackView { alignOnBaselines(stack) }
-        if let secure = view as? NSSecureTextField { SquareSecureTextField.adopt(secure) }
         if let scroll = view as? NSScrollView { SquareScrollBorder.adopt(scroll) }
         if let segments = view as? NSSegmentedControl, segments.segmentStyle != .smallSquare {
             segments.segmentStyle = .smallSquare
         }
-        if let field = view as? NSTextField, field.isBezeled, field.bezelStyle != .squareBezel,
-           field.bezelStyle == .roundedBezel || field is NSSearchField {
+    }
+
+    /// A text field in the controls' font; secure fields draw square themselves, search and rounded
+    /// fields take AppKit's square bezel.
+    static func squareField(_ field: NSTextField) {
+        matchControlFont(field)
+        if let secure = field as? NSSecureTextField { SquareSecureTextField.adopt(secure) }
+        if field.isBezeled, field.bezelStyle != .squareBezel, field.bezelStyle == .roundedBezel || field is NSSearchField {
             field.bezelStyle = .squareBezel
         }
     }

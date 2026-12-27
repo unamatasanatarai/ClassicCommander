@@ -276,6 +276,139 @@ public enum CommandLineUITests {
             try expect(CommandLineOptionsPage.parseRules("git=terminal, bad, x=nope") == [CommandExecutionRule(command: "git", mode: .terminal)], "rules")
             options.window?.close()
         }
+
+        testRunner("Command line UI: every command-line action, forced terminal runs, ANSI colours, spacing, saves, Options states") {
+            defer { reset() }
+            let dir = try CoverageTests.tempDir("CmdActions")
+            defer { try? FileManager.default.removeItem(at: dir) }
+            try Data("x".utf8).write(to: dir.appendingPathComponent("f.txt"))
+            let (window, view) = CoverageTests.windowed(dir)
+            defer { window.close() }
+            view.leftView.model.focus(name: "f.txt", visibleRows: 20)
+            let cl = view.commandLine
+            let bar = cl.bar
+            var s = view.settings
+            s.commandLine.userCommands = [UserDefinedCommand(name: "em_one", command: "/bin/echo"),
+                                          UserDefinedCommand(name: "em_app", command: "/System/Applications/Utilities/Terminal.app")]
+            view.settings = s
+            cl.history.clear()
+            cl.history.record("ls")
+            bar.needsLayout = true
+            window.layoutIfNeeded()   // places the input field the history list opens from
+
+            // Every action the command line owns runs through `handle`; the rest are not its own.
+            let actions: [CommandAction] = [.focusCommandLine, .showCommandHistory, .showCommandHistory, .commandHistoryPrevious,
+                                            .commandHistoryNext, .clearCommandLine, .insertFileName, .insertFullFilePath,
+                                            .insertActivePanelPath, .insertInactivePanelPath, .insertSelectedFiles]
+            for action in actions {
+                try expect(cl.handle(action), "\(action) handled")
+            }
+            try expect(bar.commandText.hasPrefix("f.txt ") && bar.commandText.contains(dir.path), "insertions: \(bar.commandText)")
+            try expect(cl.handle(.clearCommandLine) && bar.commandText.isEmpty, "cleared")
+            let entries = cl.history.entries
+            try expect(cl.handle(.executeCommand) && cl.handle(.executeInTerminal) && cl.history.entries == entries, "an empty line runs nothing")
+            bar.setText("zzqq-no-such-program")
+            try expect(cl.handle(.autocompleteCommand) && bar.commandText == "zzqq-no-such-program", "nothing to complete")
+            bar.setText("")
+            let shown = view.settings.commandLine.showCommandLine
+            try expect(cl.handle(.toggleCommandLine) && view.settings.commandLine.showCommandLine != shown, "toggled")
+            try expect(cl.handle(.toggleCommandLine) && view.settings.commandLine.showCommandLine == shown, "toggled back")
+            try expect(cl.handle(.openCommandBrowser) && cl.browserWindow != nil, "browser opened")
+            cl.browserWindow?.window?.close()
+            try expect(cl.handle(.leaveCommandLine), "Esc in an empty line")
+            try expect(!cl.handle(.refresh), "not a command-line action")
+
+            // Run in the terminal: an em_ app goes to the terminal too, and a run that works reports nothing.
+            var requests: [String] = []
+            TerminalAppRunner.runOverride = { requests.append($0.command); return .success(()) }
+            bar.setText("em_app")
+            _ = cl.handle(.executeInTerminal)
+            bar.setText("ls")
+            _ = cl.handle(.executeInTerminal)
+            try expect(requests == ["/System/Applications/Utilities/Terminal.app", "ls"], "terminal runs: \(requests)")
+
+            // History off: nothing recorded. An app that fails to start still has its %L list removed.
+            s = view.settings
+            s.commandLine.historyEnabled = false
+            s.commandLine.userCommands.append(UserDefinedCommand(name: "em_list", command: "/System/Applications/Utilities/Terminal.app", parameters: "%L"))
+            view.settings = s
+            let recorded = cl.history.entries
+            CoverageTests.answer(.alertFirstButtonReturn)
+            Modal.launchFailure = FTPError.timeout
+            cl.execute("em_list")
+            Modal.launchFailure = nil
+            try expect(cl.history.entries == recorded, "history off: nothing recorded")
+            s.commandLine.userCommands.removeLast()
+            view.settings = s
+
+            // Insertions get a space after a word, none after a space or a tab; editing or not.
+            bar.setText("ls")
+            bar.focusInput()
+            bar.insertAtCursor("x")
+            try expect(bar.commandText == "ls x", "spaced: \(bar.commandText)")
+            let lone = CommandLineBarView()
+            for (before, after) in [("ls", "ls a"), ("ls ", "ls a"), ("ls\t", "ls\ta"), ("", "a")] {
+                lone.setText(before)
+                lone.insertAtCursor("a")
+                try expect(lone.commandText == after, "appended to \(before): \(lone.commandText)")
+            }
+
+            // ANSI colours: SGR codes, bold on / off, default colour, bright, unknown codes, resets.
+            let out = CommandOutputWindowController(command: "colours")
+            out.appendOutput("\u{1B}[31mr\u{1B}[1;32mg\u{1B}[22;39md\u{1B}[90mk\u{1B}[37mw\u{1B}[34m\u{1B}[5mb\u{1B}[mz", isError: false)
+            out.appendOutput("\u{1B}[33my\u{1B}[0mE", isError: true)
+            guard let text = findView(NSTextView.self, in: out.window!.contentView!)?.textStorage else { throw Fail(description: "no output text") }
+            try expect(text.string == "rgdkwbzyE", "text: \(text.string)")
+            let colours = (0..<text.length).map { text.attribute(.foregroundColor, at: $0, effectiveRange: nil) as? NSColor }
+            let expected: [NSColor] = [.systemRed, .systemGreen, .textColor, .darkGray, .textColor, .systemBlue, .textColor, .systemYellow, .systemRed]
+            try expect(colours == expected, "colours: \(colours)")
+            let bold = (0..<text.length).map {
+                (text.attribute(.font, at: $0, effectiveRange: nil) as? NSFont)?.fontDescriptor.symbolicTraits.contains(.bold) == true
+            }
+            try expect(bold == [false, true, false, false, false, false, false, false, false], "bold: \(bold)")
+
+            // The Command Browser: no name saves nothing; with no row selected Save adds a command.
+            func field(_ placeholder: String, in view: NSView) -> NSTextField? {
+                if let found = view as? NSTextField, found.placeholderString == placeholder { return found }
+                return view.subviews.lazy.compactMap { field(placeholder, in: $0) }.first
+            }
+            cl.openCommandBrowser()
+            guard let browser = cl.browserWindow, let content = browser.window?.contentView,
+                  let table = findView(NSTableView.self, in: content), let name = field("em_mycommand", in: content) else {
+                throw Fail(description: "no browser")
+            }
+            table.deselectAll(nil)
+            name.stringValue = "  "
+            send(browser, "saveCommand")
+            try expect(view.settings.commandLine.userCommands.count == 2, "a nameless command is not saved")
+            name.stringValue = "added"
+            send(browser, "saveCommand")
+            try expect(view.settings.commandLine.userCommands.map(\.name) == ["em_one", "em_app", "em_added"],
+                       "added: \(view.settings.commandLine.userCommands.map(\.name))")
+            send(browser, "cancelClicked")
+
+            // Options page: every switch follows the options, on and off.
+            let page = CommandLineOptionsPage(options: .standard)
+            var flipped = CommandLineOptions.standard
+            flipped.showCommandLine.toggle()
+            flipped.historyEnabled.toggle()
+            flipped.autocompleteEnabled.toggle()
+            flipped.keepOutputWindowOpen.toggle()
+            flipped.synchronizeCdWithActivePanel.toggle()
+            flipped.terminalUseNewWindow.toggle()
+            flipped.workingDirectoryMode = .custom
+            page.options = flipped
+            func checkbox(_ title: String, in view: NSView) -> NSButton? {
+                if let found = view as? NSButton, found.title == title { return found }
+                return view.subviews.lazy.compactMap { checkbox(title, in: $0) }.first
+            }
+            for (title, on) in [("Show command line", flipped.showCommandLine), ("Command history", flipped.historyEnabled),
+                                ("Synchronize cd with active panel", flipped.synchronizeCdWithActivePanel)] {
+                try expect(checkbox(title, in: page)?.state == (on ? .on : .off), "\(title) follows the options")
+            }
+            page.options = .standard
+            try expect(checkbox("Show command line", in: page)?.state == (CommandLineOptions.standard.showCommandLine ? .on : .off), "and back")
+        }
     }
 
     // MARK: - Process and terminal runners

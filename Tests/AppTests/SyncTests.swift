@@ -367,6 +367,22 @@ public enum SyncTests {
             dialog.window?.close()
         }
 
+        testRunner("Diff viewer: w wraps lines and w again unwraps them; ⌥W is not w") {
+            let savedWrap = DiffWindowController.wrapsLinesByDefault
+            defer { DiffWindowController.wrapsLinesByDefault = savedWrap }
+            DiffWindowController.wrapsLinesByDefault = false
+            let diff = DiffWindowController(leftTitle: "/a", rightTitle: "/b")
+            defer { diff.window?.close() }
+            diff.show(.text(TextDiff(left: ["a", String(repeating: "wrap me ", count: 80)], right: ["a", "b"])))
+            func w(_ flags: NSEvent.ModifierFlags = []) -> NSEvent {
+                NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                                 context: nil, characters: "w", charactersIgnoringModifiers: "w", isARepeat: false, keyCode: 13)!
+            }
+            try expect(diff.handleKey(w()) && diff.wrapsLines, "w wraps")
+            try expect(!diff.handleKey(w(.option)) && diff.wrapsLines, "⌥W is not taken")
+            try expect(diff.handleKey(w()) && !diff.wrapsLines, "w again unwraps")
+        }
+
         testRunner("Text diff: aligned rows, changed/added/removed, blocks, binary files") {
             let d = TextDiff(left: ["a", "b", "c", "d", "e"], right: ["a", "B", "c", "e", "f"])
             try expect(d.rows.map(\.kind) == [.same, .changed, .same, .removed, .same, .added], "\(d.rows.map(\.kind))")

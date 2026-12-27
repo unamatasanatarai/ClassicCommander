@@ -236,31 +236,32 @@ public final class CommandOutputWindowController: NSWindowController {
         return NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
     }
 
+    /// Foreground colours of the SGR colour codes (normal and bright: the same colour here).
+    private static let sgrColors: [Int: NSColor] = [
+        30: .darkGray, 90: .darkGray,
+        31: .systemRed, 91: .systemRed,
+        32: .systemGreen, 92: .systemGreen,
+        33: .systemYellow, 93: .systemYellow,
+        34: .systemBlue, 94: .systemBlue,
+        35: .systemPurple, 95: .systemPurple,
+        36: .systemTeal, 96: .systemTeal,
+    ]
+
+    /// Applies `ESC[…m` codes; an empty list (`ESC[m`) resets like `0`. White (37, 97) and default (39) use
+    /// the stream's own colour; unknown codes are ignored.
     private func applySGR(_ codes: String, defaultColor: NSColor) {
         let parts = codes.split(separator: ";").compactMap { Int($0) }
-        if parts.isEmpty {
-            currentForeground = defaultColor
-            currentBold = false
-            return
-        }
-        for code in parts {
+        for code in parts.isEmpty ? [0] : parts {
             switch code {
             case 0:
                 currentForeground = defaultColor
                 currentBold = false
-            case 1:
-                currentBold = true
-            case 22:
-                currentBold = false
-            case 30, 90: currentForeground = .darkGray
-            case 31, 91: currentForeground = .systemRed
-            case 32, 92: currentForeground = .systemGreen
-            case 33, 93: currentForeground = .systemYellow
-            case 34, 94: currentForeground = .systemBlue
-            case 35, 95: currentForeground = .systemPurple
-            case 36, 96: currentForeground = .systemTeal
-            case 37, 97, 39: currentForeground = defaultColor
-            default: break
+            case 1, 22:
+                currentBold = code == 1
+            case 37, 97, 39:
+                currentForeground = defaultColor
+            default:
+                if let color = Self.sgrColors[code] { currentForeground = color }
             }
         }
     }

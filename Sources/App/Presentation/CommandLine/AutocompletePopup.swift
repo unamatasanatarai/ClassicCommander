@@ -68,10 +68,11 @@ public final class AutocompletePopup: NSObject, NSTableViewDataSource, NSTableVi
     /// (Options → Shortcuts) do the same.
     func handle(_ combo: KeyCombo) -> Bool {
         let bound = keyBindings.action(for: combo, in: .commandLine)
-        if combo == KeyCombo(KeyCode.down) || bound == .commandHistoryNext { moveSelection(delta: 1); return true }
-        if combo == KeyCombo(KeyCode.up) || bound == .commandHistoryPrevious { moveSelection(delta: -1); return true }
-        let accepts = [KeyCode.returnKey, KeyCode.keypadEnter, KeyCode.tab].contains(combo.keyCode)
-        if accepts || bound == .autocompleteCommand || bound == .executeCommand {
+        if let delta = CommandHistoryPopover.listStep(combo, bound) {
+            moveSelection(delta: delta)
+            return true
+        }
+        if Self.accepts(combo, bound) {
             acceptSelected()
             return true
         }
@@ -80,6 +81,12 @@ public final class AutocompletePopup: NSObject, NSTableViewDataSource, NSTableVi
             return true
         }
         return false
+    }
+
+    /// ↩, Enter or ⇥, or the complete / run key, takes the selected completion.
+    private static func accepts(_ combo: KeyCombo, _ bound: CommandAction?) -> Bool {
+        [KeyCode.returnKey, KeyCode.keypadEnter, KeyCode.tab].contains(combo.keyCode)
+            || bound == .autocompleteCommand || bound == .executeCommand
     }
 
     private func moveSelection(delta: Int) {

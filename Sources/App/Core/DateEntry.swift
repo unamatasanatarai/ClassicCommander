@@ -22,15 +22,17 @@ public struct DateEntry: Equatable {
     public init(date: Date, parts: [DatePart], separator: String, calendar: Calendar = .current) {
         self.init(parts: parts, separator: separator)
         let c = calendar.dateComponents([.year, .month, .day], from: date)
-        segments = self.parts.map { part in
-            switch part {
-            case .yyyy: return String(format: "%04d", c.year ?? 0)
-            case .yy: return String(format: "%02d", (c.year ?? 0) % 100)
-            case .mm: return String(format: "%02d", c.month ?? 0)
-            case .m: return String(c.month ?? 0)
-            case .dd: return String(format: "%02d", c.day ?? 0)
-            case .d: return String(c.day ?? 0)
-            }
+        let values: [DatePart.Kind: Int] = [.year: c.year ?? 0, .month: c.month ?? 0, .day: c.day ?? 0]
+        segments = self.parts.map { Self.format(values[$0.kind] ?? 0, as: $0) }
+    }
+
+    /// `value` padded as `part` says ("03", "3"); a two-digit year keeps only its last two digits.
+    private static func format(_ value: Int, as part: DatePart) -> String {
+        switch part {
+        case .yyyy: return String(format: "%04d", value)
+        case .yy: return String(format: "%02d", value % 100)
+        case .mm, .dd: return String(format: "%02d", value)
+        case .m, .d: return String(value)
         }
     }
 
@@ -86,93 +88,135 @@ public struct DateEntry: Equatable {
         var (segment, offset) = position(of: range.location)
         var freshPart = fresh
         if range.length > 0 {
-            for i in 0..<3 {
-                let s = start(of: i), digits = Array(segments[i])
-                let from = max(0, range.location - s), to = min(digits.count, range.location + range.length - s)
-                if from < to { segments[i] = String(digits[..<from] + digits[to...]) }
-            }
+            deleteDigits(in: range)
             (segment, offset) = position(of: range.location)
             freshPart = nil
         }
+        // Key by key; the caret (segment, offset) and the fresh part move along with each.
         for ch in typed {
             if ch.isASCIIDigit {
-                if freshPart == segment {
-                    segments[segment] = ""
-                    offset = 0
-                }
-                freshPart = nil
-                var digits = Array(segments[segment])
-                if digits.count >= Self.maxLength(parts[segment]) {
-                    if offset < digits.count {
-                        digits[offset] = ch                       // full: types over
-                    } else if segment < 2 {
-                        segment += 1                              // full and at its end: the next part, afresh
-                        digits = [ch]
-                        offset = 0
-                    } else {
-                        continue                                  // the year is full
-                    }
-                } else {
-                    digits.insert(ch, at: offset)
-                }
-                segments[segment] = String(digits)
-                offset += 1
-                if segment < 2, offset == segments[segment].count, Self.isComplete(segments[segment], parts[segment]) {
-                    segment += 1
-                    offset = 0
-                    freshPart = segment
-                }
-            } else if freshPart == segment, offset == 0, segment > 0 {
-                continue                                          // "15." : the caret moved on by itself; this is that "."
-            } else if !ch.isLetter, !segments[segment].isEmpty, segment < 2 {
-                segment += 1                                      // a separator typed: the next part
-                offset = 0
-                freshPart = segment
+                typeDigit(ch, segment: &segment, offset: &offset, freshPart: &freshPart)
+            } else {
+                typeNonDigit(ch, segment: &segment, offset: &offset, freshPart: &freshPart)
             }
         }
         return (start(of: segment) + offset, freshPart)
+    }
+
+    /// The digits inside `range` removed; the separators stay.
+    private mutating func deleteDigits(in range: NSRange) {
+        for i in 0..<3 {
+            let s = start(of: i), digits = Array(segments[i])
+            let from = max(0, range.location - s), to = min(digits.count, range.location + range.length - s)
+            if from < to { segments[i] = String(digits[..<from] + digits[to...]) }
+        }
+    }
+
+    /// One digit typed at the caret.
+    private mutating func typeDigit(_ ch: Character, segment: inout Int, offset: inout Int, freshPart: inout Int?) {
+        if freshPart == segment {
+            segments[segment] = ""
+            offset = 0
+        }
+        freshPart = nil
+        var digits = Array(segments[segment])
+        if digits.count < Self.maxLength(parts[segment]) {
+            digits.insert(ch, at: offset)
+        } else if offset < digits.count {
+            digits[offset] = ch                               // full: types over
+        } else if segment < 2 {
+            segment += 1                                      // full and at its end: the next part, afresh
+            digits = [ch]
+            offset = 0
+        } else {
+            return                                            // the year is full
+        }
+        segments[segment] = String(digits)
+        offset += 1
+        moveOnIfComplete(segment: &segment, offset: &offset, freshPart: &freshPart)
+    }
+
+    /// A day or month just completed with the caret at its end: the caret on to the next part, fresh.
+    private func moveOnIfComplete(segment: inout Int, offset: inout Int, freshPart: inout Int?) {
+        if segment < 2, offset == segments[segment].count, Self.isComplete(segments[segment], parts[segment]) {
+            segment += 1
+            offset = 0
+            freshPart = segment
+        }
+    }
+
+    /// Anything but a digit typed: a separator moves on to the next part, a letter is ignored.
+    private func typeNonDigit(_ ch: Character, segment: inout Int, offset: inout Int, freshPart: inout Int?) {
+        if freshPart == segment, offset == 0, segment > 0 {
+            return                                            // "15." : the caret moved on by itself; this is that "."
+        } else if !ch.isLetter, !segments[segment].isEmpty, segment < 2 {
+            segment += 1                                      // a separator typed: the next part
+            offset = 0
+            freshPart = segment
+        }
     }
 
     /// The part `segment` raised or lowered by one (↑/↓), wrapping within its range; an empty part
     /// starts from `today`'s value.
     public mutating func step(_ segment: Int, by delta: Int, today: Date = Date(), calendar: Calendar = .current) {
         guard (0..<3).contains(segment) else { return }
-        let part = parts[segment]
+        let part = parts[segment], high = Self.highest(part.kind)
         let now = calendar.dateComponents([.year, .month, .day], from: today)
-        let value: Int, low: Int, high: Int
-        switch part.kind {
-        case .year: (value, low, high) = (fullYear(Int(segments[segment]) ?? (now.year ?? 2000), today: today, calendar: calendar), 1, 9999)
-        case .month: (value, low, high) = (Int(segments[segment]) ?? (now.month ?? 1), 1, 12)
-        case .day: (value, low, high) = (Int(segments[segment]) ?? (now.day ?? 1), 1, 31)
-        }
+        var value = Int(segments[segment]) ?? Self.current(part.kind, in: now)
+        if part.kind == .year { value = fullYear(value, today: today, calendar: calendar) }
         var next = value + delta
-        if next > high { next = low } else if next < low { next = high }
-        switch part {
-        case .yyyy: segments[segment] = String(format: "%04d", next)
-        case .yy: segments[segment] = String(format: "%02d", next % 100)
-        case .mm, .dd: segments[segment] = String(format: "%02d", next)
-        case .m, .d: segments[segment] = String(next)
+        if next > high { next = 1 } else if next < 1 { next = high }
+        segments[segment] = Self.format(next, as: part)
+    }
+
+    /// The highest value of a part (the lowest is 1).
+    private static func highest(_ kind: DatePart.Kind) -> Int {
+        switch kind {
+        case .year: return 9999
+        case .month: return 12
+        case .day: return 31
+        }
+    }
+
+    /// Today's value of a part, where an empty part starts from.
+    private static func current(_ kind: DatePart.Kind, in now: DateComponents) -> Int {
+        switch kind {
+        case .year: return now.year ?? 2000
+        case .month: return now.month ?? 1
+        case .day: return now.day ?? 1
         }
     }
 
     /// The date typed, or nil while it is incomplete or no such day exists (31.02). A year of one or
     /// two digits is the nearest one with a century (`fullYear`).
     public func date(today: Date = Date(), calendar: Calendar = .current) -> Date? {
-        var year: Int?, month: Int?, day: Int?
+        // The parts are always one year, one month and one day (init), so each is set below; a 0 left
+        // over would be no date anyway.
+        var year = 0, month = 0, day = 0
         for (part, digits) in zip(parts, segments) {
-            guard let n = Int(digits) else { return nil }
+            let n = part.kind == .year ? typedYear(digits, today: today, calendar: calendar) : Int(digits)
+            guard let n else { return nil }
             switch part.kind {
-            case .year:
-                guard digits.count != 3 else { return nil }        // "202": still being typed
-                year = digits.count <= 2 ? fullYear(n, today: today, calendar: calendar) : n
+            case .year: year = n
             case .month: month = n
             case .day: day = n
             }
         }
-        guard let y = year, let m = month, let d = day, (1...9999).contains(y),
-              let date = calendar.date(from: DateComponents(year: y, month: m, day: d)) else { return nil }
+        return Self.validDate(year: year, month: month, day: day, calendar: calendar)
+    }
+
+    /// The year part read: nil while it is empty or still being typed ("202").
+    private func typedYear(_ digits: String, today: Date, calendar: Calendar) -> Int? {
+        guard let n = Int(digits), digits.count != 3 else { return nil }
+        return digits.count <= 2 ? fullYear(n, today: today, calendar: calendar) : n
+    }
+
+    /// That day, or nil when the calendar has no such day (31.02, year 0): it would roll over.
+    private static func validDate(year: Int, month: Int, day: Int, calendar: Calendar) -> Date? {
+        guard (1...9999).contains(year),
+              let date = calendar.date(from: DateComponents(year: year, month: month, day: day)) else { return nil }
         let back = calendar.dateComponents([.year, .month, .day], from: date)
-        return back.year == y && back.month == m && back.day == d ? date : nil
+        return back.year == year && back.month == month && back.day == day ? date : nil
     }
 
     /// A year below 100 read as the nearest one with a century: within the next 20 years, else the

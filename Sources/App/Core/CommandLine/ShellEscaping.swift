@@ -28,49 +28,43 @@ public enum ShellEscaping {
     }
 
     /// Splits a command string into shell-like tokens, respecting single quotes, double quotes, and backslashes.
+    /// A quoted empty word (`''`) is still a token.
     public static func tokenize(_ input: String) -> [String] {
         var tokens: [String] = []
-        var current = ""
-        var inSingle = false
-        var inDouble = false
-        var escaped = false
-        var hasToken = false
+        var inWord = false
+        for (ch, syntax, bare) in scanQuoting(input) {
+            let inside = !(bare && ch.isWhitespace)
+            if inside && !inWord { tokens.append("") }
+            if inside && !syntax { tokens[tokens.count - 1].append(ch) }
+            inWord = inside
+        }
+        return tokens
+    }
 
+    /// Reads `input` the way the shell reads quotes, one entry per character: `syntax` is an unescaped quote that
+    /// opens or closes, or an escaping backslash (none of them part of the word); `bare` is outside quotes, not
+    /// escaped and not syntax — where whitespace splits words and `|`, `;`, `&` are operators.
+    /// Tokenizing, completion and operator detection all read quotes through this one walk, so they agree.
+    static func scanQuoting(_ input: String) -> [(ch: Character, syntax: Bool, bare: Bool)] {
+        var scanned: [(ch: Character, syntax: Bool, bare: Bool)] = []
+        var quote: Character?   // the open quote, if any
+        var escaped = false
         for ch in input {
             if escaped {
-                current.append(ch)
+                scanned.append((ch, false, false))
                 escaped = false
-                hasToken = true
                 continue
             }
-            if ch == "\\" && !inSingle {
-                escaped = true
-                hasToken = true
-                continue
-            }
-            if ch == "'" && !inDouble {
-                inSingle.toggle()
-                hasToken = true
-                continue
-            }
-            if ch == "\"" && !inSingle {
-                inDouble.toggle()
-                hasToken = true
-                continue
-            }
-            if ch.isWhitespace && !inSingle && !inDouble {
-                if hasToken {
-                    tokens.append(current)
-                    current = ""
-                    hasToken = false
-                }
-                continue
-            }
-            current.append(ch)
-            hasToken = true
+            let syntax = isQuotingSyntax(ch, inside: quote)
+            scanned.append((ch, syntax, !syntax && quote == nil))
+            if ch == "\\" { escaped = syntax } else if syntax { quote = quote == nil ? ch : nil }
         }
-        if hasToken { tokens.append(current) }
-        return tokens
+        return scanned
+    }
+
+    /// A backslash escapes except inside single quotes; a quote opens when none is open and closes its own kind.
+    private static func isQuotingSyntax(_ ch: Character, inside quote: Character?) -> Bool {
+        ch == "\\" ? quote != "'" : (ch == "'" || ch == "\"") && (quote == nil || quote == ch)
     }
 }
 
@@ -115,36 +109,23 @@ public enum MacroExpander {
     }
 
     private struct TemplatePart {
-        let text: String
+        var text: String
         let isWhitespace: Bool
     }
 
+    /// Splits the template into words and the whitespace runs between them, kept as written. Unlike the shell
+    /// there are no backslash escapes here: a quote only closes on its own kind, and whitespace inside counts as text.
     private static func splitTemplatePreservingWhitespace(_ template: String) -> [TemplatePart] {
         var parts: [TemplatePart] = []
-        var current = ""
-        var currentIsSpace: Bool?
-        var inQuotes = false
-        var quoteChar: Character = "\""
-
+        var quote: Character?   // the open quote, if any
         for ch in template {
-            if (ch == "\"" || ch == "'") {
-                if !inQuotes {
-                    inQuotes = true
-                    quoteChar = ch
-                } else if quoteChar == ch {
-                    inQuotes = false
-                }
+            if quote == ch { quote = nil } else if quote == nil, "\"'".contains(ch) { quote = ch }
+            let isSpace = ch.isWhitespace && quote == nil
+            if parts.last?.isWhitespace == isSpace {
+                parts[parts.count - 1].text.append(ch)
+            } else {
+                parts.append(TemplatePart(text: String(ch), isWhitespace: isSpace))
             }
-            let isSpace = ch.isWhitespace && !inQuotes
-            if let prev = currentIsSpace, prev != isSpace {
-                parts.append(TemplatePart(text: current, isWhitespace: prev))
-                current = ""
-            }
-            current.append(ch)
-            currentIsSpace = isSpace
-        }
-        if !current.isEmpty, let isSpace = currentIsSpace {
-            parts.append(TemplatePart(text: current, isWhitespace: isSpace))
         }
         return parts
     }
@@ -195,17 +176,9 @@ public enum MacroExpander {
         return list.map { $0.url.isFileURL ? $0.url : directory.appendingPathComponent($0.name) }
     }
 
+    /// One `%x` macro's value; nil for a code that is no macro (the text stays as typed).
     private static func singleMacroValue(code: Character, context: CommandContext, tempFiles: inout [URL]) throws -> String? {
-        let activeName = context.activeFile?.name ?? ""
-        let inactiveName = context.inactiveFile?.name ?? ""
         switch code {
-        case "%": return "%"
-        case "P": return CommandContext.directoryPathWithSlash(context.activeDirectory)
-        case "T": return CommandContext.directoryPathWithSlash(context.inactiveDirectory)
-        case "N", "F", "C": return activeName
-        case "M": return inactiveName
-        case "O": return (activeName as NSString).deletingPathExtension
-        case "E": return (activeName as NSString).pathExtension
         case "S":
             let urls = selectionURLs(entries: context.selectedFiles, fallback: context.activeFile, directory: context.activeDirectory)
             return urls.map(\.path).joined(separator: " ")
@@ -213,15 +186,35 @@ public enum MacroExpander {
             let urls = selectionURLs(entries: context.inactiveSelectedFiles, fallback: context.inactiveFile, directory: context.inactiveDirectory)
             return urls.map(\.path).joined(separator: " ")
         case "L":
-            let urls = selectionURLs(entries: context.selectedFiles, fallback: context.activeFile, directory: context.activeDirectory)
-            let content = urls.map(\.path).joined(separator: "\n") + (urls.isEmpty ? "" : "\n")
-            let tempURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("cc-list-\(UUID().uuidString).txt")
-            try content.write(to: tempURL, atomically: true, encoding: .utf8)
-            tempFiles.append(tempURL)
-            return tempURL.path
+            return try writeListFile(context: context, tempFiles: &tempFiles)
         default:
-            return nil
+            return nameMacroValue(code: code, context: context)
         }
+    }
+
+    /// The macros that are just a panel path or a part of a file name.
+    private static func nameMacroValue(code: Character, context: CommandContext) -> String? {
+        let activeName = context.activeFile?.name ?? ""
+        let values: [Character: String] = [
+            "%": "%",
+            "P": CommandContext.directoryPathWithSlash(context.activeDirectory),
+            "T": CommandContext.directoryPathWithSlash(context.inactiveDirectory),
+            "N": activeName, "F": activeName, "C": activeName,
+            "M": context.inactiveFile?.name ?? "",
+            "O": (activeName as NSString).deletingPathExtension,
+            "E": (activeName as NSString).pathExtension,
+        ]
+        return values[code]
+    }
+
+    /// `%L`: the selected paths, one per line, in a temporary file the caller removes after the run.
+    private static func writeListFile(context: CommandContext, tempFiles: inout [URL]) throws -> String {
+        let urls = selectionURLs(entries: context.selectedFiles, fallback: context.activeFile, directory: context.activeDirectory)
+        let content = urls.map(\.path).joined(separator: "\n") + (urls.isEmpty ? "" : "\n")
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cc-list-\(UUID().uuidString).txt")
+        try content.write(to: tempURL, atomically: true, encoding: .utf8)
+        tempFiles.append(tempURL)
+        return tempURL.path
     }
 }

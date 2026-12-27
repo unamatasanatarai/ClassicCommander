@@ -492,5 +492,171 @@ public enum CommandLineTests {
             preview.commandLine.cacheDisplay(in: preview.commandLine.bounds, to: barRep)
             try expect(near(RGBColor(barRep.colorAt(x: 5, y: 0)!), theme.lines), "separator above the command line")
         }
+        runQuotingAndModes(testRunner)
+    }
+
+    /// The shell quoting walk as tokenizing, completion and `cd`'s operator check read it; macro codes;
+    /// how commands resolve (rules, global mode, interpreters) and where `cd` goes.
+    static func runQuotingAndModes(_ testRunner: (String, () throws -> Void) -> Void) {
+        testRunner("Shell quoting: tokens, escapes, quotes of the other kind, empty words") {
+            let cases: [(String, [String])] = [
+                ("a\\ b  c ", ["a b", "c"]),
+                ("\"it's\" 'say \"hi\"'", ["it's", "say \"hi\""]),
+                ("'' x \"\"", ["", "x", ""]),
+                ("\"a\\\"b\"", ["a\"b"]),          // a backslash escapes inside double quotes
+                ("'a\\b'", ["a\\b"]),               // ...but not inside single quotes
+                ("x\\", ["x"]),                      // a trailing backslash escapes nothing
+                ("\"open quote", ["open quote"]),
+                ("a\tb\n", ["a", "b"]),
+                ("   ", []),
+            ]
+            for (input, expected) in cases {
+                let tokens = ShellEscaping.tokenize(input)
+                try expect(tokens == expected, "tokenize(\(input)): \(tokens)")
+            }
+        }
+
+        testRunner("Shell quoting: cd runs inside the app unless shell operators are bare") {
+            let dir = FileManager.default.temporaryDirectory
+            var opts = CommandLineOptions.standard
+            opts.synchronizeCdWithActivePanel = true
+            for inApp in ["cd 'a;b'", "cd a\\;b", "cd \"x|y\"", "cd 'a&b'"] {
+                let mode = ExecutionModeResolver.resolve(inApp, activeDirectory: dir, options: opts)
+                try expect(mode == .changeDirectory(argument: String(inApp.dropFirst(3))), "\(inApp): \(mode)")
+            }
+            for shell in ["cd a;ls", "cd a > f", "cd a < f", "cd a &", "cd a|cat"] {
+                let mode = ExecutionModeResolver.resolve(shell, activeDirectory: dir, options: opts)
+                try expect(mode == .nativeProcess(command: shell), "\(shell): \(mode)")
+            }
+            opts.synchronizeCdWithActivePanel = false
+            try expect(ExecutionModeResolver.resolve("cd x", activeDirectory: dir, options: opts) == .nativeProcess(command: "cd x"),
+                       "cd goes to the shell when not synchronized")
+        }
+
+        testRunner("Completion: the word under the caret, quoted, escaped, after a folder, hidden names") {
+            let fm = FileManager.default
+            let dir = fm.temporaryDirectory.appendingPathComponent("cc-word-\(UUID().uuidString)")
+            try fm.createDirectory(at: dir.appendingPathComponent("subA"), withIntermediateDirectories: true)
+            try fm.createDirectory(at: dir.appendingPathComponent("sub dir"), withIntermediateDirectories: true)
+            for name in ["my file.txt", ".hidden", "sfile", "subA/inner.txt"] {
+                try Data("x".utf8).write(to: dir.appendingPathComponent(name))
+            }
+            defer { try? fm.removeItem(at: dir) }
+            func done(_ input: String, at cursor: Int? = nil) -> String? {
+                CommandAutocomplete.complete(input: input, cursorUTF16Offset: cursor ?? (input as NSString).length,
+                                             activeDirectory: dir, environment: [:])?.updatedText
+            }
+            try expect(done("cat my\\ f") == "cat 'my file.txt'", "escaped space: \(done("cat my\\ f") ?? "nil")")
+            try expect(done("cat 'my f") == "cat 'my file.txt", "single-quoted: \(done("cat 'my f") ?? "nil")")
+            try expect(done("cat \"my f") == "cat \"my file.txt", "double-quoted")
+            try expect(done("cat my\\ f | wc", at: 9) == "cat 'my file.txt' | wc", "the rest of the line stays")
+            try expect(done("cat .h") == "cat .hidden", "hidden once a dot is typed")
+            try expect(done("cat subA/") == "cat subA/inner.txt", "inside a folder")
+            try expect(done("cat subA/in") == "cat subA/inner.txt", "a name inside a folder")
+            try expect(done("cat ./my") == "cat './my file.txt'", "after ./")
+            try expect(done("cat nope/x") == nil, "no such folder")
+            try expect(done("'cd' s") == "'cd' sub", "quoted cd still lists folders only (sub dir/, subA/)")
+            let all = CommandAutocomplete.complete(input: "cat ", cursorUTF16Offset: 4, activeDirectory: dir, environment: [:])
+            try expect(all?.updatedText == "cat " && Set(all?.candidates.map(\.display) ?? []) == ["my file.txt", "sfile", "sub dir/", "subA/"],
+                       "after a space: every visible entry: \(all?.candidates.map(\.display) ?? [])")
+        }
+
+        testRunner("Completion: commands, user commands once, PATH executables only") {
+            let fm = FileManager.default
+            let bin = fm.temporaryDirectory.appendingPathComponent("cc-bin-\(UUID().uuidString)")
+            try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: bin) }
+            try Data("#!/bin/sh\n".utf8).write(to: bin.appendingPathComponent("zzcc-tool"))
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appendingPathComponent("zzcc-tool").path)
+            try Data("text".utf8).write(to: bin.appendingPathComponent("zzcc-text"))
+            let users = [UserDefinedCommand(name: "em_twice", command: "a"), UserDefinedCommand(name: "twice", command: "b")]
+            let bare = CommandAutocomplete.complete(input: "", cursorUTF16Offset: 0, activeDirectory: bin, userCommands: users, environment: [:])
+            let names = bare?.candidates.map(\.display) ?? []
+            try expect(names.filter { $0 == "em_twice" }.count == 1 && names.count == InternalCommandDispatcher.allInternalCommands.count + 1,
+                       "bare Tab: the commands, each once (\(names.count))")
+            let env = ["PATH": "/nonexistent-cc:\(bin.path)"]
+            let tool = CommandAutocomplete.complete(input: "zzcc", cursorUTF16Offset: 4, activeDirectory: bin, environment: env)
+            try expect(tool?.updatedText == "zzcc-tool" && tool?.candidates.count == 1, "only the executable: \(tool?.candidates ?? [])")
+            try expect(CommandAutocomplete.complete(input: "zzcc-nothing", cursorUTF16Offset: 12, activeDirectory: bin, environment: [:]) == nil,
+                       "the standard PATH has no such program")
+        }
+
+        testRunner("Macro codes: %% %M %O %E %C %F %N %R, unknown codes, quoted words and spacing") {
+            let a = URL(fileURLWithPath: "/tmp/cc-a"), b = URL(fileURLWithPath: "/tmp/cc-b")
+            let file = FileEntry(name: "report.tar.gz", url: a.appendingPathComponent("report.tar.gz"), kind: .file, size: 1, modified: Date(), permissions: 0o644)
+            let other = FileEntry(name: "other.txt", url: b.appendingPathComponent("other.txt"), kind: .file, size: 1, modified: Date(), permissions: 0o644)
+            let ctx = CommandContext(activeDirectory: a, inactiveDirectory: b, activeFile: file, inactiveFile: other)
+            let exp = try MacroExpander.expand(template: "100%% %M %O %E %C %F %N %X x% %R", context: ctx)
+            try expect(exp.arguments == ["100%", "other.txt", "report.tar", "gz", "report.tar.gz", "report.tar.gz", "report.tar.gz",
+                                         "%X", "x%", other.url.path], "codes: \(exp.arguments)")
+            try expect(exp.temporaryFiles.isEmpty, "no list file without %L")
+            let inWord = try MacroExpander.expand(template: "--to=%R --all=%S", context: ctx)
+            try expect(inWord.arguments == ["--to=" + other.url.path, "--all=" + file.url.path], "%R, %S inside a word: \(inWord.arguments)")
+            let quoted = try MacroExpander.expand(template: "echo  \"%P x\"\t'it\"s %N'", context: ctx)
+            try expect(quoted.arguments == ["echo", a.path + "/ x", "it\"s report.tar.gz"], "quoted words: \(quoted.arguments)")
+            try expect(quoted.commandString.hasPrefix("echo  '") && quoted.commandString.contains("'\t'"), "spacing kept: \(quoted.commandString)")
+            let none = CommandContext(activeDirectory: a, inactiveDirectory: b)
+            let empty = try MacroExpander.expand(template: "%N%M%L", context: none)
+            defer { empty.cleanupTemporaryFiles() }
+            try expect(empty.temporaryFiles.count == 1 && (try String(contentsOf: empty.temporaryFiles[0], encoding: .utf8)) == "",
+                       "no files: empty names and an empty list")
+        }
+
+        testRunner("Execution modes: rules by name or path, Automatic rules, global modes, interpreters") {
+            let dir = FileManager.default.temporaryDirectory
+            var opts = CommandLineOptions.standard
+            opts.executionMode = .automatic
+            opts.executionRules = [CommandExecutionRule(command: " Git ", mode: .terminal),
+                                   CommandExecutionRule(command: "vim", mode: .automatic),
+                                   CommandExecutionRule(command: "make", mode: .normal)]
+            func mode(_ cmd: String) -> ExecutionModeResolver.ResolvedMode {
+                ExecutionModeResolver.resolve(cmd, activeDirectory: dir, options: opts)
+            }
+            try expect(mode("   ") == .empty, "blank")
+            try expect(mode("cm_Foo  bar") == .internalCommand(name: "cm_Foo", arguments: "bar"), "cm_ arguments")
+            try expect(mode("/usr/bin/git log") == .terminalApp(command: "/usr/bin/git log"), "rule by the path's name")
+            try expect(mode("make") == .nativeProcess(command: "make"), "normal rule")
+            try expect(mode("vim x") == .terminalApp(command: "vim x"), "Automatic rule: vim is interactive")
+            opts.executionMode = .normal
+            try expect(mode("vim x") == .nativeProcess(command: "vim x"), "Automatic rule: the global mode decides")
+            opts.executionMode = .terminal
+            try expect(mode("ls") == .terminalApp(command: "ls"), "global terminal")
+            try expect(mode("make") == .nativeProcess(command: "make"), "a rule beats the global mode")
+
+            let interactive: [([String], String, Bool)] = [
+                ([], "", false),
+                (["vim"], "vim | cat", false),
+                (["vim"], "vim > f", false),
+                (["python3", "-i", "x.py"], "", true),
+                (["node", "--interactive"], "", true),
+                (["python3", "-q"], "", true),       // only flags that run nothing
+                (["python3", "-c", "print(1)"], "", false),
+                (["python3", "-V"], "", false),
+                (["/usr/bin/python3", "script.py"], "", false),
+                (["ls"], "", false),
+            ]
+            for (tokens, raw, expected) in interactive {
+                let result = ExecutionModeResolver.requiresInteractiveTerminal(tokens: tokens, rawCommand: raw.isEmpty ? tokens.joined(separator: " ") : raw)
+                try expect(result == expected, "\(tokens) \(raw): \(result)")
+            }
+        }
+
+        testRunner("cd targets: home, previous folder, relative, quoted, missing, not a folder") {
+            let fm = FileManager.default
+            let dir = fm.temporaryDirectory.appendingPathComponent("cc-cd-\(UUID().uuidString)").resolvingSymlinksInPath()
+            try fm.createDirectory(at: dir.appendingPathComponent("sub dir"), withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: dir.appendingPathComponent("file"))
+            defer { try? fm.removeItem(at: dir) }
+            func cd(_ arg: String, previous: URL? = nil) -> InternalCommandDispatcher.DispatchOutcome {
+                InternalCommandDispatcher.resolveChangeDirectory(argument: arg, activeDirectory: dir, previousDirectory: previous)
+            }
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            try expect(cd("") == .navigateActivePanel(home) && cd(" ~ ") == .navigateActivePanel(home), "home")
+            try expect(cd("-") == .error("cd: no previous directory for active panel"), "no previous folder")
+            try expect(cd("-", previous: dir.appendingPathComponent("sub dir")) == .navigateActivePanel(dir.appendingPathComponent("sub dir")), "previous")
+            try expect(cd("'sub dir'") == .navigateActivePanel(dir.appendingPathComponent("sub dir").standardizedFileURL), "quoted relative")
+            try expect(cd("nope") == .error("cd: no such file or directory: \(dir.appendingPathComponent("nope").path)"), "missing")
+            try expect(cd("file") == .error("cd: not a directory: \(dir.appendingPathComponent("file").path)"), "not a folder")
+        }
     }
 }

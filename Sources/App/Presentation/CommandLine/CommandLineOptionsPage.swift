@@ -121,19 +121,19 @@ public final class CommandLineOptionsPage: NSView {
         isSyncing = true
         defer { isSyncing = false }
 
-        showCheckbox.state = options.showCommandLine ? .on : .off
-        if let idx = CommandLineShell.allCases.firstIndex(of: options.shell) { shellPopup.selectItem(at: idx) }
+        showCheckbox.state = Self.state(options.showCommandLine)
+        Self.select(CommandLineShell.allCases.firstIndex(of: options.shell), in: shellPopup)
         shellPathField.stringValue = options.shellPath
-        if let idx = CommandLineWorkingDirectoryMode.allCases.firstIndex(of: options.workingDirectoryMode) { workDirPopup.selectItem(at: idx) }
+        Self.select(CommandLineWorkingDirectoryMode.allCases.firstIndex(of: options.workingDirectoryMode), in: workDirPopup)
         customWorkDirField.stringValue = options.customWorkingDirectory
         customWorkDirField.isEnabled = options.workingDirectoryMode == .custom
-        historyCheckbox.state = options.historyEnabled ? .on : .off
+        historyCheckbox.state = Self.state(options.historyEnabled)
         historyLimitField.stringValue = "\(options.historyLimit)"
-        autocompleteCheckbox.state = options.autocompleteEnabled ? .on : .off
-        if let idx = CommandLineExecutionMode.allCases.firstIndex(of: options.executionMode) { executionModePopup.selectItem(at: idx) }
-        keepOutputCheckbox.state = options.keepOutputWindowOpen ? .on : .off
-        syncCdCheckbox.state = options.synchronizeCdWithActivePanel ? .on : .off
-        terminalNewWindowCheckbox.state = options.terminalUseNewWindow ? .on : .off
+        autocompleteCheckbox.state = Self.state(options.autocompleteEnabled)
+        Self.select(CommandLineExecutionMode.allCases.firstIndex(of: options.executionMode), in: executionModePopup)
+        keepOutputCheckbox.state = Self.state(options.keepOutputWindowOpen)
+        syncCdCheckbox.state = Self.state(options.synchronizeCdWithActivePanel)
+        terminalNewWindowCheckbox.state = Self.state(options.terminalUseNewWindow)
 
         envVarsField.stringValue = options.environmentVariables
             .sorted(by: { $0.key < $1.key })
@@ -143,6 +143,15 @@ public final class CommandLineOptionsPage: NSView {
         rulesField.stringValue = options.executionRules
             .map { "\($0.command)=\($0.mode.rawValue)" }
             .joined(separator: ", ")
+    }
+
+    private static func state(_ on: Bool) -> NSControl.StateValue {
+        on ? .on : .off
+    }
+
+    /// Selects the option's row; leaves the menu as it is for a value it doesn't list.
+    private static func select(_ index: Int?, in popup: NSPopUpButton) {
+        if let index = index { popup.selectItem(at: index) }
     }
 
     @objc private func controlChanged() {

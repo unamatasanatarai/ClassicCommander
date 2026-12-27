@@ -35,15 +35,7 @@ enum SquareControls {
                           width: max(0, frame.width - i.left - i.right), height: max(0, frame.height - top - bottom))
         let inWindow = view.convert(rect, to: nil)
         if let height = uniformHeight(of: view, alignmentHeight: rect.height) {
-            // One height for every box beside a text field, and the text as far below its top as a text
-            // field's: side by side on one baseline, the boxes line up too. (Baselines are measured from
-            // the top of the alignment rect, which is `rect`.)
-            let below = view.firstBaselineOffsetFromTop - fieldBaseline(for: (view as? NSControl)?.font)
-            let top = view.isFlipped ? rect.minY + below : rect.maxY - below - height
-            let inWindow = view.convert(NSRect(x: rect.minX, y: top, width: rect.width, height: height), to: nil)
-            let snapped = view.convert(NSRect(x: inWindow.minX, y: inWindow.minY.rounded(), width: inWindow.width, height: height), from: nil)
-            rect.origin.y = snapped.minY
-            rect.size.height = height
+            rect = uniformBox(rect, height: height, in: view)
         } else if isHalf(inWindow.minY) {
             // Lines on whole points: a text field's box moves half a point (it stays as tall as the
             // others), anything else grows by half a point each way.
@@ -51,6 +43,17 @@ enum SquareControls {
         }
         if isHalf(inWindow.minX) { rect = rect.insetBy(dx: -0.5, dy: 0) }
         return rect
+    }
+
+    /// One height for every box beside a text field, and the text as far below its top as a text
+    /// field's: side by side on one baseline, the boxes line up too. (Baselines are measured from the
+    /// top of the alignment rect, which is `rect`.) Its top on a whole point of the window.
+    static func uniformBox(_ rect: NSRect, height: CGFloat, in view: NSView) -> NSRect {
+        let below = view.firstBaselineOffsetFromTop - fieldBaseline(for: (view as? NSControl)?.font)
+        let top = view.isFlipped ? rect.minY + below : rect.maxY - below - height
+        let inWindow = view.convert(NSRect(x: rect.minX, y: top, width: rect.width, height: height), to: nil)
+        let snapped = view.convert(NSRect(x: inWindow.minX, y: inWindow.minY.rounded(), width: inWindow.width, height: height), from: nil)
+        return NSRect(x: rect.minX, y: snapped.minY, width: rect.width, height: height)
     }
 
     /// The height of a text field (and so of every box drawn beside one).
@@ -76,14 +79,20 @@ enum SquareControls {
     static func uniformHeight(of view: NSView, alignmentHeight: CGFloat) -> CGFloat? {
         guard let control = view as? NSControl, control.controlSize == .regular,
               (16...26).contains(alignmentHeight), view.frame.height >= boxHeight else { return nil }
+        return hasTextBox(control) ? boxHeight : nil
+    }
+
+    /// Push buttons with a title, select boxes, combo boxes, search fields and segmented controls: a
+    /// box with a line of text in it, to line up with a text field's.
+    static func hasTextBox(_ control: NSControl) -> Bool {
         switch control {
-        case is NSComboBox, is NSSegmentedControl, is NSPopUpButton, is NSSearchField: return boxHeight
+        case is NSComboBox, is NSSegmentedControl, is NSPopUpButton, is NSSearchField: return true
         case let button as NSButton:
             // (Icon-only buttons keep their box centred on the icon: they have no text to line up.)
             guard (button.cell as? SquareButtonCell)?.isToggle == false, button.isBordered,
-                  button.bezelStyle != .inline, !button.title.isEmpty else { return nil }
-            return boxHeight
-        default: return nil
+                  button.bezelStyle != .inline, !button.title.isEmpty else { return false }
+            return true
+        default: return false
         }
     }
 
@@ -144,14 +153,22 @@ enum SquareControls {
     /// A checkbox's or radio button's fill and border: the accent colour when on; grey when it can't be
     /// used (on: a grey box, off: a faint outline), never a faded accent.
     static func markColours(on: Bool, enabled: Bool, pressed: Bool, focused: Bool) -> (fill: NSColor, border: NSColor) {
-        guard enabled else {
-            let grey = AppWindows.Palette.isDark ? NSColor(white: 0.42, alpha: 1) : NSColor(white: 0.74, alpha: 1)
-            return on ? (grey, grey) : (AppWindows.Palette.panel, border.withAlphaComponent(0.6))
-        }
+        guard enabled else { return disabledMarkColours(on: on) }
         let base = on ? AppWindows.accent : AppWindows.Palette.card
-        let fill = pressed ? (base.blended(withFraction: 0.15, of: .black) ?? base) : base
-        let edge = on ? (AppWindows.accent.blended(withFraction: focused ? 0.45 : 0.2, of: .black) ?? AppWindows.accent) : border(focused: focused)
+        let fill = pressed ? darkened(base, by: 0.15) : base
+        let edge = on ? darkened(AppWindows.accent, by: focused ? 0.45 : 0.2) : border(focused: focused)
         return (fill, edge)
+    }
+
+    /// A mark that can't be used: on, a grey box; off, a faint outline.
+    static func disabledMarkColours(on: Bool) -> (fill: NSColor, border: NSColor) {
+        let grey = AppWindows.Palette.isDark ? NSColor(white: 0.42, alpha: 1) : NSColor(white: 0.74, alpha: 1)
+        return on ? (grey, grey) : (AppWindows.Palette.panel, border.withAlphaComponent(0.6))
+    }
+
+    /// `colour` mixed with `fraction` of black (itself if it can't be mixed).
+    static func darkened(_ colour: NSColor, by fraction: CGFloat) -> NSColor {
+        colour.blended(withFraction: fraction, of: .black) ?? colour
     }
 
     /// A flat radio button: an outlined circle, a white dot in an accent circle when on.
@@ -252,17 +269,25 @@ final class SquareButtonCell: NSButtonCell {
         // Toggle pills show a box only while pressed or on.
         if bezelStyle == .recessed && !pressedOrOn { return }
         let rect = SquareControls.bezelRect(frame, in: view)
-        // A push-on/push-off toggle (the Synchronize filters) is white while on and grey while off, so an
-        // active filter reads as lit, not as greyed out; it still goes grey while pressed.
-        let showsState = showsStateBy.contains(.changeBackgroundCellMask) && bezelStyle != .recessed
-        let grey = showsState ? (isHighlighted || state != .on) : pressedOrOn
-        let fill = grey ? AppWindows.Palette.panel : AppWindows.Palette.card
+        let fill = boxFill(pressedOrOn: pressedOrOn)
         // One crisp line: accent on the active button (the one Return presses), the plain border elsewhere.
         // Focus alone never outlines a push button, so two buttons are never outlined at once; only
         // toggles, and buttons of a window with no active button at all, show the focus.
         let outline = activeOutline(in: view) ?? SquareControls.border(focused: showsFocusOutline(in: view))
         SquareControls.drawBox(rect, fill: fill, border: outline)
     }
+
+    /// The box's fill: grey while pressed (or on), white otherwise. A push-on/push-off toggle (the
+    /// Synchronize filters) is white while on and grey while off, so an active filter reads as lit,
+    /// not as greyed out; it still goes grey while pressed.
+    func boxFill(pressedOrOn: Bool) -> NSColor {
+        let showsState = showsStateBy.contains(.changeBackgroundCellMask) && bezelStyle != .recessed
+        let grey = showsState ? (isHighlighted || state != .on) : pressedOrOn
+        return grey ? AppWindows.Palette.panel : AppWindows.Palette.card
+    }
+
+    /// A bordered button whose bezel we draw as a square box.
+    var drawsSquareBox: Bool { isBordered && SquareControls.isSquared(bezelStyle) }
 
     /// Checkboxes and radio buttons: flat, drawn in place of AppKit's glossy images.
     override func drawImage(_ image: NSImage, withFrame imageFrame: NSRect, in view: NSView) {
@@ -278,11 +303,10 @@ final class SquareButtonCell: NSButtonCell {
             // A disabled button hands us AppKit's dimmed copy, which is no longer a template: tint the
             // button's own icon instead, or the copy lands where AppKit's taller bezel wants it (clipped).
             let source = Self.templateSource(given: image, own: self.image)
-            guard source.isTemplate, isBordered, SquareControls.isSquared(bezelStyle) else {
+            guard source.isTemplate, drawsSquareBox else {
                 return super.drawImage(image, withFrame: imageFrame, in: view)
             }
-            let tint: NSColor = isEnabled ? .labelColor : .tertiaryLabelColor
-            let tinted = SquareControls.tinted(source, tint)
+            let tinted = SquareControls.tinted(source, labelColour)
             guard imagePosition == .imageOnly else { return super.drawImage(tinted, withFrame: imageFrame, in: view) }
             // An icon alone: its drawn part (the alignment rect, not the symbol's padding) in the box's middle.
             let rect = SquareControls.centred(source, in: SquareControls.bezelRect(view.bounds, in: view), flipped: view.isFlipped)
@@ -296,20 +320,25 @@ final class SquareButtonCell: NSButtonCell {
             // it lines up with labels and fields beside it.
             return super.drawTitle(title, withFrame: frame.offsetBy(dx: 0, dy: view.isFlipped ? -1 : 1), in: view)
         }
-        if isBordered, SquareControls.isSquared(bezelStyle), title.string.count == 1 {
+        if drawsSquareBox, title.string.count == 1 {
             return drawGlyph(title, in: view)
         }
-        // AppKit draws the Return button's title, and an "on" push-on/push-off button's, white (for its
-        // blue bezel): on our light box it is the usual label colour. A colour the button set itself stays.
-        let appKitWhite = (view as? NSButton)?.keyEquivalent == "\r" || (state == .on && !hasOwnTitleColour)
-        guard isBordered, SquareControls.isSquared(bezelStyle), appKitWhite else {
+        guard drawsSquareBox, titleIsAppKitWhite(in: view) else {
             return super.drawTitle(title, withFrame: frame, in: view)
         }
         let plain = NSMutableAttributedString(attributedString: title)
-        plain.addAttribute(.foregroundColor, value: isEnabled ? NSColor.labelColor : NSColor.tertiaryLabelColor,
-                           range: NSRange(location: 0, length: plain.length))
+        plain.addAttribute(.foregroundColor, value: labelColour, range: NSRange(location: 0, length: plain.length))
         return super.drawTitle(plain, withFrame: frame, in: view)
     }
+
+    /// AppKit draws the Return button's title, and an "on" push-on/push-off button's, white (for its
+    /// blue bezel): on our light box it is the usual label colour. A colour the button set itself stays.
+    func titleIsAppKitWhite(in view: NSView) -> Bool {
+        (view as? NSButton)?.keyEquivalent == "\r" || (state == .on && !hasOwnTitleColour)
+    }
+
+    /// The usual label colour, dimmed while the button can't be used.
+    var labelColour: NSColor { isEnabled ? .labelColor : .tertiaryLabelColor }
 
     /// A one-glyph title (→ = ≠ ←): its ink, not its line of text, in the middle of the box, across and
     /// down. AppKit centres the line, and "=" and "≠" sit on the maths axis, lower in the line than the
@@ -319,7 +348,7 @@ final class SquareButtonCell: NSButtonCell {
         let whole = NSRange(location: 0, length: glyph.length)
         glyph.removeAttribute(.baselineOffset, range: whole)
         if !hasOwnTitleColour || !isEnabled {
-            glyph.addAttribute(.foregroundColor, value: isEnabled ? NSColor.labelColor : NSColor.tertiaryLabelColor, range: whole)
+            glyph.addAttribute(.foregroundColor, value: labelColour, range: whole)
         }
         let ink = CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(glyph), .useGlyphPathBounds)
         let box = SquareControls.bezelRect(view.bounds, in: view)
@@ -401,7 +430,11 @@ final class SquarePopUpButtonCell: NSPopUpButtonCell {
         let current = pullsDown ? nil : selectedItem
         guard let picked = Modal.popUpSelect(shown, under: SquareControls.bezelRect(frame, in: controlView), in: controlView, selected: current)
         else { return }
-        let item = pullsDown ? menu.item(at: shown.index(of: picked) + 1) ?? picked : picked
+        choose(pullsDown ? menu.item(at: shown.index(of: picked) + 1) ?? picked : picked, in: controlView)
+    }
+
+    /// The item picked becomes the value; a pull-down's item sends its own action, then the control its.
+    func choose(_ item: NSMenuItem, in controlView: NSView) {
         select(item)
         if pullsDown, let action = item.action { NSApp.sendAction(action, to: item.target, from: item) }
         guard let control = controlView as? NSControl else { return }
@@ -421,13 +454,17 @@ final class SquarePopUpButtonCell: NSPopUpButtonCell {
         let rect = SquareControls.bezelRect(frame, in: view)
         SquareControls.drawBox(rect, fill: isHighlighted ? AppWindows.Palette.panel : AppWindows.Palette.card,
                                border: SquareControls.border(focused: SquareControls.hasFocus(view)))
-        let center = NSPoint(x: rect.maxX - 11, y: rect.midY)
-        let colour: NSColor = isEnabled ? .secondaryLabelColor : .tertiaryLabelColor
+        drawChevrons(at: NSPoint(x: rect.maxX - 11, y: rect.midY), colour: isEnabled ? .secondaryLabelColor : .tertiaryLabelColor,
+                     flipped: view.isFlipped)
+    }
+
+    /// One down chevron for a pull-down, up and down chevrons for a select box, around `center`.
+    func drawChevrons(at center: NSPoint, colour: NSColor, flipped: Bool) {
         if pullsDown {
-            SquareControls.drawChevron(at: center, up: false, color: colour, flipped: view.isFlipped)
+            SquareControls.drawChevron(at: center, up: false, color: colour, flipped: flipped)
         } else {
-            SquareControls.drawChevron(at: NSPoint(x: center.x, y: center.y + (view.isFlipped ? -3 : 3)), up: true, color: colour, flipped: view.isFlipped)
-            SquareControls.drawChevron(at: NSPoint(x: center.x, y: center.y + (view.isFlipped ? 3 : -3)), up: false, color: colour, flipped: view.isFlipped)
+            SquareControls.drawChevron(at: NSPoint(x: center.x, y: center.y + (flipped ? -3 : 3)), up: true, color: colour, flipped: flipped)
+            SquareControls.drawChevron(at: NSPoint(x: center.x, y: center.y + (flipped ? 3 : -3)), up: false, color: colour, flipped: flipped)
         }
     }
 
@@ -532,14 +569,7 @@ final class SquareStepperCell: NSStepperCell {
         SquareControls.drawBox(box, fill: AppWindows.Palette.card)
         let middle = view.isFlipped ? box.minY + (box.height / 2).rounded() : box.maxY - (box.height / 2).rounded()
         if let up = pressedHalf(in: view, middle: middle) {
-            // The held half: the pressed buttons' grey, inside the border.
-            let inner = box.insetBy(dx: 1, dy: 1)
-            let upperHalf = view.isFlipped ? NSRect(x: inner.minX, y: inner.minY, width: inner.width, height: middle - inner.minY)
-                                           : NSRect(x: inner.minX, y: middle, width: inner.width, height: inner.maxY - middle)
-            let lowerHalf = view.isFlipped ? NSRect(x: inner.minX, y: middle, width: inner.width, height: inner.maxY - middle)
-                                           : NSRect(x: inner.minX, y: inner.minY, width: inner.width, height: middle - inner.minY)
-            AppWindows.Palette.panel.setFill()
-            (up ? upperHalf : lowerHalf).fill()
+            Self.fillHeldHalf(up: up, of: box, middle: middle, flipped: view.isFlipped)
         }
         SquareControls.border.setFill()
         NSRect(x: box.minX, y: middle, width: box.width, height: 1).fill()
@@ -548,6 +578,17 @@ final class SquareStepperCell: NSStepperCell {
         let lower = view.isFlipped ? (middle + box.maxY) / 2 + 0.5 : (box.minY + middle) / 2
         SquareControls.drawChevron(at: NSPoint(x: box.midX, y: upper), up: true, color: colour, flipped: view.isFlipped)
         SquareControls.drawChevron(at: NSPoint(x: box.midX, y: lower), up: false, color: colour, flipped: view.isFlipped)
+    }
+
+    /// The held half (up or down) of `box`: the pressed buttons' grey, inside the border.
+    static func fillHeldHalf(up: Bool, of box: NSRect, middle: CGFloat, flipped: Bool) {
+        let inner = box.insetBy(dx: 1, dy: 1)
+        let upperHalf = flipped ? NSRect(x: inner.minX, y: inner.minY, width: inner.width, height: middle - inner.minY)
+                                : NSRect(x: inner.minX, y: middle, width: inner.width, height: inner.maxY - middle)
+        let lowerHalf = flipped ? NSRect(x: inner.minX, y: middle, width: inner.width, height: inner.maxY - middle)
+                                : NSRect(x: inner.minX, y: inner.minY, width: inner.width, height: middle - inner.minY)
+        AppWindows.Palette.panel.setFill()
+        (up ? upperHalf : lowerHalf).fill()
     }
 
     /// The box: as tall as a text field (`boxHeight`), 15 points wide, at the left edge of the stepper's
@@ -752,23 +793,37 @@ final class SquareSegmentedCell: NSSegmentedCell {
             (enabled ? AppWindows.accent : SquareControls.markColours(on: true, enabled: false, pressed: false, focused: false).fill).setFill()
             rect.fill()
         }
-        let colour: NSColor = selected ? .white : (enabled ? .labelColor : .tertiaryLabelColor)
+        let colour = Self.segmentColour(selected: selected, enabled: enabled)
         if let label = label(forSegment: i), !label.isEmpty {
-            let attrs: [NSAttributedString.Key: Any] = [.font: font ?? .systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: colour]
-            // As far below the box's top as a text field's text, whatever the control's frame.
-            let font = attrs[.font] as! NSFont
-            let size = (label as NSString).size(withAttributes: attrs)
-            let fromTop = SquareControls.fieldBaseline(for: font)
-            let toBaseline = NSLayoutManager().defaultBaselineOffset(for: font)   // line top to baseline
-            let lineHeight = NSLayoutManager().defaultLineHeight(for: font)
-            let y = view.isFlipped ? rect.minY + fromTop - toBaseline : rect.maxY - fromTop - (lineHeight - toBaseline)
-            (label as NSString).draw(at: NSPoint(x: (rect.midX - size.width / 2).rounded(), y: y.rounded()), withAttributes: attrs)
+            drawSegmentLabel(label, in: rect, colour: colour, flipped: view.isFlipped)
         } else if let image = image(forSegment: i) {
-            let size = image.size
-            let target = NSRect(x: (rect.midX - size.width / 2).rounded(), y: (rect.midY - size.height / 2).rounded(), width: size.width, height: size.height)
-            let drawn = image.isTemplate ? SquareControls.tinted(image, colour) : image
-            drawn.draw(in: target, from: .zero, operation: .sourceOver, fraction: enabled ? 1 : 0.5, respectFlipped: true, hints: nil)
+            Self.drawSegmentImage(image, in: rect, colour: colour, enabled: enabled)
         }
+    }
+
+    /// A segment's text and template icon colour: white on the accent, dimmed while it can't be used.
+    static func segmentColour(selected: Bool, enabled: Bool) -> NSColor {
+        selected ? .white : (enabled ? .labelColor : .tertiaryLabelColor)
+    }
+
+    /// A segment's label, as far below the box's top as a text field's text, whatever the control's frame.
+    func drawSegmentLabel(_ label: String, in rect: NSRect, colour: NSColor, flipped: Bool) {
+        let font = self.font ?? .systemFont(ofSize: NSFont.systemFontSize)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: colour]
+        let size = (label as NSString).size(withAttributes: attrs)
+        let fromTop = SquareControls.fieldBaseline(for: font)
+        let toBaseline = NSLayoutManager().defaultBaselineOffset(for: font)   // line top to baseline
+        let lineHeight = NSLayoutManager().defaultLineHeight(for: font)
+        let y = flipped ? rect.minY + fromTop - toBaseline : rect.maxY - fromTop - (lineHeight - toBaseline)
+        (label as NSString).draw(at: NSPoint(x: (rect.midX - size.width / 2).rounded(), y: y.rounded()), withAttributes: attrs)
+    }
+
+    /// A segment's icon in the middle of its box: template icons tinted, faded while it can't be used.
+    static func drawSegmentImage(_ image: NSImage, in rect: NSRect, colour: NSColor, enabled: Bool) {
+        let size = image.size
+        let target = NSRect(x: (rect.midX - size.width / 2).rounded(), y: (rect.midY - size.height / 2).rounded(), width: size.width, height: size.height)
+        let drawn = image.isTemplate ? SquareControls.tinted(image, colour) : image
+        drawn.draw(in: target, from: .zero, operation: .sourceOver, fraction: enabled ? 1 : 0.5, respectFlipped: true, hints: nil)
     }
 
     /// No halo: the border turns the accent colour instead.

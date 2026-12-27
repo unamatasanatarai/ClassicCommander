@@ -24,6 +24,8 @@ enum MultiRenameTests {
             r.nameMask = "[N4]-[N20-30]-[N5-2]-[Nx]-[Q]-[N1-x]"; r.extensionMask = ""
             try expect(try MultiRename.newName(for: photo, index: 0, rules: r) == "i--- [Nx]-[Q]-[N1-x]".replacingOccurrences(of: " ", with: ""),
                        "edge ranges and unknowns kept: \(try MultiRename.newName(for: photo, index: 0, rules: r))")
+            r.nameMask = "[Q1-2]"
+            try expect(try MultiRename.newName(for: photo, index: 0, rules: r) == "[Q1-2]", "a range of an unknown kind kept")
             var c = DateComponents()
             c.year = 2015; c.month = 5; c.day = 22; c.hour = 22; c.minute = 38; c.second = 58
             let dated = file("x.txt", date: Calendar.current.date(from: c))

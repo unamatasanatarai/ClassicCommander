@@ -326,13 +326,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         }
         guard let raw = item.representedObject as? String, let action = CommandAction(rawValue: raw),
               let commander = commanderView else { return true }
-        if action == .compareShowStatus {
-            item.state = commander.showsComparison ? .on : .off
-            return true
-        }
-        guard let check = Self.menuChecks[action] else { return true }
-        item.state = check(commander.activeView.model, commander.settings) ? .on : .off
+        if let on = Self.isOn(action, in: commander) { item.state = on ? .on : .off }
         return true
+    }
+
+    /// Whether a menu item's switch is on now; nil for commands that are no switch (no tick).
+    private static func isOn(_ action: CommandAction, in commander: CommanderView) -> Bool? {
+        if action == .compareShowStatus { return commander.showsComparison }
+        return menuChecks[action].map { $0(commander.activeView.model, commander.settings) }
     }
 
     @objc private func netCommand(_ sender: NSMenuItem) {

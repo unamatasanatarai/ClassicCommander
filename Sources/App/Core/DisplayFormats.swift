@@ -94,23 +94,31 @@ public struct DisplayFormats: Equatable, Codable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        if let parts = try? c.decodeIfPresent([DatePart].self, forKey: .dateParts), Self.isValid(parts) {
-            dateParts = parts
-        } else if !c.contains(.showCentury) && !c.contains(.dateOrder) {
-            dateParts = Self.standardParts   // missing or broken, and no settings from before the three places
-        } else {
-            let year: DatePart = ((try? c.decodeIfPresent(Bool.self, forKey: .showCentury)) ?? nil) == true ? .yyyy : .yy
-            switch (try? c.decodeIfPresent(String.self, forKey: .dateOrder)) ?? nil {
-            case "monthDayYear"?: dateParts = [.mm, .dd, year]
-            case "yearMonthDay"?: dateParts = [year, .mm, .dd]
-            default: dateParts = [.dd, .mm, year]
-            }
-        }
+        dateParts = Self.decodedParts(c)
         twelveHourClock = (try? c.decodeIfPresent(Bool.self, forKey: .twelveHourClock)) ?? false
         dateSeparator = Self.separator(try? c.decodeIfPresent(String.self, forKey: .dateSeparator), Self.dateSeparators)
         timeSeparator = Self.separator(try? c.decodeIfPresent(String.self, forKey: .timeSeparator), Self.timeSeparators)
         thousandsSeparator = Self.separator(try? c.decodeIfPresent(String.self, forKey: .thousandsSeparator), Self.thousandsSeparators)
         decimalSeparator = Self.separator(try? c.decodeIfPresent(String.self, forKey: .decimalSeparator), Self.decimalSeparators)
+    }
+
+    /// The saved places; settings from before the three places read as their century switch and order.
+    private static func decodedParts(_ c: KeyedDecodingContainer<CodingKeys>) -> [DatePart] {
+        if let parts = try? c.decodeIfPresent([DatePart].self, forKey: .dateParts), isValid(parts) { return parts }
+        if !c.contains(.showCentury) && !c.contains(.dateOrder) {
+            return standardParts   // missing or broken, and no settings from before the three places
+        }
+        return oldParts(c)
+    }
+
+    /// The places of settings from before them: a century switch and three fixed orders.
+    private static func oldParts(_ c: KeyedDecodingContainer<CodingKeys>) -> [DatePart] {
+        let year: DatePart = ((try? c.decodeIfPresent(Bool.self, forKey: .showCentury)) ?? nil) == true ? .yyyy : .yy
+        switch (try? c.decodeIfPresent(String.self, forKey: .dateOrder)) ?? nil {
+        case "monthDayYear"?: return [.mm, .dd, year]
+        case "yearMonthDay"?: return [year, .mm, .dd]
+        default: return [.dd, .mm, year]
+        }
     }
 
     public func encode(to encoder: Encoder) throws {

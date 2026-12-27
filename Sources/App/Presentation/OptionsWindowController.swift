@@ -670,41 +670,41 @@ public final class OptionsWindowController: NSWindowController, NSWindowDelegate
         }
         let hiddenKeys = joined(.toggleHiddenFiles)
         hiddenFilesHint.stringValue = "Names starting with a dot."
-            + (hiddenKeys.isEmpty ? "" : " \(hiddenKeys) shows or hides them in the panels.")
-        let newTabKeys = joined(.newTab)
-        tabBarHint.stringValue = (newTabKeys.isEmpty ? "" : "\(newTabKeys) opens a new tab; ") + "middle-click closes one."
+            + Self.mention(hiddenKeys, before: " ", after: " shows or hides them in the panels.")
+        tabBarHint.stringValue = Self.mention(joined(.newTab), after: " opens a new tab; ") + "middle-click closes one."
 
         let selectKeys = joined(.toggleSelection)
-        spaceSelectionHeading.stringValue = selectKeys.isEmpty ? "Selecting" : "Selecting with \(selectKeys)"
+        spaceSelectionHeading.stringValue = "Selecting" + Self.mention(selectKeys, before: " with ")
         let selectSubject = selectKeys.isEmpty ? "Selecting" : selectKeys
         sizeCheckbox.title = "\(selectSubject) calculates the size of folders"
         moveDownCheckbox.title = "\(selectSubject) moves the cursor down after selecting"
 
-        let renameKeys = joined(.renameInPlace)
-        renameHint.stringValue = (renameKeys.isEmpty ? "" : "\(renameKeys). ") + "Off: only the name is selected."
+        renameHint.stringValue = Self.mention(joined(.renameInPlace), after: ". ") + "Off: only the name is selected."
         if let offRadio = autoRefreshRadios.first {
             let refreshKeys = joined(.refresh, separator: " or ")
             offRadio.title = refreshKeys.isEmpty
                 ? "Off (manual refresh only)"
                 : "Off (press \(refreshKeys) to refresh manually)"
         }
-        let terminalKeys = joined(.openTerminal)
-        terminalHint.stringValue = "For Open terminal here" + (terminalKeys.isEmpty ? "" : " (\(terminalKeys))")
+        terminalHint.stringValue = "For Open terminal here" + Self.mention(joined(.openTerminal), before: " (", after: ")")
             + ". {dir} is replaced by the folder, e.g. Alacritty: --working-directory {dir}"
-        let editKeys = joined(.editFile)
-        let newKeys = joined(.editNewFile)
-        let editHint = editKeys.isEmpty ? "" : " (\(editKeys))"
-        let newHint = newKeys.isEmpty ? "" : " (\(newKeys))"
+        let editHint = Self.mention(joined(.editFile), before: " (", after: ")")
+        let newHint = Self.mention(joined(.editNewFile), before: " (", after: ")")
         editorHint.stringValue = "Text editor for Edit\(editHint) and Edit new file\(newHint)."
 
-        let ftpKeys = joined(.ftpConnect)
-        let ftpHint = ftpKeys.isEmpty ? "" : " (\(ftpKeys))"
+        let ftpHint = Self.mention(joined(.ftpConnect), before: " (", after: ")")
         ftpConnectionInfo.stringValue = """
             Saved FTP, FTPS, and SFTP connections are configured in the Connection Manager\(ftpHint).
             Passwords and SSH passphrases are stored encrypted in the macOS Keychain.
             Supported protocols: FTP (active/passive), FTPS (explicit AUTH TLS & implicit TLS), SFTP.
             """
         openFTPManagerButton?.title = "Open FTP Connection Manager…\(ftpHint)"
+    }
+
+    /// The keys of a command worded into a hint, or nothing when the command has no keys (the user
+    /// unbound them), so a hint never names an empty shortcut.
+    private static func mention(_ keys: String, before: String = "", after: String = "") -> String {
+        keys.isEmpty ? "" : before + keys + after
     }
 
     private func syncTransferLimitControls() {

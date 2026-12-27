@@ -179,7 +179,7 @@ public final class CommandBrowserWindowController: NSWindowController, NSTableVi
             workingDirectory: workDirField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
             executionMode: mode
         )
-        if row >= 0, row < userCommands.count {
+        if userCommands.indices.contains(row) {
             userCommands[row] = updated
         } else {
             userCommands.append(updated)

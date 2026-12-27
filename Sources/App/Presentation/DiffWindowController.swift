@@ -295,6 +295,12 @@ final class DiffWindowController: NSWindowController, NSWindowDelegate {
             store.endEditing()
         }
         guard wrapsLines, leftRows.count == rightRows.count else { return }
+        padRows(leftStore, leftRows, rightStore, rightRows, indent: indent)
+    }
+
+    /// Of each pair of rows, the shorter one padded underneath to the height of the other.
+    private func padRows(_ leftStore: NSTextStorage, _ leftRows: [NSRange], _ rightStore: NSTextStorage, _ rightRows: [NSRange],
+                         indent: CGFloat) {
         let leftHeights = rowHeights(of: leftText, rows: leftRows)
         let rightHeights = rowHeights(of: rightText, rows: rightRows)
         leftStore.beginEditing()
@@ -450,13 +456,15 @@ final class DiffWindowController: NSWindowController, NSWindowDelegate {
         let option = event.modifierFlags.contains(.option)
         if isNextKey(event, ch: ch, option: option) { nextDifference(); return true }
         if isPrevKey(event, ch: ch, option: option) { previousDifference(); return true }
-        if ch == "w" && !option {
-            wrapCheckbox.state = wrapsLines ? .off : .on
-            wrapToggled()
-            return true
-        }
+        if ch == "w" && !option { toggleWrap(); return true }
         if event.keyCode == 53 { window?.performClose(nil); return true }
         return false
+    }
+
+    /// w: wrapping switched as if its checkbox were clicked.
+    private func toggleWrap() {
+        wrapCheckbox.state = wrapsLines ? .off : .on
+        wrapToggled()
     }
 
     private func isNextKey(_ event: NSEvent, ch: String, option: Bool) -> Bool {

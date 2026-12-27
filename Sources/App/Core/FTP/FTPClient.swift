@@ -511,8 +511,13 @@ public final class FTPClient: RemoteClient {
     public static func fetchCertificate(host: String, port: Int, explicit: Bool) -> (summary: String, pin: String)? {
         guard FTPProfile.isValidHost(host), (1...65535).contains(port) else { return nil }
         let starttls = explicit ? "-starttls ftp " : ""
-        guard let pem = runShell("/usr/bin/openssl s_client \(starttls)-connect '\(host):\(port)' -servername '\(host)' </dev/null 2>/dev/null | /usr/bin/openssl x509"),
-              !pem.isEmpty,
+        return certificate(pem: runShell("/usr/bin/openssl s_client \(starttls)-connect '\(host):\(port)' -servername '\(host)' </dev/null 2>/dev/null | /usr/bin/openssl x509"))
+    }
+
+    /// The summary and pin of a PEM certificate, worked out locally; nil when the server sent none
+    /// (nothing listening, no TLS) or it is not a certificate. Apart so tests can feed it bad input.
+    static func certificate(pem: Data?) -> (summary: String, pin: String)? {
+        guard let pem, !pem.isEmpty,
               let info = runShell("/usr/bin/openssl x509 -noout -subject -issuer -dates -fingerprint -sha256", input: pem),
               let pin = runShell("/usr/bin/openssl x509 -pubkey -noout | /usr/bin/openssl pkey -pubin -outform der | /usr/bin/openssl dgst -sha256 -binary | /usr/bin/openssl base64", input: pem)
         else { return nil }

@@ -178,14 +178,23 @@ public enum MultiRename {
 
     /// [N2-5], [N3-], [N4], [E1-2]: characters, counted from 1.
     private static func sliceToken(_ token: String, _ v: Values) -> String? {
-        guard let kind = token.first, kind == "N" || kind == "E", token.count > 1 else { return nil }
-        let source = Array(kind == "N" ? v.name : v.ext)
+        guard let source = sliceSource(token, v) else { return nil }
         let parts = token.dropFirst().split(separator: "-", omittingEmptySubsequences: false)
         guard parts.count <= 2, let from = Int(parts[0]), from >= 1,
               let to = parseSliceEnd(parts, defaultEnd: source.count, from: from) else { return nil }
         guard to >= from else { return "" }
         let lower = min(from - 1, source.count), upper = min(to, source.count)
         return String(source[lower..<upper])
+    }
+
+    /// The characters a slice counts in: the name's for [N…], the extension's for [E…].
+    private static func sliceSource(_ token: String, _ v: Values) -> [Character]? {
+        guard let kind = token.first, token.count > 1 else { return nil }
+        switch kind {
+        case "N": return Array(v.name)
+        case "E": return Array(v.ext)
+        default: return nil
+        }
     }
 
     private static func parseSliceEnd(_ parts: [Substring], defaultEnd: Int, from: Int) -> Int? {

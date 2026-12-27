@@ -266,17 +266,20 @@ final class FTPOptionsPage: NSView {
         delay.integerValue = options.retryDelay
         modePopup.selectItem(at: FTPTransferMode.allCases.firstIndex(of: options.defaultTransferMode) ?? 0)
         placePopup.selectItem(at: NewConnectionPlace.allCases.firstIndex(of: options.openConnectionsIn) ?? 0)
-        passiveCheckbox.state = options.passiveByDefault ? .on : .off
-        portsCheckbox.state = options.limitPorts ? .on : .off
+        let boxes = [(passiveCheckbox, options.passiveByDefault), (portsCheckbox, options.limitPorts),
+                     (addressCheckbox, options.useExternalAddress), (resumeCheckbox, options.resumeStalled),
+                     (logCheckbox, options.writeLog)]
+        for (box, on) in boxes { box.state = on ? .on : .off }
         portStartField.integerValue = options.portRangeStart
         portEndField.integerValue = options.portRangeEnd
-        addressCheckbox.state = options.useExternalAddress ? .on : .off
         addressField.stringValue = options.externalAddress
-        resumeCheckbox.state = options.resumeStalled ? .on : .off
         stallField.integerValue = options.stallSeconds
-        logCheckbox.state = options.writeLog ? .on : .off
         log.stringValue = options.logPath
-        // Fields that don't apply right now are disabled, not hidden.
+        syncEnabled()
+    }
+
+    /// Fields that don't apply right now are disabled, not hidden; a bad address is said at once.
+    private func syncEnabled() {
         for field in [portStartField, portEndField] { field.isEnabled = options.limitPorts }
         addressField.isEnabled = options.useExternalAddress
         stallField.isEnabled = options.resumeStalled

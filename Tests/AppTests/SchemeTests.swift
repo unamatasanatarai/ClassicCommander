@@ -252,7 +252,7 @@ public enum SchemeTests {
             // Dates.
             try expect(entry("03.02.2026").date(today: today, calendar: cal) == cal.date(from: DateComponents(year: 2026, month: 2, day: 3)), "a date")
             try expect(entry("03.02.42").date(today: today, calendar: cal) == cal.date(from: DateComponents(year: 2042, month: 2, day: 3)), "42 is 2042")
-            for bad in ["31.02.2026", "03.02.202", "03..2026", "00.01.2026", "garbage"] {
+            for bad in ["31.02.2026", "03.02.202", "03..2026", "00.01.2026", "garbage", "03.02.", "01.01.0000"] {
                 try expect(entry(bad).date(today: today, calendar: cal) == nil, "no date: \(bad)")
             }
             for (typed, full) in [(42, 2042), (46, 2046), (47, 1947), (98, 1998), (0, 2000), (2025, 2025)] {

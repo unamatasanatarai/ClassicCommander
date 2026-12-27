@@ -135,6 +135,23 @@ public enum FTPTests {
             try expect(FTPListingParser.parse("garbage line\nanother", type: .automatic).isEmpty, "garbage ignored")
         }
 
+        testRunner("FTP listing parsers: links in MLSD; Unix lines too short or without a month are skipped") {
+            let link = FTPListingParser.parseMLSD("type=OS.unix=slink:/srv/release; current")
+            try expect(link?.isLink == true && link?.name == "current" && FTPListingParser.parseMLSD("type=pdir; ..") == nil, "MLSD link, parent")
+            let now = ISO8601DateFormatter().date(from: "2026-11-22T12:00:00Z")!
+            for line in ["-rw-r--r-- 1 owner group 8192",                          // too few fields
+                         "-rw 1 owner group 8192 Nov 21 12:00 short-mode",           // permissions too short
+                         "-rw-r--r-- 1 owner group 8192 Foo 21 12:00 no-month",      // no month
+                         "-rw-r--r-- 1 owner group 8192 x y Nov 21"] {               // the month too near the end
+                try expect(FTPListingParser.parseUnix(line, now: now) == nil, "skipped: \(line)")
+            }
+        }
+
+        testRunner("FTP certificates: nothing sent is no certificate (no network)") {
+            // The PEM always comes out of `openssl x509`, so it is a certificate or empty: only empty is checked.
+            try expect(FTPClient.certificate(pem: nil) == nil && FTPClient.certificate(pem: Data()) == nil, "nothing sent")
+        }
+
         testRunner("FTP client arguments: TLS never downgraded, pinning, passive/active, password only on stdin") {
             var p = FTPProfile()
             p.host = "ftp.example.com"; p.port = 21; p.username = "u"; p.security = .explicitTLS

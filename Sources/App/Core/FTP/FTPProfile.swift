@@ -328,14 +328,19 @@ public struct FTPProfile: Codable, Equatable {
               let host = comps.host, isValidHost(host),
               !hasControlCharsInURL(comps) else { return nil }
         var p = FTPProfile()
-        p.security = scheme == "ftps" ? .implicitTLS : .explicitTLS
-        p.connectionProtocol = scheme == "sftp" ? .sftp : .ftp
+        applyURLScheme(&p, scheme: scheme, port: comps.port)
         p.host = host
-        p.port = comps.port ?? p.defaultPort
         applyURLAuth(&p, comps: comps)
         p.remoteDirectory = comps.path
         p.name = host
         return (p, comps.password)
+    }
+
+    /// The protocol and security a link's scheme stands for, and its port (else theirs).
+    private static func applyURLScheme(_ p: inout FTPProfile, scheme: String, port: Int?) {
+        p.security = scheme == "ftps" ? .implicitTLS : .explicitTLS
+        p.connectionProtocol = scheme == "sftp" ? .sftp : .ftp
+        p.port = port ?? p.defaultPort
     }
 
     private static func hasControlCharsInURL(_ comps: URLComponents) -> Bool {

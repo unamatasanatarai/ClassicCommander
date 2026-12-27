@@ -68,20 +68,45 @@ public final class CommandHistoryPopover: NSObject, NSTableViewDataSource, NSTab
     /// history previous / next move, run (in the terminal) runs, complete edits, history / Esc close.
     func handle(_ combo: KeyCombo) -> Bool {
         let bound = keyBindings.action(for: combo, in: .commandLine)
-        if combo.keyCode == KeyCode.escape || bound == .leaveCommandLine || bound == .showCommandHistory {
+        if Self.closes(combo, bound) {
             close()
             return true
         }
-        if combo == KeyCombo(KeyCode.down) || bound == .commandHistoryNext { moveSelection(delta: 1); return true }
-        if combo == KeyCombo(KeyCode.up) || bound == .commandHistoryPrevious { moveSelection(delta: -1); return true }
-        let isReturn = combo.keyCode == KeyCode.returnKey || combo.keyCode == KeyCode.keypadEnter
-        if bound == .executeInTerminal || bound == .executeCommand || isReturn {
-            return useSelected { [weak self] in self?.onExecute?($0, bound == .executeInTerminal || combo.modifiers.contains(.shift)) }
+        if let delta = Self.listStep(combo, bound) {
+            moveSelection(delta: delta)
+            return true
         }
-        if combo == KeyCombo(KeyCode.tab) || combo == KeyCombo(KeyCode.space) || bound == .autocompleteCommand {
+        if Self.runs(combo, bound) {
+            let inTerminal = bound == .executeInTerminal || combo.modifiers.contains(.shift)
+            return useSelected { [weak self] in self?.onExecute?($0, inTerminal) }
+        }
+        if Self.edits(combo, bound) {
             return useSelected { [weak self] in self?.onSelectForEdit?($0) }
         }
         return false
+    }
+
+    /// Esc, or the leave / history key, closes the list.
+    private static func closes(_ combo: KeyCombo, _ bound: CommandAction?) -> Bool {
+        combo.keyCode == KeyCode.escape || bound == .leaveCommandLine || bound == .showCommandHistory
+    }
+
+    /// ↓ / ↑, or the history next / previous key: the row step in a command-line list (the completion list too).
+    static func listStep(_ combo: KeyCombo, _ bound: CommandAction?) -> Int? {
+        if combo == KeyCombo(KeyCode.down) || bound == .commandHistoryNext { return 1 }
+        if combo == KeyCombo(KeyCode.up) || bound == .commandHistoryPrevious { return -1 }
+        return nil
+    }
+
+    /// ↩ or Enter, or the run (in the terminal) key, runs the selected command.
+    private static func runs(_ combo: KeyCombo, _ bound: CommandAction?) -> Bool {
+        let isReturn = combo.keyCode == KeyCode.returnKey || combo.keyCode == KeyCode.keypadEnter
+        return bound == .executeInTerminal || bound == .executeCommand || isReturn
+    }
+
+    /// ⇥ or Space, or the complete key, takes the selected command into the input for editing.
+    private static func edits(_ combo: KeyCombo, _ bound: CommandAction?) -> Bool {
+        combo == KeyCombo(KeyCode.tab) || combo == KeyCombo(KeyCode.space) || bound == .autocompleteCommand
     }
 
     /// Closes the list and hands its selected command to `use`; false when nothing is selected.

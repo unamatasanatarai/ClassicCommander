@@ -63,9 +63,9 @@ public enum FTPListingParser {
         guard let space = line.firstIndex(of: " "), line[..<space].contains("=") else { return nil }
         let name = String(line[line.index(after: space)...])
         let facts = parseMLSDFacts(line[..<space])
-        guard let type = facts["type"]?.lowercased(), type != "cdir", type != "pdir" else { return nil }
+        guard let type = facts["type"]?.lowercased(), !["cdir", "pdir"].contains(type) else { return nil }
         let isDir = type == "dir"
-        let isLink = type.hasPrefix("os.unix=slink") || type.contains("slink")
+        let isLink = type.contains("slink")     // "slink", "OS.unix=slink:/target"
         let modified = parseMLSDDate(facts["modify"])
         let perms = facts["unix.mode"].flatMap { Int($0, radix: 8) }
         return RemoteEntry(name: name, isDirectory: isDir, isLink: isLink,
