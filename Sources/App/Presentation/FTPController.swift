@@ -298,21 +298,26 @@ public final class FTPController {
     }
 
     /// Ends the session in a panel and shows the local folder it came from.
+    /// A panel still showing a server whose session is gone (closed elsewhere, or the server dropped
+    /// the connection) is brought back to this Mac too, so it never gets stuck on the server.
     public func disconnect(_ side: CommanderModel.Side) {
-        guard let commander = commander, let (panel, session) = activeRemotePanel(for: side, commander: commander) else { return }
-        closeSession(session, in: panel, side: side, commander: commander)
-    }
-
-    private func activeRemotePanel(for side: CommanderModel.Side, commander: CommanderView) -> (PanelView, RemoteSession)? {
+        guard let commander = commander else { return }
         let panel = commander.view(for: side)
-        guard let session = session(for: panel) else { NSSound.beep(); return nil }
-        return (panel, session)
+        if let session = session(for: panel) {
+            sessions[session.id] = nil
+            session.client.close()
+        } else if !panel.model.isRemote {
+            return NSSound.beep()
+        }
+        returnToLocal(panel, side: side, commander: commander)
     }
 
-    private func closeSession(_ session: RemoteSession, in panel: PanelView, side: CommanderModel.Side, commander: CommanderView) {
-        sessions[session.id] = nil
-        session.client.close()
-        panel.model.switchSource(commander.localLister, to: localFolderBefore(side), visibleRows: panel.visibleRows)
+    /// The local folder the panel came from, or home when that one can't be read any more.
+    private func returnToLocal(_ panel: PanelView, side: CommanderModel.Side, commander: CommanderView) {
+        let rows = panel.visibleRows
+        if case .failed = panel.model.switchSource(commander.localLister, to: localFolderBefore(side), visibleRows: rows) {
+            panel.model.switchSource(commander.localLister, to: FileManager.default.homeDirectoryForCurrentUser, visibleRows: rows)
+        }
         panel.remote = nil
         panel.needsDisplay = true
         commander.updateFunctionBar()

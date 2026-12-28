@@ -661,5 +661,26 @@ public enum FTPTests {
             try expect(manager.window?.isVisible == false && view.leftView.model.isRemote, "connected with the Keychain password, dialog closed")
             view.ftp.disconnect(.left)
         }
+
+        testRunner("A panel left on a server whose session is gone still goes back to this Mac (Disconnect, ⌥1/⌥2)") {
+            let local = FileManager.default.temporaryDirectory
+            let view = CommanderView(model: CommanderModel(left: PanelModel(directory: local), right: PanelModel(directory: local)))
+            view.frame = NSRect(x: 0, y: 0, width: 1000, height: 600)
+            view.layout()
+            let right = view.rightView
+            // A session the FTP controller doesn't know (the server dropped it): the panel is stranded on it.
+            func strand() throws {
+                let orphan = RemoteSession(client: SecurityTests.EndlessClient())
+                orphan.store([], for: "/")
+                right.model.switchSource(RemoteLister(session: orphan), to: orphan.url(for: "/"), visibleRows: 20)
+                try expect(right.model.isRemote && view.ftp.session(for: right) == nil, "stranded on a closed session")
+            }
+            try strand()
+            view.ftp.disconnect(.right)
+            try expect(!right.model.isRemote && right.remote == nil, "Disconnect brings it back: \(right.model.directory)")
+            try strand()
+            view.jump(.right, to: local)
+            try expect(!right.model.isRemote && right.model.directory == local.normalizedLocation, "⌥2 → a local place works: \(right.model.directory)")
+        }
     }
 }
