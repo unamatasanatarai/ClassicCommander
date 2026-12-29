@@ -934,6 +934,24 @@ enum SelectTests {
             try expect(view.leftView.model.directory.path == two.path, "⌃Tab")
             view.perform(.previousTab)
             try expect(view.leftView.model.directory.path == one.path, "⌃⇧Tab")
+            view.perform(.goToLastTab)
+            try expect(view.leftView.model.directory.path == two.path, "⌘9: the last tab")
+            view.perform(.goToTab1)
+            try expect(view.leftView.model.directory.path == one.path, "⌘1: the first tab")
+            view.perform(.goToTab2)
+            try expect(view.leftView.model.directory.path == two.path, "⌘2: the second tab")
+            view.perform(.goToTab5)   // no fifth tab: beep, stays
+            try expect(view.leftView.model.directory.path == two.path && view.tabs[.left]?.active == 1, "⌘5 with two tabs: nothing")
+            view.perform(.goToTab1)
+            // ⌃⇥ arrives as a key equivalent (the window would use it for its key-view loop).
+            window.makeFirstResponder(view)
+            try expect(view.performKeyEquivalent(with: CoverageTests.key(KeyCode.tab, "\t", .control, window: window)),
+                       "⌃⇥ taken by the panels")
+            try expect(view.leftView.model.directory.path == two.path, "⌃⇥ as a key equivalent: next tab")
+            try expect(!view.performKeyEquivalent(with: CoverageTests.key(KeyCode.tab, "\t", [], window: window)), "plain ⇥ left alone")
+            view.perform(.goToTab1)
+            try expect(KeyBindings.standard.action(for: KeyCombo(KeyCode.one, .command)) == .goToTab1
+                       && KeyBindings.standard.action(for: KeyCombo(25, .command)) == .goToLastTab, "⌘1 / ⌘9 bound")
             // Middle-click closes; other buttons don't.
             let second = view.leftTabBar.tabRects[1]
             let middle = NSEvent.mouseEvent(with: .otherMouseDown, location: view.leftTabBar.convert(NSPoint(x: second.midX, y: second.midY), to: nil),

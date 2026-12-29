@@ -401,6 +401,17 @@ public final class CommanderView: NSView {
         }
     }
 
+    /// AppKit gives ⌃⇥ / ⌃⇧⇥ to the window's key-view loop as a key equivalent, so they never reach
+    /// keyDown; take them here while the panels have the focus.
+    public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let combo = KeyCombo(event)
+        guard event.type == .keyDown, window?.firstResponder === self,
+              combo.keyCode == KeyCode.tab, combo.modifiers.contains(.control),
+              let action = settings.keys.action(for: combo) else { return super.performKeyEquivalent(with: event) }
+        perform(action)
+        return true
+    }
+
     private func handleBindingOrQuickSearch(with event: NSEvent) -> Bool {
         if let action = settings.keys.action(for: KeyCombo(event)) { perform(action); return true }
         if let text = quickSearchStart(event) { openQuickSearch(with: text); return true }
@@ -588,10 +599,23 @@ public final class CommanderView: NSView {
         case .closeTab: closeTab(tabs[model.activeSide]?.active ?? 0, side: model.activeSide)
         case .nextTab: stepTab(by: 1)
         case .previousTab: stepTab(by: -1)
-        default: return false
+        case .goToLastTab: goToTab((tabs[model.activeSide]?.count ?? 1) - 1)
+        default:
+            guard let index = Self.goToTabActions.firstIndex(of: action) else { return false }
+            goToTab(index)
         }
         panel.needsDisplay = true
         return true
+    }
+
+    private static let goToTabActions: [CommandAction] = [
+        .goToTab1, .goToTab2, .goToTab3, .goToTab4, .goToTab5, .goToTab6, .goToTab7, .goToTab8,
+    ]
+
+    /// Tab `index` (from 0) of the active panel; beeps when there is no such tab.
+    private func goToTab(_ index: Int) {
+        guard let t = tabs[model.activeSide], t.tabs.indices.contains(index) else { NSSound.beep(); return }
+        selectTab(index, side: model.activeSide)
     }
 
     private func stepTab(by delta: Int) {

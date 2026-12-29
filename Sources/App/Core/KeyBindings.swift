@@ -105,6 +105,7 @@ public enum CommandAction: String, CaseIterable, Codable {
     case changeAttributes
     case renameInPlace, deletePermanently
     case newTab, closeTab, nextTab, previousTab
+    case goToTab1, goToTab2, goToTab3, goToTab4, goToTab5, goToTab6, goToTab7, goToTab8, goToLastTab
     case sortByName, sortByExtension, sortByDate, sortBySize, sortUnsorted, reverseOrder
     case showAllFiles, showPrograms, showCustomFilter
     case toggleHiddenFiles, toggleFunctionKeyBar, toggleFolderBrackets
@@ -188,6 +189,15 @@ public enum CommandAction: String, CaseIterable, Codable {
         .closeTab: "Close tab",
         .nextTab: "Next tab",
         .previousTab: "Previous tab",
+        .goToTab1: "Go to tab 1",
+        .goToTab2: "Go to tab 2",
+        .goToTab3: "Go to tab 3",
+        .goToTab4: "Go to tab 4",
+        .goToTab5: "Go to tab 5",
+        .goToTab6: "Go to tab 6",
+        .goToTab7: "Go to tab 7",
+        .goToTab8: "Go to tab 8",
+        .goToLastTab: "Go to the last tab",
         .swapPanels: "Swap panels (left ↔ right, as Ctrl+U in Total Commander)",
         .refresh: "Refresh (re-read folder)",
         .focusCommandLine: "Focus the command line",
@@ -324,6 +334,16 @@ public struct KeyBindings: Equatable, Codable {
         .closeTab: [KeyCombo(KeyCode.w, .command)],
         .nextTab: [KeyCombo(KeyCode.tab, .control)],
         .previousTab: [KeyCombo(KeyCode.tab, [.control, .shift])],
+        // ⌘1…⌘8 go to that tab, ⌘9 to the last one (as in Safari, Chrome, Finder).
+        .goToTab1: [KeyCombo(KeyCode.one, .command)],
+        .goToTab2: [KeyCombo(KeyCode.two, .command)],
+        .goToTab3: [KeyCombo(KeyCode.three, .command)],
+        .goToTab4: [KeyCombo(KeyCode.four, .command)],
+        .goToTab5: [KeyCombo(KeyCode.five, .command)],
+        .goToTab6: [KeyCombo(KeyCode.six, .command)],
+        .goToTab7: [KeyCombo(KeyCode.seven, .command)],
+        .goToTab8: [KeyCombo(KeyCode.eight, .command)],
+        .goToLastTab: [KeyCombo(25, .command)],
         // Total Commander's Ctrl+F3…F7 (sort) and Ctrl+F10…F12 (show) without F keys:
         // ⌃3 name, ⌃4 extension, ⌃5 size, ⌃6 date, ⌃7 unsorted; the show filters have no key.
         .sortByName: [KeyCombo(20, .control)],

@@ -33,7 +33,7 @@ ClassicCommander restores the proven orthodox file manager model:
 ## Key Capabilities
 
 ### Symmetrical Dual-Pane Workspace
-Maintains dedicated Source and Target contexts separated by an adjustable, auto-centering split divider. Features independent folder tabs (`⌘T`, `⌘W`, `⌃Tab`), volume quick-selectors, breadcrumb navigation, and disk capacity meters per panel.
+Maintains dedicated Source and Target contexts separated by an adjustable, auto-centering split divider. Features independent folder tabs (`⌘T`, `⌘W`, `⌃Tab`, `⌘1`…`⌘9`), volume quick-selectors, breadcrumb navigation, and disk capacity meters per panel.
 
 ### Canonical Norton Commander Navigation
 Executes standard function keys and navigation conventions: `Tab` to switch panels, `F3` View, `F4` Edit, `F5` Copy, `F6` Move/Rename, `F7` New Folder, `F8` Delete to Trash (`⇧F8` Permanent Delete), and `Space` for inline directory size calculation.
@@ -156,6 +156,7 @@ other locations and `make uninstall-cli` (or the app menu's **Uninstall Command 
 | `⌥F7` | Open Find Files search dialog |
 | `⌃D` | Open directory hotlist bookmarks |
 | `⌘T` / `⌘W` | Open new tab / Close active tab |
+| `⌃⇥` / `⌃⇧⇥` · `⌘1`…`⌘8` / `⌘9` | Next / previous tab · go to tab 1…8 / the last tab |
 | `h` `j` `k` `l` | Parent folder / down / up / enter (alongside the arrows) |
 | `g` / `⇧G` · `u` / `d` | First / last item · page up / down |
 | `/` or `⌃S` | Quick filter (`⌥`+letter starts quick search) |

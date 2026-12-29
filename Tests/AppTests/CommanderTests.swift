@@ -1195,7 +1195,7 @@ public enum CommanderTests {
             try expect(prompts.lastDefault == "file1*" && model.left.marked.contains("file10.txt"), "remembered mask")
         }
 
-        testRunner("Columns: Date is never cut — Size narrows first, then Date drops the time") {
+        testRunner("Columns: Date is never cut — Size narrows first, then Date drops the time, then Attr hides") {
             for total in stride(from: CGFloat(200), through: 1400, by: 10) {
                 let w = PanelView.columnWidths(total: total)
                 try expect(w.date >= PanelView.shortDateWidth, "date cut at \(total): \(w.date)")
@@ -1204,12 +1204,19 @@ public enum CommanderTests {
                            "widths add up at \(total)")
             }
             let wide = PanelView.columnWidths(total: 900)
-            try expect(wide.date == PanelView.fullDateWidth && wide.name >= 900 * 0.34, "wide: full date, roomy name")
+            try expect(wide.date == PanelView.fullDateWidth && wide.name >= 900 * 0.34 && wide.attr > 0, "wide: full date, roomy name, Attr")
             let half = PanelView.columnWidths(total: 620)   // a pane in a half-screen window
             try expect(half.date >= PanelView.shortDateWidth && half.name >= 90, "half screen: \(half)")
             let narrow = PanelView.columnWidths(total: 360)
             try expect(narrow.date == PanelView.shortDateWidth && narrow.size == PanelView.minimumSizeWidth,
                        "narrow: short date, short size: \(narrow)")
+            try expect(narrow.attr == 0, "narrow: Attr hidden: \(narrow)")
+            let pv = PanelView(model: PanelModel(directory: FileManager.default.temporaryDirectory))
+            pv.frame = NSRect(x: 0, y: 0, width: PanelView.minimumWidth, height: 400)
+            pv.columnWidthOverrides["Attr"] = 80
+            let titles = pv.layoutInfo.columns.map(\.title)
+            try expect(titles == ["Name", "Ext", "Size", "Date"], "minimum width: no Attr column even when dragged: \(titles)")
+            try expect(pv.layoutInfo.columns[0].width >= 60, "minimum width: room for the name: \(pv.layoutInfo.columns[0].width)")
         }
 
         testRunner("Shift-click marks from the cursor to the clicked row, keeping other marks") {

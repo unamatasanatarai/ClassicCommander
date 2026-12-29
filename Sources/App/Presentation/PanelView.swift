@@ -165,12 +165,12 @@ public final class PanelView: NSView {
         ]
     }()
 
-    /// The narrowest a panel gets (dragging the divider): every column at its smallest, with room
-    /// for the icon and 8 characters of the name.
+    /// The narrowest a panel gets (dragging the divider): Attr hidden, every other column at its
+    /// smallest, with room for the icon and 8 characters of the name.
     static var minimumWidth: CGFloat {
         let name = 3 + 16 + 4 + textWidth("abcdefgh", PanelFont.regular) + 6
         let fixed = fixedColumns.map(\.2)
-        return ceil(name + fixed[0] + minimumSizeWidth + shortDateWidth + fixed[3] + 4)
+        return ceil(name + fixed[0] + minimumSizeWidth + shortDateWidth + 4)
     }
 
     /// Width at which the Date column has room for the time as well (in the format of Options → Formats).
@@ -192,12 +192,13 @@ public final class PanelView: NSView {
     /// Size never gets narrower than its short form ("999,9 M"), which it switches to when bytes don't fit.
     static let minimumSizeWidth = textWidth("999,9 M", PanelFont.digits) + 12
 
-    /// Widths of Name, Ext, Size, Date and Attr for a list `total` points wide. All five are always shown.
+    /// Widths of Name, Ext, Size, Date and Attr for a list `total` points wide.
     /// Name wants about a third of the panel; to make room, Size narrows first (down to its short form),
-    /// then Date drops the time. Date and Attr are never cut; Name takes what is left.
+    /// then Date drops the time, then Attr is hidden (width 0). Date is never cut; Name takes what is left.
     static func columnWidths(total: CGFloat) -> (name: CGFloat, ext: CGFloat, size: CGFloat, date: CGFloat, attr: CGFloat) {
         let natural = Dictionary(uniqueKeysWithValues: fixedColumns.map { ($0.1, $0.2) })
-        let ext = natural["Ext"]!, attr = natural["Attr"]!
+        let ext = natural["Ext"]!
+        var attr = natural["Attr"]!
         var size = natural["Size"]!
         var date = fullDateWidth
         let nameWanted = max(90, floor(total * 0.34))
@@ -208,7 +209,11 @@ public final class PanelView: NSView {
             shortfall -= give
         }
         if shortfall > 0 {
+            shortfall -= date - shortDateWidth
             date = shortDateWidth
+        }
+        if shortfall > 0 {
+            attr = 0
         }
         let name = max(0, total - ext - size - date - attr)
         return (name, ext, size, date, attr)
@@ -268,7 +273,7 @@ public final class PanelView: NSView {
         var nameWidth = w.name
         // Widths the user dragged; Name keeps at least Self.minimumNameWidth of what is left.
         for (title, wanted) in columnWidthOverrides {
-            guard let current = widths[title] else { continue }
+            guard let current = widths[title], current > 0 else { continue }
             let room = nameWidth + current - Self.minimumNameWidth
             let new = max(Self.minimumColumnWidth, min(wanted, room))
             nameWidth += current - new
@@ -276,7 +281,7 @@ public final class PanelView: NSView {
         }
         var result = [Column(field: .name, title: "Name", x: x, width: nameWidth, alignment: .left)]
         var cursorX = x + nameWidth
-        for (field, title, _, align) in Self.fixedColumns {
+        for (field, title, _, align) in Self.fixedColumns where widths[title]! > 0 {
             let width = floor(widths[title]!)
             result.append(Column(field: field, title: title, x: cursorX, width: width, alignment: align))
             cursorX += width
