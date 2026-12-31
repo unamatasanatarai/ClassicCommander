@@ -422,10 +422,22 @@ public final class FTPController {
                 then()
                 panel.needsDisplay = true
             case .failure(let error):
-                self?.report(error, title: "Cannot open \(path)")
+                self?.loadFailed(error, path: path, in: panel)
             }
         }
     }
+
+    /// A server that is gone (refused, lost, unreachable) sends the panel home before the message, so
+    /// closing it does not re-read the dead server again (the window coming back re-reads its panels).
+    private func loadFailed(_ error: Error, path: String, in panel: PanelView) {
+        guard let e = error as? FTPError, Self.connectionGoneErrors.contains(e) else {
+            return report(error, title: "Cannot open \(path)")
+        }
+        disconnectAndGoLocal(panel, home: true)
+        showMessage("Cannot open \(path)", e.message + "\n\nThe panel is back in your home folder (~).")
+    }
+
+    private static let connectionGoneErrors: Set<FTPError> = [.refused, .connectionLost, .hostNotFound, .timeout]
 
     /// Shows a server file in a panel connected to the same session (reading its folder first).
     func reveal(_ url: URL, in panel: PanelView) -> Bool {

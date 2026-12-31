@@ -47,6 +47,7 @@ public enum FTPTests {
         func stop() {
             try? input.fileHandleForWriting.close()
             process.terminate()
+            process.waitUntilExit()
             try? FileManager.default.removeItem(at: root)
         }
 
@@ -662,6 +663,32 @@ public enum FTPTests {
             view.ftp.disconnect(.left)
         }
 
+        testRunner("A server that stops answering sends the panel home once, instead of a message on every re-read") {
+            let server = try TestServer()
+            let local = FileManager.default.temporaryDirectory
+            let view = CommanderView(model: CommanderModel(left: PanelModel(directory: local), right: PanelModel(directory: local)))
+            view.frame = NSRect(x: 0, y: 0, width: 1000, height: 600)
+            view.layout()
+            let suite = "FTPTests-\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let ftp = view.ftp
+            ftp.repository = FTPProfileRepository(defaults: defaults, credentials: MemoryCredentialStore())
+            ftp.runSynchronously = true
+            var messages: [String] = []
+            ftp.showMessage = { title, text in messages.append(title + ": " + text) }
+            var outcome: Result<Void, FTPError>?
+            ftp.connect(server.profile(), password: "s3cret pass", side: .right) { outcome = $0 }
+            server.stop()
+            guard case .success = outcome else { throw Fail(description: "connect: \(String(describing: outcome))") }
+            let right = view.rightView
+            view.reloadPanels()   // the window comes back to the front: the server is gone
+            try expect(messages.count == 1 && messages[0].contains("Connection refused") && messages[0].contains("~"), "\(messages)")
+            let home = FileManager.default.homeDirectoryForCurrentUser.normalizedLocation
+            try expect(!right.model.isRemote && right.remote == nil && right.model.directory == home, "home: \(right.model.directory)")
+            view.reloadPanels()   // closing the message brings the window back again: no second message
+            try expect(messages.count == 1, "no loop: \(messages)")
+        }
         testRunner("A panel left on a server whose session is gone still goes back to this Mac (Disconnect, ⌥1/⌥2)") {
             let local = FileManager.default.temporaryDirectory
             let view = CommanderView(model: CommanderModel(left: PanelModel(directory: local), right: PanelModel(directory: local)))
