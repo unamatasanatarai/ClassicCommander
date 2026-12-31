@@ -79,7 +79,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         let viewMenu = NSMenu(title: "View")
         viewMenu.delegate = self
         let sortMenu: [CommandAction] = [.sortByName, .sortByExtension, .sortByDate, .sortBySize, .sortUnsorted, .reverseOrder]
-        let showMenu: [CommandAction] = [.showAllFiles, .showPrograms, .showCustomFilter]
+        let showMenu: [CommandAction] = [.showAllFiles, .showCustomFilter]
         let toggles: [CommandAction] = [.toggleHiddenFiles, .toggleFunctionKeyBar, .toggleCommandLine, .toggleFolderBrackets]
         for (i, group) in [sortMenu, showMenu, toggles, [.quickFilter, .refresh, .swapPanels]].enumerated() {
             if i > 0 { viewMenu.addItem(.separator()) }
@@ -208,7 +208,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         .ftpConnect: "FTP Connect…", .ftpNewConnection: "FTP New Connection…", .ftpDisconnect: "FTP Disconnect", .ftpTransfers: "Queue…",
         .sortByName: "Sort by Name", .sortByExtension: "Sort by Extension", .sortByDate: "Sort by Date/Time",
         .sortBySize: "Sort by Size", .sortUnsorted: "Unsorted", .reverseOrder: "Reverse Order",
-        .showAllFiles: "All Files", .showPrograms: "Programs", .showCustomFilter: "Custom Filter…",
+        .showAllFiles: "All Files", .showCustomFilter: "Custom Filter…",
         .toggleHiddenFiles: "Hidden Files", .toggleFunctionKeyBar: "Function Key Buttons", .toggleCommandLine: "Command Line", .toggleFolderBrackets: "[Brackets] Around Folders",
         .openCommandBrowser: "Command Browser…", .showCommandHistory: "Command History",
         .quickFilter: "Quick Filter…", .refresh: "Refresh", .swapPanels: "Swap Panels",
@@ -302,7 +302,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         .sortUnsorted: { p, _ in p.sortOrder.column == .unsorted },
         .reverseOrder: { p, _ in !p.sortOrder.ascending },
         .showAllFiles: { p, _ in p.showFilter == .all },
-        .showPrograms: { p, _ in p.showFilter == .programs },
         .showCustomFilter: { p, _ in if case .mask = p.showFilter { return true }; return false },
         .toggleHiddenFiles: { _, s in s.display.showHiddenFiles },
         .toggleFunctionKeyBar: { _, s in s.display.showFunctionKeyBar },

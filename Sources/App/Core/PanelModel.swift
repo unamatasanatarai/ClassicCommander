@@ -337,7 +337,7 @@ public final class PanelModel {
         quickFilter.map { entry.kind == .parent || Self.quickMatches(entry.name, $0) } ?? true
     }
 
-    /// View → Show: All files / Programs / Custom mask. Marks on files it hides are removed,
+    /// View → Show: All files / Custom mask. Marks on files it hides are removed,
     /// so nothing invisible is copied or deleted.
     public func setShowFilter(_ filter: PanelShowFilter, visibleRows: Int) {
         let focused = currentEntry?.name
@@ -663,28 +663,19 @@ public final class PanelModel {
     }
 }
 
-/// View → Show (Total Commander's Ctrl+F10 / F11 / F12).
+/// View → Show (Total Commander's Ctrl+F10 / F12).
 public enum PanelShowFilter: Equatable {
     case all
-    /// Programs: executable files and the usual macOS program/script types.
-    case programs
     /// A user-defined mask such as "*.txt *.md" or "*.* | *.tmp".
     case mask(String)
 
-    static let programExtensions: Set<String> = ["app", "command", "tool", "sh", "bash", "zsh", "py", "pl", "rb", "pkg", "jar"]
     private static var cachedMask: (String, FileMask)?
 
     public func shows(_ entry: FileEntry) -> Bool {
         switch self {
         case .all: return true
-        case .programs: return Self.isProgram(entry)
         case .mask(let text): return Self.maskMatcher(for: text).matches(entry)
         }
-    }
-
-    private static func isProgram(_ entry: FileEntry) -> Bool {
-        if let p = entry.permissions, p & 0o111 != 0 { return true }
-        return programExtensions.contains((entry.name as NSString).pathExtension.lowercased())
     }
 
     private static func maskMatcher(for text: String) -> FileMask {
@@ -698,7 +689,6 @@ public enum PanelShowFilter: Equatable {
     public var label: String? {
         switch self {
         case .all: return nil
-        case .programs: return "Programs"
         case .mask(let text): return text
         }
     }
@@ -707,7 +697,6 @@ public enum PanelShowFilter: Equatable {
     public var maskString: String {
         switch self {
         case .all: return "*.*"
-        case .programs: return "Programs"
         case .mask(let text): return text
         }
     }

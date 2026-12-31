@@ -733,7 +733,6 @@ public final class CommanderView: NSView {
         case .sortUnsorted: panel.model.setSort(.unsorted, visibleRows: rows)
         case .reverseOrder: panel.model.reverseSort(visibleRows: rows)
         case .showAllFiles: panel.model.setShowFilter(.all, visibleRows: rows)
-        case .showPrograms: panel.model.setShowFilter(.programs, visibleRows: rows)
         case .showCustomFilter: return applyCustomFilter(in: panel, rows: rows)
         default: return false
         }

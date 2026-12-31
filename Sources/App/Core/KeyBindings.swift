@@ -107,7 +107,7 @@ public enum CommandAction: String, CaseIterable, Codable {
     case newTab, closeTab, nextTab, previousTab
     case goToTab1, goToTab2, goToTab3, goToTab4, goToTab5, goToTab6, goToTab7, goToTab8, goToLastTab
     case sortByName, sortByExtension, sortByDate, sortBySize, sortUnsorted, reverseOrder
-    case showAllFiles, showPrograms, showCustomFilter
+    case showAllFiles, showCustomFilter
     case toggleHiddenFiles, toggleFunctionKeyBar, toggleFolderBrackets
     case focusCommandLine, showCommandHistory, insertFileName, insertFullFilePath
     case insertActivePanelPath, insertInactivePanelPath, insertSelectedFiles
@@ -157,7 +157,6 @@ public enum CommandAction: String, CaseIterable, Codable {
         .sortUnsorted: "Unsorted (file system order)",
         .reverseOrder: "Reverse sort order",
         .showAllFiles: "Show all files (remove the Show filter)",
-        .showPrograms: "Show programs only",
         .showCustomFilter: "Show files matching a mask…",
         .toggleHiddenFiles: "Show hidden (dot) files",
         .toggleFunctionKeyBar: "Show the function key button bar",
@@ -353,7 +352,6 @@ public struct KeyBindings: Equatable, Codable {
         .sortUnsorted: [KeyCombo(26, .control)],
         .reverseOrder: [],
         .showAllFiles: [],
-        .showPrograms: [],
         .showCustomFilter: [],
         .toggleHiddenFiles: [],
         .toggleFunctionKeyBar: [],

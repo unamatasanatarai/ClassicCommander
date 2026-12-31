@@ -1964,7 +1964,6 @@ public enum CoverageTests {
             view.perform(.sortUnsorted)
             view.perform(.reverseOrder)
             view.perform(.showAllFiles)
-            view.perform(.showPrograms)
             view.perform(.toggleHiddenFiles)
             view.perform(.toggleFunctionKeyBar)
             view.perform(.toggleFolderBrackets)
