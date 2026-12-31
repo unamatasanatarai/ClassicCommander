@@ -154,7 +154,7 @@ public enum SearchTests {
             try expect(!FileAttribute.encrypted.isAvailable, "encrypted is not offered on macOS")
         }
 
-        testRunner("Find text: case, whole words, regex, NOT, hex, binary skipped, charsets, chunk borders, errors") {
+        testRunner("Find text: case, whole words, regex, NOT, hex, binary skipped, encodings detected, chunk borders, errors") {
             let root = try makeTree()
             defer { try? FileManager.default.removeItem(at: root) }
             func find(_ change: (inout ContentSearchConfiguration) -> Void) throws -> [String] {
@@ -178,16 +178,18 @@ public enum SearchTests {
             try expect(try find { $0.expression = "hello" }.contains("prog.bin") == false, "binary skipped in text mode")
             try expect(try find { $0.expression = "5a 00 90"; $0.hexadecimal = true } == ["prog.bin"], "hex finds bytes")
 
-            // ANSI = the Windows code page of the user's language (1250 for Polish).
-            let ansi = ContentCharset.ansi.stringEncoding!
-            let word = ContentCharset.ansiCodePage == 1250 ? "gęślą" : "crème"
-            let sample = ContentCharset.ansiCodePage == 1250 ? "Zażółć gęślą" : "Café crème"
+            // No charset to pick: each file's encoding is detected. Not valid UTF-8 means the Windows
+            // code page of the user's language (1250 for Polish).
+            let ansi = ListerEncoding.ansi.stringEncoding!
+            let word = ListerEncoding.ansiCodePage == 1250 ? "gęślą" : "crème"
+            let sample = ListerEncoding.ansiCodePage == 1250 ? "Zażółć gęślą" : "Café crème"
             try sample.data(using: ansi)!.write(to: root.appendingPathComponent("ansi.txt"))
-            try expect(try find { $0.expression = word.uppercased(); $0.charsets = [.ansi] } == ["ansi.txt"], "ANSI \(ContentCharset.ansiName)")
-            try expect(try find { $0.expression = word.uppercased(); $0.charsets = [.utf8] }.contains("ansi.txt") == false, "not UTF-8")
+            try expect(try find { $0.expression = word.uppercased() } == ["ansi.txt", "notes.md"].filter { word == "gęślą" || $0 == "ansi.txt" },
+                       "\(ListerEncoding.ansiName) and UTF-8 files both found")
             try "Unicode hello".data(using: .utf16LittleEndian)!.write(to: root.appendingPathComponent("u16.txt"))
-            try expect(try find { $0.expression = "unicode HELLO"; $0.charsets = [.utf16] } == ["u16.txt"], "UTF-16 (NUL bytes allowed)")
-            try expect(try find { $0.expression = "unicode HELLO"; $0.charsets = [.utf8] }.isEmpty, "UTF-16 file is binary for UTF-8")
+            try Data([0xFE, 0xFF] + Array("Big hello".data(using: .utf16BigEndian)!)).write(to: root.appendingPathComponent("u16be.txt"))
+            try expect(try find { $0.expression = "unicode HELLO" } == ["u16.txt"], "UTF-16 without a byte-order mark (NUL pattern)")
+            try expect(try find { $0.expression = "big hello" } == ["u16be.txt"], "UTF-16 BE by its byte-order mark")
             try Data([0x61, 0xC3, 0x28, 0x62]).write(to: root.appendingPathComponent("bad.txt"))   // invalid UTF-8
             try expect(try find { $0.expression = "b" }.contains("bad.txt"), "invalid UTF-8 does not break the search")
 
@@ -209,7 +211,7 @@ public enum SearchTests {
             try expect(names(r).contains("a.txt"), "other results still there")
         }
 
-        testRunner("Find text in Office files (docx/odt) when Office xml is ticked") {
+        testRunner("Find text in Office files (docx/odt) when \"Search inside Office documents\" is ticked") {
             let root = try makeTree()
             defer { try? FileManager.default.removeItem(at: root) }
             let parts = root.appendingPathComponent("docx-parts")
@@ -221,16 +223,16 @@ public enum SearchTests {
             zip.currentDirectoryURL = parts
             zip.arguments = ["-q", "-r", root.appendingPathComponent("report.docx").path, "."]
             try zip.run(); zip.waitUntilExit()
-            func find(_ charsets: [ContentCharset]) throws -> [String] {
+            func find(office: Bool) throws -> [String] {
                 names(try search(root) {
                     $0.general.filenamePattern = "*.docx"
                     $0.general.content.enabled = true
                     $0.general.content.expression = "annual report"
-                    $0.general.content.charsets = charsets
+                    $0.general.content.officeDocuments = office
                 })
             }
-            try expect(try find([.ansi, .utf8, .officeXML]) == ["report.docx"], "found inside the docx")
-            try expect(try find([.ansi, .utf8]).isEmpty, "not searched without Office xml")
+            try expect(try find(office: true) == ["report.docx"], "found inside the docx")
+            try expect(try find(office: false).isEmpty, "not searched unless asked")
         }
 
         testRunner("Duplicates: by name (any case), size, contents across folders; stable numbered groups") {
@@ -275,7 +277,6 @@ public enum SearchTests {
             try expect(fails { $0.general.searchPaths = ["/definitely/not/here"] } != nil, "missing folder")
             try expect(fails { $0.advanced.duplicates = DuplicateSearchConfiguration(enabled: true, sameName: false, sameSize: false, sameContents: false) } != nil, "nothing to compare")
             try expect(fails { $0.general.selectedItemsOnly = true } != nil, "selected only with nothing selected")
-            try expect(fails { $0.general.content.enabled = true; $0.general.content.expression = "x"; $0.general.content.charsets = [] } != nil, "no charset")
             let maskHint = fails { $0.general.filenamePattern = "*.iso"; $0.general.useRegex = true } ?? ""
             try expect(maskHint.contains("Untick RegEx"), "wildcard with RegEx explains itself: \(maskHint)")
             try expect(fails { $0.general.filenamePattern = "*.txt" } == nil, "valid config passes")
@@ -285,7 +286,7 @@ public enum SearchTests {
             var c = FileSearchConfiguration()
             c.general.filenamePattern = "*.jpg"
             c.general.depth = .limited(3)
-            c.general.content.charsets = [.ascii, .utf16, .officeXML]
+            c.general.content.officeDocuments = true
             c.advanced.fileSize = SizeFilter(enabled: true, comparison: .greaterOrEqual, value: 5, unit: .megabytes)
             c.advanced.attributes = [.hidden: .excluded, .readOnly: .required]
             c.advanced.duplicates = DuplicateSearchConfiguration(enabled: true, sameName: false, sameSize: true, sameContents: true)
@@ -312,8 +313,7 @@ public enum SearchTests {
             try expect(dialog.attributeBoxes.values.allSatisfy { $0.state == .mixed }, "attributes start as 'ignore'")
             try expect(dialog.attributeBoxes[.encrypted]?.isEnabled == false, "encrypted unavailable")
             try expect(dialog.tabs.tabViewItems.map(\.label) == ["General", "Advanced"], "General and Advanced tabs only")
-            try expect(dialog.charsetBoxes[.ansi]?.state == .on && dialog.charsetBoxes[.utf8]?.state == .on
-                       && dialog.charsetBoxes[.utf16]?.state == .off, "default charsets ANSI + UTF8")
+            try expect(dialog.officeBox.state == .off, "Office documents not searched by default")
             try expect(dialog.archivesBox.isEnabled == false, "archives shown but not available")
 
             dialog.searchFor.stringValue = "*.txt"

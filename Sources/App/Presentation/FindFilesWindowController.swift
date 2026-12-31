@@ -53,7 +53,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
     let textRegexBox = UI.checkbox("RegEx (2)")
     let hexBox = UI.checkbox("Hex")
     let notBox = UI.checkbox("Find files NOT containing the text")
-    private(set) var charsetBoxes: [ContentCharset: NSButton] = [:]
+    let officeBox = UI.checkbox("Search inside Office documents (docx, xlsx, odt…)")
 
     // Advanced
     let dateBetweenBox = UI.checkbox("Date between:")
@@ -303,17 +303,13 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         depthPopup.addItems(withTitles: Self.depthChoices.map(\.0))
         archivesBox.isEnabled = false
         archivesBox.toolTip = "Searching inside archives is not available yet."
-        wire([regexBox, selectedOnlyBox, findTextBox, wholeWordsBox, caseBox, textRegexBox, hexBox, notBox],
+        wire([regexBox, selectedOnlyBox, findTextBox, wholeWordsBox, caseBox, textRegexBox, hexBox, notBox, officeBox],
              #selector(controlChanged))
 
-        var charsetViews: [NSView] = []
-        for cs in ContentCharset.allCases {
-            let b = UI.checkbox(cs.label, target: self, action: #selector(controlChanged))
-            charsetBoxes[cs] = b
-            charsetViews.append(b)
-        }
-        let leftOptions = NSStackView(views: [wholeWordsBox, caseBox, textRegexBox, hexBox, notBox])
-        let rightOptions = NSStackView(views: charsetViews)
+        // How the text matches on the left; what is searched on the right. No charset choices:
+        // each file's encoding is detected.
+        let leftOptions = NSStackView(views: [wholeWordsBox, caseBox, textRegexBox])
+        let rightOptions = NSStackView(views: [hexBox, notBox, officeBox])
         for s in [leftOptions, rightOptions] {
             s.orientation = .vertical
             s.alignment = .leading
@@ -429,7 +425,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         setCheck(textRegexBox, c.useRegex)
         setCheck(hexBox, c.hexadecimal)
         setCheck(notBox, c.invertMatch)
-        for (cs, box) in charsetBoxes { setCheck(box, c.charsets.contains(cs)) }
+        setCheck(officeBox, c.officeDocuments)
     }
 
     private func writeAdvancedUI() {
@@ -491,7 +487,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         g.content.useRegex = textRegexBox.state == .on
         g.content.hexadecimal = hexBox.state == .on
         g.content.invertMatch = notBox.state == .on
-        g.content.charsets = ContentCharset.allCases.filter { charsetBoxes[$0]?.state == .on }
+        g.content.officeDocuments = officeBox.state == .on
     }
 
     private func readAdvancedUI(into a: inout AdvancedSearchConfiguration) -> SearchValidationError? {
@@ -602,7 +598,7 @@ public final class FindFilesWindowController: NSWindowController, NSWindowDelega
         for b in [wholeWordsBox, caseBox, textRegexBox] { b.isEnabled = text && !hex }
         hexBox.isEnabled = text
         notBox.isEnabled = text
-        for b in charsetBoxes.values { b.isEnabled = text && !hex }
+        officeBox.isEnabled = text && !hex
     }
 
     private func updateSearchInEnabled() {

@@ -2,10 +2,11 @@ import Foundation
 
 /// "Find text" for Find Files. Files are read in chunks (never whole); each chunk is searched
 /// together with the tail of the previous one, so matches across chunk borders are found.
-///   - Text mode tries every ticked charset; invalid bytes become U+FFFD instead of failing.
-///     A file with a NUL byte near the start is binary: it is searched only as UTF-16 (if ticked)
-///     or skipped. Office documents (docx, xlsx, pptx, odt, ods, odp) are unpacked and their
-///     text searched when "Office xml" is ticked.
+///   - Text mode detects each file's encoding from its first chunk, as Lister's Auto does: UTF-16
+///     (byte-order mark or NUL pattern), else UTF-8 when valid, else the Windows code page of the
+///     user's language. Invalid bytes become U+FFFD instead of failing. Any other file with a NUL
+///     byte near the start is binary and skipped. Office documents (docx, xlsx, pptx, odt, ods,
+///     odp) are unpacked and their text searched when "Search inside Office documents" is ticked.
 ///   - Hex mode searches raw bytes ("4D 5A 90" or "4d5a90") in any file.
 public struct ContentMatcher {
     public enum Outcome: Equatable {
@@ -14,13 +15,8 @@ public struct ContentMatcher {
         case skipped
     }
 
-    private struct Decoder {
-        let charset: ContentCharset
-        let decode: (Data) -> String
-    }
-
     private enum Mode {
-        case text(NSRegularExpression, decoders: [Decoder], office: Bool)
+        case text(NSRegularExpression, office: Bool)
         case bytes(Data)
     }
 
@@ -52,13 +48,9 @@ public struct ContentMatcher {
     }
 
     private static func buildTextMode(_ config: ContentSearchConfiguration) throws -> (mode: Mode, overlap: Int) {
-        guard !config.charsets.isEmpty else {
-            throw SearchValidationError(message: "Tick at least one charset for “Find text”.")
-        }
         let regex = try compileSearchRegex(buildSearchPattern(for: config), caseSensitive: config.caseSensitive)
-        let decoders = buildDecoders(for: config.charsets)
         let carry = computeCarry(for: config)
-        return (.text(regex, decoders: decoders, office: config.charsets.contains(.officeXML)), carry)
+        return (.text(regex, office: config.officeDocuments), carry)
     }
 
     private static func buildSearchPattern(for config: ContentSearchConfiguration) -> String {
@@ -66,13 +58,9 @@ public struct ContentMatcher {
         return config.wholeWordsOnly ? "(?<![\\p{L}\\p{N}_])(?:\(pattern))(?![\\p{L}\\p{N}_])" : pattern
     }
 
-    private static func buildDecoders(for charsets: [ContentCharset]) -> [Decoder] {
-        charsets.compactMap { cs in cs.stringEncoding.map { Decoder(charset: cs, decode: decoder(for: $0)) } }
-    }
-
     private static func computeCarry(for config: ContentSearchConfiguration) -> Int {
-        let longest = config.charsets.compactMap(\.stringEncoding)
-            .map { config.expression.data(using: $0)?.count ?? config.expression.utf8.count * 4 }.max() ?? 16
+        // The longest the text can be in bytes: UTF-8, or UTF-16 (two bytes a unit); a code page needs fewer.
+        let longest = max(config.expression.utf8.count, config.expression.utf16.count * 2)
         // Literal text needs only its own length; a regex gets a generous 64 KB window. Kept even for UTF-16.
         var carry = config.useRegex ? 64 * 1024 : max(longest * 2, 16)
         carry += carry % 2
@@ -89,7 +77,7 @@ public struct ContentMatcher {
 
     /// Searches one file. Throws when it cannot be read.
     public func search(_ url: URL, isCancelled: () -> Bool = { false }) throws -> Outcome {
-        if case let .text(regex, _, office) = mode, Self.officeExtensions.contains(url.pathExtension.lowercased()) {
+        if case let .text(regex, office) = mode, Self.officeExtensions.contains(url.pathExtension.lowercased()) {
             return try searchOffice(url, regex: regex, office: office)
         }
         let handle = try FileHandle(forReadingFrom: url)
@@ -98,30 +86,46 @@ public struct ContentMatcher {
     }
 
     private func searchStream(handle: FileHandle, isCancelled: () -> Bool) throws -> Outcome {
-        var activeDecoders: [Decoder]?
+        var decode: ((Data) -> String)?
         var carry = Data()
         while !isCancelled() {
             let chunk = try handle.read(upToCount: chunkSize) ?? Data()
             if chunk.isEmpty { return .lacks }
-            if let outcome = checkChunk(chunk, carry: &carry, activeDecoders: &activeDecoders) { return outcome }
+            let window = carry + chunk
+            switch matches(window, firstChunk: chunk, decode: &decode) {
+            case true?: return .contains
+            case nil: return .skipped
+            case false?: carry = nextCarry(from: window)
+            }
         }
         return .lacks
     }
 
-    private func checkChunk(_ chunk: Data, carry: inout Data, activeDecoders: inout [Decoder]?) -> Outcome? {
-        guard let decoders = resolveDecoders(current: &activeDecoders, firstChunk: chunk) else { return .skipped }
-        let window = carry + chunk
-        if matchesWindow(window, decoders: decoders) { return .contains }
-        carry = nextCarry(from: window)
-        return nil
+    /// Whether `window` holds the match; nil for a binary file in text mode (not searched).
+    /// The file's decoder is picked once, from its first chunk.
+    private func matches(_ window: Data, firstChunk: Data, decode: inout ((Data) -> String)?) -> Bool? {
+        switch mode {
+        case .bytes(let needle):
+            return window.range(of: needle) != nil
+        case let .text(regex, _):
+            if decode == nil { decode = Self.fileDecoder(for: firstChunk, cut: firstChunk.count >= chunkSize) }
+            guard let decode = decode else { return nil }
+            let text = decode(window)
+            return regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+        }
     }
 
-    private func resolveDecoders(current: inout [Decoder]?, firstChunk: Data) -> [Decoder]? {
-        if let existing = current { return existing }
-        guard let decoders = initialDecoders(for: firstChunk) else { return nil }
-        current = decoders
-        return decoders
+    /// One file's decoder, from its first bytes: UTF-16 (byte-order mark or NUL pattern), else UTF-8
+    /// when valid, else the Windows code page of the user's language. Other NUL bytes mean binary: nil.
+    /// `cut` says the sample stops mid-file, so a character broken at its end is not "invalid UTF-8".
+    static func fileDecoder(for sample: Data, cut: Bool) -> ((Data) -> String)? {
+        if let utf16 = ListerContent.detectUTF16(sample) { return decoder(for: utf16) }
+        if sample.prefix(8192).contains(0) { return nil }
+        return ListerContent.detectEncoding(sample, cut: cut) == .utf8 ? utf8Decode : ansiDecode
     }
+
+    private static let utf8Decode = decoder(for: .utf8)
+    private static let ansiDecode = decoder(for: ListerEncoding.ansi.stringEncoding ?? .windowsCP1252)
 
     private func searchOffice(_ url: URL, regex: NSRegularExpression, office: Bool) throws -> Outcome {
         // Office files are zip archives: search their text when asked, otherwise they are binary.
@@ -135,26 +139,6 @@ public struct ContentMatcher {
         var start = window.count - keep
         if start % 2 != 0 { start -= 1 }   // keep UTF-16 code units aligned
         return window.subdata(in: window.startIndex.advanced(by: max(0, start))..<window.endIndex)
-    }
-
-    private func initialDecoders(for firstChunk: Data) -> [Decoder]? {
-        guard case let .text(_, decoders, _) = mode else { return [] }
-        guard firstChunk.prefix(8192).contains(0) else { return decoders }
-        // Binary-looking: only UTF-16 text legitimately contains NUL bytes.
-        let utf16Only = decoders.filter { $0.charset == .utf16 }
-        return utf16Only.isEmpty ? nil : utf16Only
-    }
-
-    private func matchesWindow(_ window: Data, decoders: [Decoder]) -> Bool {
-        switch mode {
-        case .bytes(let needle):
-            return window.range(of: needle) != nil
-        case let .text(regex, _, _):
-            return decoders.contains {
-                let text = $0.decode(window)
-                return regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
-            }
-        }
     }
 
     /// The visible text of an Office/OpenDocument file: its XML parts unpacked with unzip, tags removed.

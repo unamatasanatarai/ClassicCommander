@@ -30,79 +30,6 @@ public struct GeneralSearchConfiguration: Codable, Equatable {
     public init() {}
 }
 
-/// The charset checkboxes of Total Commander's "Find text". Several can be ticked; a file
-/// matches when the text is found in any of them.
-public enum ContentCharset: String, Codable, CaseIterable {
-    /// The Windows code page of the user's language (Windows-1250 for Polish, Czech …).
-    case ansi
-    /// The DOS code page of the user's language (CP852 for Central Europe, CP437 otherwise).
-    case ascii
-    /// Unicode UTF-16 little endian (Windows' "Unicode").
-    case utf16
-    case utf8
-    /// Text inside Office Open XML / OpenDocument files (docx, xlsx, pptx, odt, ods, odp).
-    case officeXML
-
-    public var label: String {
-        switch self {
-        case .ansi: return "ANSI charset (\(Self.ansiName))"
-        case .ascii: return "ASCII charset (DOS, \(Self.dosName))"
-        case .utf16: return "Unicode UTF16"
-        case .utf8: return "UTF8"
-        case .officeXML: return "Office xml (docx, xlsx, odt…)"
-        }
-    }
-
-    static var language: String { Locale.current.languageCode ?? "en" }
-
-    private static let languageCodePages: [String: UInt32] = [
-        "pl": 1250, "cs": 1250, "sk": 1250, "hu": 1250, "sl": 1250, "hr": 1250, "ro": 1250, "sq": 1250, "bs": 1250,
-        "ru": 1251, "uk": 1251, "bg": 1251, "sr": 1251, "be": 1251, "mk": 1251,
-        "el": 1253,
-        "tr": 1254,
-    ]
-
-    static var ansiCodePage: UInt32 { languageCodePages[language] ?? 1252 }
-
-    static var ansiName: String { "Windows-\(ansiCodePage)" }
-
-    static var dosName: String {
-        switch ansiCodePage {
-        case 1250: return "CP852"
-        case 1251: return "CP866"
-        default: return "CP437"
-        }
-    }
-
-    private static let ansiEncodings: [UInt32: String.Encoding] = [
-        1250: .windowsCP1250,
-        1251: .windowsCP1251,
-        1253: .windowsCP1253,
-        1254: .windowsCP1254,
-    ]
-
-    private static let dosEncodings: [String: CFStringEncodings] = [
-        "CP852": .dosLatin2,
-        "CP866": .dosRussian,
-    ]
-
-    private static let fixedStringEncodings: [ContentCharset: String.Encoding] = [
-        .utf16: .utf16LittleEndian,
-        .utf8: .utf8,
-    ]
-
-    /// The String.Encoding used to decode bytes; nil for Office xml, which is unpacked instead.
-    public var stringEncoding: String.Encoding? {
-        if let fixed = Self.fixedStringEncodings[self] { return fixed }
-        if self == .ansi { return Self.ansiEncodings[Self.ansiCodePage] ?? .windowsCP1252 }
-        if self == .ascii {
-            let cfEncoding = Self.dosEncodings[Self.dosName] ?? .dosLatinUS
-            return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(cfEncoding.rawValue)))
-        }
-        return nil
-    }
-}
-
 public struct ContentSearchConfiguration: Codable, Equatable {
     public var enabled = false
     public var expression = ""
@@ -113,8 +40,9 @@ public struct ContentSearchConfiguration: Codable, Equatable {
     public var hexadecimal = false
     /// Find files that do NOT contain the expression.
     public var invertMatch = false
-    /// Mac files are mostly UTF-8, so UTF8 is ticked by default next to Total Commander's ANSI.
-    public var charsets: [ContentCharset] = [.ansi, .utf8]
+    /// Also search the text inside Office documents (docx, xlsx, pptx, odt, ods, odp).
+    /// Plain files need no setting: each one's encoding is detected (see `ContentMatcher`).
+    public var officeDocuments = false
     public init() {}
 
     public init(from decoder: Decoder) throws {
@@ -129,7 +57,7 @@ public struct ContentSearchConfiguration: Codable, Equatable {
         useRegex = opt(.useRegex, false)
         hexadecimal = opt(.hexadecimal, false)
         invertMatch = opt(.invertMatch, false)
-        charsets = opt(.charsets, [.ansi, .utf8])
+        officeDocuments = opt(.officeDocuments, false)
     }
 }
 

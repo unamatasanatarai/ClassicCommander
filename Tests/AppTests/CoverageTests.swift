@@ -128,7 +128,7 @@ public enum CoverageTests {
             panel.pageDown(visibleRows: 10)
             try expect(panel.cursor == 9, "page down: \(panel.cursor)")
             try expect(SearchValidationError(message: "m").description == "m", "description")
-            try expect(ContentCharset.allCases.map(\.stringEncoding).filter { $0 != nil }.count >= 4, "encodings")
+            try expect(ListerEncoding.allCases.map(\.stringEncoding).filter { $0 != nil }.count >= 5, "encodings")
             try expect(Theme.SlotKey(intValue: 1) == nil && Theme.SlotKey(stringValue: "text").intValue == nil, "coding key")
             var errors: [String] = []
             let twin = { (dir: String) in SearchItem(url: URL(fileURLWithPath: "/\(dir)/same.txt"), name: "same.txt", isDirectory: false,
@@ -1417,8 +1417,7 @@ public enum CoverageTests {
             send(dialog, "markDefault")
             for w in NSApp.windows where w.windowController is DiffWindowController { w.close() }
             _ = ListerEncoding.allCases.map(\.stringEncoding)
-            _ = ContentCharset.allCases.map(\.stringEncoding)
-            _ = ContentCharset.ansiCodePage
+            _ = ListerEncoding.ansiCodePage
             try click("Synchronize…", in: dialog.window?.contentView)
             guard let sheet = dialog.confirmation else { throw Fail(description: "no confirmation") }
             _ = sheet.options
@@ -1464,8 +1463,7 @@ public enum CoverageTests {
             send(dialog, "markDefault")
             for w in NSApp.windows where w.windowController is DiffWindowController { w.close() }
             _ = ListerEncoding.allCases.map(\.stringEncoding)
-            _ = ContentCharset.allCases.map(\.stringEncoding)
-            _ = ContentCharset.ansiCodePage
+            _ = ListerEncoding.ansiCodePage
             try click("Synchronize…", in: dialog.window?.contentView)
             if let second = dialog.confirmation { send(second, "cancel") }
             try click("Close", in: dialog.window?.contentView)
