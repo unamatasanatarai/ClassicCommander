@@ -90,7 +90,13 @@ public enum CommandLineUITests {
             cl.history.record("cd sub")   // newest first: "cd sub", "cd .."
             bar.needsLayout = true
             window.layoutIfNeeded()   // places the input field the lists open from
-            send(bar, "historyButtonClicked")
+            try expect(bar.placeholder(width: 400).string.hasSuffix("\t⌥F8 / ⌃↓ history"), "the empty line names the history keys")
+            var unbound = KeyBindings.standard
+            for combo in unbound.keys(for: .showCommandHistory) { unbound.remove(combo, from: .showCommandHistory) }
+            bar.keyBindings = unbound
+            try expect(!bar.placeholder(width: 400).string.contains("\t"), "no hint when no key opens the history")
+            bar.keyBindings = .standard
+            cl.toggleHistory()
             try expect(cl.historyPopover.isShown, "history list open")
             _ = cl.historyPopover.tableView(NSTableView(), viewFor: nil, row: 0)
             cl.historyPopover.tableView.keyDown(with: key(KeyCode.down, "", [], nil))

@@ -31,9 +31,11 @@ public final class CommandLineBarView: NSView, NSTextFieldDelegate {
     public var isAutocompleteShown: Bool = false
     public var isBrowsingHistory: Bool = false
     /// Options → Shortcuts: the keys of command line actions are looked up here while typing.
-    public var keyBindings: KeyBindings = .standard
+    public var keyBindings: KeyBindings = .standard {
+        didSet { needsLayout = true }   // the placeholder names the history key
+    }
 
-    /// A command line shortcut was pressed in the input (or the history button was clicked).
+    /// A command line shortcut was pressed in the input.
     public var onAction: ((CommandAction) -> Void)?
     public var onStop: (() -> Void)?
     public var onTextEdited: (() -> Void)?
@@ -41,7 +43,6 @@ public final class CommandLineBarView: NSView, NSTextFieldDelegate {
     private let pathLabel = NSTextField(labelWithString: "/")
     private let promptLabel = NSTextField(labelWithString: "›")
     public let inputField = CommandLineTextField()
-    private let historyButton = NSButton(title: "▼", target: nil, action: nil)
     private let stopButton = NSButton(title: "Stop", target: nil, action: nil)
 
     public override var isFlipped: Bool { true }
@@ -69,17 +70,10 @@ public final class CommandLineBarView: NSView, NSTextFieldDelegate {
         inputField.focusRingType = .exterior
         inputField.usesSingleLineMode = true
         inputField.lineBreakMode = .byClipping
-        inputField.placeholderString = "Enter command, cm_ / em_ command, or path…"
         inputField.delegate = self
         inputField.onSpecialKey = { [weak self] event in
             self?.handleKey(event) ?? false
         }
-
-        historyButton.bezelStyle = .inline
-        historyButton.font = NSFont.systemFont(ofSize: 10)
-        historyButton.toolTip = "Command history"
-        historyButton.target = self
-        historyButton.action = #selector(historyButtonClicked)
 
         stopButton.bezelStyle = .rounded
         stopButton.target = self
@@ -89,7 +83,6 @@ public final class CommandLineBarView: NSView, NSTextFieldDelegate {
         addSubview(pathLabel)
         addSubview(promptLabel)
         addSubview(inputField)
-        addSubview(historyButton)
         addSubview(stopButton)
     }
 
@@ -120,37 +113,49 @@ public final class CommandLineBarView: NSView, NSTextFieldDelegate {
         let top = Self.separatorHeight
         let stopW: CGFloat = stopButton.isHidden ? 0 : 60
         let stopGap: CGFloat = stopButton.isHidden ? 0 : 4
-        let histW: CGFloat = 24
         let promptW: CGFloat = 14
 
         let maxPathW = min(260, floor(bounds.width * 0.3))
         let measuredPath = ceil(pathLabel.attributedStringValue.size().width) + 4
         let pathW = min(maxPathW, max(40, measuredPath))
 
-        let rightControlsW = histW + stopW + stopGap + pad
+        let rightControlsW = stopW + stopGap + pad
         let fieldY = top + 3
         let fieldH = SquareControls.boxHeight   // as tall as every other field
         let pathH = Self.lineHeight(pathLabel), promptH = Self.lineHeight(promptLabel)
         pathLabel.frame = NSRect(x: pad, y: 0, width: pathW, height: pathH)
         promptLabel.frame = NSRect(x: pathLabel.frame.maxX + 2, y: 0, width: promptW, height: promptH)
         let inputX = promptLabel.frame.maxX + 2
-        let inputW = max(80, bounds.width - inputX - rightControlsW - 4)
+        let inputW = max(80, bounds.width - inputX - rightControlsW)
         inputField.frame = NSRect(x: inputX, y: fieldY, width: inputW, height: fieldH)
         // The path, the prompt and the typed text share one baseline.
         let baseline = Self.baseline(of: inputField)
         for label in [pathLabel, promptLabel] {
             label.frame.origin.y = (label.frame.origin.y + baseline - Self.baseline(of: label)).rounded()
         }
-        // The button's visible box is exactly as tall as the field's.
-        historyButton.frame = historyButton.frame(forAlignmentRect: NSRect(x: inputField.frame.maxX + 4, y: inputField.frame.minY,
-                                                                           width: histW, height: inputField.frame.height))
+        inputField.placeholderAttributedString = placeholder(width: inputW)
         if !stopButton.isHidden {
-            stopButton.frame = stopButton.frame(forAlignmentRect: NSRect(x: historyButton.frame.maxX + stopGap, y: inputField.frame.minY,
+            stopButton.frame = stopButton.frame(forAlignmentRect: NSRect(x: inputField.frame.maxX + stopGap, y: inputField.frame.minY,
                                                                          width: stopW, height: inputField.frame.height))
             // Its box (placed by its title's baseline) level with the field's.
             let box = convert(SquareControls.bezelRect(stopButton.bounds, in: stopButton), from: stopButton)
             stopButton.frame.origin.y += inputField.frame.minY - box.minY
         }
+    }
+
+    /// "Enter command…", and at the field's right edge the key that opens the history ("⌥F8 / ⌃↓ history").
+    /// A placeholder shows only while the line is empty; with no key bound there is no hint.
+    func placeholder(width: CGFloat) -> NSAttributedString {
+        var text = L10n.tr("Enter command, cm_ / em_ command, or path…")
+        let keys = keyBindings.keys(for: .showCommandHistory).map(\.displayName)
+        if !keys.isEmpty { text += "\t" + keys.joined(separator: " / ") + " " + L10n.tr("history") }
+        let style = NSMutableParagraphStyle()
+        let padding = (inputField.cell?.drawingRect(forBounds: NSRect(x: 0, y: 0, width: width, height: 30)).minX ?? 2) * 2
+        style.tabStops = [NSTextTab(textAlignment: .right, location: max(0, width - padding - 10))]
+        return NSAttributedString(string: text, attributes: [
+            .font: inputField.font ?? NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+            .foregroundColor: NSColor.placeholderTextColor, .paragraphStyle: style,
+        ])
     }
 
     /// A label's height: one line of its font.
@@ -215,9 +220,6 @@ public final class CommandLineBarView: NSView, NSTextFieldDelegate {
 
     public var anchorViewForPopovers: NSView { inputField }
 
-    @objc private func historyButtonClicked() {
-        onAction?(.showCommandHistory)
-    }
 
     @objc private func stopButtonClicked() {
         onStop?()
