@@ -90,11 +90,14 @@ public enum CommandLineUITests {
             cl.history.record("cd sub")   // newest first: "cd sub", "cd .."
             bar.needsLayout = true
             window.layoutIfNeeded()   // places the input field the lists open from
-            try expect(bar.placeholder(width: 400).string.hasSuffix("\t⌥F8 / ⌃↓ history"), "the empty line names the history keys")
+            try expect(bar.placeholder(width: 400).string == "Command or path · ⌃J to focus\t⌥F8 / ⌃↓ history",
+                       "the empty line names the focus and history keys: \(bar.placeholder(width: 400).string)")
             var unbound = KeyBindings.standard
-            for combo in unbound.keys(for: .showCommandHistory) { unbound.remove(combo, from: .showCommandHistory) }
+            for action in [CommandAction.showCommandHistory, .focusCommandLine] {
+                for combo in unbound.keys(for: action) { unbound.remove(combo, from: action) }
+            }
             bar.keyBindings = unbound
-            try expect(!bar.placeholder(width: 400).string.contains("\t"), "no hint when no key opens the history")
+            try expect(bar.placeholder(width: 400).string == "Command or path", "no key hints when nothing is bound")
             bar.keyBindings = .standard
             cl.toggleHistory()
             try expect(cl.historyPopover.isShown, "history list open")
