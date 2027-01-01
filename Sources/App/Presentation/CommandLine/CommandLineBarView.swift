@@ -143,14 +143,13 @@ public final class CommandLineBarView: NSView, NSTextFieldDelegate {
         }
     }
 
-    /// "Command or path · ⌃J to focus", and at the field's right edge the keys that open the history
-    /// ("⌥F8 / ⌃↓ history"). Each key part is left out when nothing is bound to it.
+    /// The key that focuses the line ("⌃J"), and at the field's right edge the keys that open the
+    /// history ("⌥F8 / ⌃↓ history"). Each part is left out when nothing is bound to it.
     /// A placeholder shows only while the line is empty; with no key bound there is no hint.
     func placeholder(width: CGFloat) -> NSAttributedString {
         func keys(_ action: CommandAction) -> String { keyBindings.keys(for: action).map(\.displayName).joined(separator: " / ") }
-        var text = L10n.tr("Command or path")
-        let focus = keys(.focusCommandLine), history = keys(.showCommandHistory)
-        if !focus.isEmpty { text += " · " + focus + " " + L10n.tr("to focus") }
+        var text = keys(.focusCommandLine)
+        let history = keys(.showCommandHistory)
         if !history.isEmpty { text += "\t" + history + " " + L10n.tr("history") }
         let style = NSMutableParagraphStyle()
         let padding = (inputField.cell?.drawingRect(forBounds: NSRect(x: 0, y: 0, width: width, height: 30)).minX ?? 2) * 2

@@ -65,7 +65,7 @@ public enum L10n {
         "Hidden Files": "Ukryte pliki", "Function Key Buttons": "Przyciski klawiszy funkcyjnych", "Command Line": "Wiersz poleceń",
         "[Brackets] Around Folders": "[Nawiasy] wokół katalogów", "Command Browser": "Przeglądarka poleceń",
         "Command History": "Historia poleceń", "history": "historia",
-        "Command or path": "Polecenie lub ścieżka", "to focus": "aby przejść tutaj", "Quick Filter": "Szybki filtr", "Refresh": "Odśwież", "Swap Panels": "Zamień panele",
+        "Quick Filter": "Szybki filtr", "Refresh": "Odśwież", "Swap Panels": "Zamień panele",
         "Select Group": "Zaznacz grupę", "Unselect Group": "Odznacz grupę", "Unselect All": "Odznacz wszystko",
         "Invert Selection": "Odwróć zaznaczenie", "Select All with Same Extension": "Zaznacz wszystkie z takim samym rozszerzeniem",
         "Unselect All with Same Extension": "Odznacz wszystkie z takim samym rozszerzeniem", "Restore Selection": "Przywróć zaznaczenie",
